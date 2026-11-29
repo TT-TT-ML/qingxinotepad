@@ -685,19 +685,82 @@ static size_t OffsetAt(HWND hwnd, const EditorState *st, int visRow, int dispCol
     return LineStart(st, line) + idx;
 }
 
-// 鼠标点击落点对应的插入位置：点在某个字符上时，光标停在该字符之后
-// （以前是停在字符之前，用户觉得反直觉）。点在行尾空白或超过行尾时仍停在行尾。
+// 鼠标点击落点对应的插入位置：按鼠标落在所点字符的哪一侧决定。
+//   靠左半边 → 插到该字符之前；靠右半边（含正中）→ 插到该字符之后。
+// 点在行号槽里停在行首；点在行尾空白或超出该行末尾时停在行尾。
+// 全角字符（占 2 列）按它真实的 2 倍像素宽度算一半，不会偏。
 static size_t ClickCaretOffset(HWND hwnd, EditorState *st, int x, int y)
 {
+    const int charW = (std::max)(1, st->charW);
     int row = st->topRow + y / (std::max)(1, st->lineH);
-    int disp = (x - st->gutterW) / (std::max)(1, st->charW);
+    int disp = (x - st->gutterW) / charW;
     if (disp < 0)
         disp = 0;
     size_t pos = OffsetAt(hwnd, st, row, disp);
-    // 只有点在正文区域才算“点在这个字符上”；点在行号槽里仍停在行首
-    if (x >= st->gutterW && pos < st->text.size() && st->text[pos] != L'\n')
-        ++pos;
-    return pos;
+
+    // 行号槽：停行首，不做左右判定
+    if (x < st->gutterW)
+        return pos;
+    // 已是行尾（含文本末尾）：不往前挪
+    if (pos >= st->text.size() || st->text[pos] == L'\n')
+        return pos;
+
+    const wchar_t c = st->text[pos];
+    const wchar_t nx = (pos + 1 < st->text.size()) ? st->text[pos + 1] : 0;
+    const int cols = CharCols(c, nx);
+    if (cols <= 0) // 零宽字符（组合符）：直接走到它后面
+        return NextGrapheme(st->text, pos, st->text.size());
+
+    // 该字符左边缘在窗口里的 x
+    int startPx = st->gutterW;
+    int atRowEnd = 0;
+    if (!st->wrap)
+    {
+        int line = row;
+        if (line >= LineCount(st))
+            line = LineCount(st) - 1;
+        if (line < 0)
+            line = 0;
+        std::wstring content = LineContent(st, line);
+        size_t idx = pos - LineStart(st, line);
+        if (idx > content.size())
+            idx = content.size();
+        startPx = st->gutterW + (DispWidth(content, idx) - st->leftChar) * charW;
+    }
+    else
+    {
+        int line = LineOfRow(hwnd, st, row);
+        int n = LineCount(st);
+        if (line >= n)
+            line = (std::max)(0, n - 1);
+        EditorState *s = const_cast<EditorState *>(st);
+        EnsureWrap(hwnd, s);
+        std::wstring content = LineContent(st, line);
+        std::vector<int> starts;
+        WrapRowStarts(content, FitChars(hwnd, st), starts);
+        int within = row - s->wrapPrefix[line];
+        int last = static_cast<int>(starts.size()) - 2;
+        if (within > last)
+            within = last;
+        if (within < 0)
+            within = 0;
+        const int baseDc = DispWidth(content, starts[within]);
+        const int rowEnd = starts[within + 1];
+        size_t idx = pos - LineStart(st, line);
+        if (idx > content.size())
+            idx = content.size();
+        // 已夹到视觉行末尾：说明点在换行后的空白区，停在行尾
+        if (idx >= static_cast<size_t>(rowEnd))
+            atRowEnd = 1;
+        startPx = st->gutterW + (DispWidth(content, idx) - baseDc) * charW;
+    }
+    if (atRowEnd)
+        return pos;
+
+    const int wPx = cols * charW;
+    if (x < startPx + wPx / 2)
+        return pos;                                            // 左半边 → 字符前
+    return NextGrapheme(st->text, pos, st->text.size());       // 右半边 → 字符后
 }
 
 static void RecomputeGutter(EditorState *st)

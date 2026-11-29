@@ -2137,12 +2137,17 @@ namespace
                 if (!g_con.findMode)
                 {
                     const int promptLen = static_cast<int>(g_con.cwd.size()) + 1;
-                    int cell = (x - g_con.padX) / (g_con.cellW ? g_con.cellW : 8) - promptLen;
-                    // 点在某个字符上时，光标停在该字符之后（与编辑器一致的“点后”语义）
-                    if (cell >= 0 && cell < static_cast<int>(g_con.input.size()))
-                        ++cell;
+                    const int cellW = g_con.cellW ? g_con.cellW : 8;
+                    const int cell = (x - g_con.padX) / cellW - promptLen;
                     int idx = ClampInt(cell, 0, static_cast<int>(g_con.input.size()));
-                    g_con.caret = idx;
+                    // 和编辑器一致：点在某个字符的左半边→插到它前面，右半边→插到它后面
+                    if (idx >= 0 && idx < static_cast<int>(g_con.input.size()))
+                    {
+                        const int leftPx = g_con.padX + (promptLen + idx) * cellW;
+                        if (x >= leftPx + cellW / 2)
+                            ++idx;
+                    }
+                    g_con.caret = ClampInt(idx, 0, static_cast<int>(g_con.input.size()));
                     RedrawConsole();
                 }
                 return 0;

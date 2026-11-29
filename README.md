@@ -1,4 +1,4 @@
-# 晴溪notepad · Qingxi Notepad 1.5.0
+﻿# 晴溪notepad · Qingxi Notepad 1.5.1
 
 轻量、原生的 Windows 文本 / 代码编辑器，用 C++17 + Win32 API 手写，**界面全部自绘**，不依赖 RichEdit / Qt / .NET，单文件 exe 无第三方运行时。
 
@@ -10,13 +10,13 @@ A lightweight native Windows text & code editor written in C++17 with the Win32 
 
 | 渠道 | 地址 |
 | --- | --- |
-| 官方下载中心 | <https://ttqx.cc.cd/d/> → 「晴溪notepad文本编辑器 / 1.5.0」 |
-| 安装版直链 | <https://ttqx.cc.cd/d/get/%E6%99%B4%E6%BA%AAnotepad%E6%96%87%E6%9C%AC%E7%BC%96%E8%BE%91%E5%99%A8/1.5.0/qingxinotepad_install.exe> |
-| 绿色版直链 | <https://ttqx.cc.cd/d/get/%E6%99%B4%E6%BA%AAnotepad%E6%96%87%E6%9C%AC%E7%BC%96%E8%BE%91%E5%99%A8/1.5.0/qingxinotepad-portable-1.5.0.zip> |
+| 官方下载中心 | <https://ttqx.cc.cd/d/> → 「晴溪notepad文本编辑器 / 1.5.1」 |
+| 安装版直链 | <https://ttqx.cc.cd/d/get/%E6%99%B4%E6%BA%AAnotepad%E6%96%87%E6%9C%AC%E7%BC%96%E8%BE%91%E5%99%A8/1.5.1/qingxinotepad_install.exe> |
+| 绿色版直链 | <https://ttqx.cc.cd/d/get/%E6%99%B4%E6%BA%AAnotepad%E6%96%87%E6%9C%AC%E7%BC%96%E8%BE%91%E5%99%A8/1.5.1/qingxinotepad-portable-1.5.1.zip> |
 | 源码 | 本仓库（`main` 分支） |
 
 - **安装版**：单个 `qingxinotepad_install.exe`，安装时可选要注册的文件关联扩展名。
-- **绿色版**：`qingxinotepad-portable-1.5.0.zip` 解压后直接运行 `qingxinotepad.exe`，配置写在 exe 同目录的 `qingxinotepad.ini`，不往系统里写任何东西。
+- **绿色版**：`qingxinotepad-portable-1.5.1.zip` 解压后直接运行 `qingxinotepad.exe`，配置写在 exe 同目录的 `qingxinotepad.ini`，不往系统里写任何东西。
 
 ## 功能
 
@@ -197,6 +197,14 @@ build_and_pack.ps1
 ```
 
 ## 版本历史
+
+### 1.5.1
+- **点击定位改成「靠哪边近」自动判定**：鼠标点在某个字符上时，落在该字符**左半边**就把光标插到它**前面**，落在**右半边**就插到它**后面**（正中算右边）。这是经典编辑器的半个字符宽判定，比 1.5.0 的一律落到字符后更跟手。
+- 判定按字符的真实像素宽度算：全角汉字 / 假名（占 2 列）按 2 倍宽度取一半，点在左半边仍是「前面」，不会因为宽字符而偏到后面去；半角字符按标准半列判定。
+- 行号槽里点击仍停行首；行尾空白 / 超出该行末尾仍停行尾；软换行折出来的每个视觉行各自按自己的字符边界判定；文本末尾不越界。
+- 双击选词仍走原始 `OffsetAt`，单词边界判定不变。
+- 命令行输入行同步成同一语义（左半边 → 前，右半边 → 后）。
+- 关于框版本号统一 1.5.1（15 种语言）。
 
 ### 1.5.0
 - **点击定位改到字符之后**：以前鼠标点在某字符上，光标插到该字符**前面**；现在落在该字符**后面**（新增 `ClickCaretOffset`，点击与拖动选区同一规则）。点在行尾空白处仍停在行尾，点在行号槽里仍停在行首，双击选词的判定不受影响。

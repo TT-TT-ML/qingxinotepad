@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 #include "lang.h"
 
@@ -83,7 +83,7 @@ inline LangStrings g_langNL = {
     L"Kan bestand niet openen.",
     L"Kan bestand niet opslaan.",
     L"Fout",
-    L"Qingxi Notepad v1.5.0\n\nEen snelle, lichte teksteditor.\n\nGemaakt met C++ en de Win32 API.\n",
+    L"Qingxi Notepad v1.5.1\n\nEen snelle, lichte teksteditor.\n\nGemaakt met C++ en de Win32 API.\n",
     L" Rgl ",
     L", Kol ",
     L"UTF-8",

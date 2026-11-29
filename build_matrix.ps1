@@ -1,4 +1,4 @@
-# 跨平台构建矩阵（Windows 多编译器 / 多架构）
+﻿# 跨平台构建矩阵（Windows 多编译器 / 多架构）
 #   默认只构建本机架构 msvc-x64（用于安装包），其余目标改为按需开启。
 #   msvc-x64   ：官方构建，静态 CRT，Win7+，用于安装包与官方绿色包
 #   msvc-x86   ：32 位，Win7+ 老机器
@@ -8,7 +8,7 @@
 #   pwsh -File build_matrix.ps1                      # 只出本机架构 x64
 #   pwsh -File build_matrix.ps1 -Only msvc-x86,mingw-x64,arm64   # 需要时才开多架构
 param(
-    [string]$Version = "1.5.0",
+    [string]$Version = "1.5.1",
     [string]$CMake    = "D:\CMake\bin\cmake.exe",
     [string]$MinGWBin = "F:\MinGW\bin",
     [string]$LLVMMinGW = "F:\Qt\Tools\llvm-mingw2217_64\bin",
