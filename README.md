@@ -1,4 +1,4 @@
-﻿# 晴溪notepad · Qingxi Notepad 1.5.1
+﻿# 晴溪notepad · Qingxi Notepad 1.5.2
 
 轻量、原生的 Windows 文本 / 代码编辑器，用 C++17 + Win32 API 手写，**界面全部自绘**，不依赖 RichEdit / Qt / .NET，单文件 exe 无第三方运行时。
 
@@ -10,13 +10,13 @@ A lightweight native Windows text & code editor written in C++17 with the Win32 
 
 | 渠道 | 地址 |
 | --- | --- |
-| 官方下载中心 | <https://ttqx.cc.cd/d/> → 「晴溪notepad文本编辑器 / 1.5.1」 |
-| 安装版直链 | <https://ttqx.cc.cd/d/get/%E6%99%B4%E6%BA%AAnotepad%E6%96%87%E6%9C%AC%E7%BC%96%E8%BE%91%E5%99%A8/1.5.1/qingxinotepad_install.exe> |
-| 绿色版直链 | <https://ttqx.cc.cd/d/get/%E6%99%B4%E6%BA%AAnotepad%E6%96%87%E6%9C%AC%E7%BC%96%E8%BE%91%E5%99%A8/1.5.1/qingxinotepad-portable-1.5.1.zip> |
+| 官方下载中心 | <https://ttqx.cc.cd/d/> → 「晴溪notepad文本编辑器 / 1.5.2」 |
+| 安装版直链 | <https://ttqx.cc.cd/d/get/%E6%99%B4%E6%BA%AAnotepad%E6%96%87%E6%9C%AC%E7%BC%96%E8%BE%91%E5%99%A8/1.5.2/qingxinotepad_install.exe> |
+| 绿色版直链 | <https://ttqx.cc.cd/d/get/%E6%99%B4%E6%BA%AAnotepad%E6%96%87%E6%9C%AC%E7%BC%96%E8%BE%91%E5%99%A8/1.5.2/qingxinotepad-portable-1.5.2.zip> |
 | 源码 | 本仓库（`main` 分支） |
 
 - **安装版**：单个 `qingxinotepad_install.exe`，安装时可选要注册的文件关联扩展名。
-- **绿色版**：`qingxinotepad-portable-1.5.1.zip` 解压后直接运行 `qingxinotepad.exe`，配置写在 exe 同目录的 `qingxinotepad.ini`，不往系统里写任何东西。
+- **绿色版**：`qingxinotepad-portable-1.5.2.zip` 解压后直接运行 `qingxinotepad.exe`，配置写在 exe 同目录的 `qingxinotepad.ini`，不往系统里写任何东西。
 
 ## 功能
 
@@ -197,6 +197,13 @@ build_and_pack.ps1
 ```
 
 ## 版本历史
+
+### 1.5.2
+- **C++ 原始字符串 R"(...)" 可以正常高亮了**：以前 `R"( ... )"` 里的内容一旦出现 `"` 或 `//`，后半段就被当成普通代码/注释乱涂色；现在按原始字符串规则整段染色，内部不解析转义，`"`、`\`、`//`、`/*` 都原样属于字符串。
+- **支持自定义分隔符**：`R"xx( ... )xx"` 这类写法会一直找到配对的 `)xx"` 才结束，中间出现的 `)"` 不会误闭合。
+- **支持跨行**：未闭合的原始字符串会像块注释一样延续到后续行，直到遇到结束标记；每个视觉行的状态都单独记录，所以同一文件里多个不同 delim 的原始字符串互不干扰。
+- 前缀写法 `u8R"( ... )"` / `uR"( ... )"` / `UR"( ... )"` / `LR"( ... )"` 同样识别。
+- 只在 C / C++ / Objective-C 中启用；`fooR"(x)"` 这种紧贴标识符的写法、行注释或块注释里的 `R"(` 都不会被误判（Python 等语言完全不受影响）。
 
 ### 1.5.1
 - **点击定位改成「靠哪边近」自动判定**：鼠标点在某个字符上时，落在该字符**左半边**就把光标插到它**前面**，落在**右半边**就插到它**后面**（正中算右边）。这是经典编辑器的半个字符宽判定，比 1.5.0 的一律落到字符后更跟手。

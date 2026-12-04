@@ -786,6 +786,52 @@ static bool ListContains(const wchar_t *const *list, const std::wstring &word)
     return false;
 }
 
+/*  C++ 原始字符串 R"delim( ... )delim" 可以跨行，而每行的块状态只存一个    */
+/*  字节。这里把「结束标记」登记到一张小表里，状态字节记表下标，这样同一个  */
+/*  文件里出现多个不同 delim 的原始字符串也不会串味。                      */
+
+static std::vector<std::wstring> &RawTermTable()
+{
+    static std::vector<std::wstring> tab;   // 下标 0 是第一个登记项
+    return tab;
+}
+
+static unsigned char RawSlotFor(const std::wstring &term)
+{
+    std::vector<std::wstring> &tab = RawTermTable();
+    for (size_t k = 0; k < tab.size(); ++k)
+        if (tab[k] == term)
+            return static_cast<unsigned char>(LBS_RawString + k);
+    // 250 个槽之后不再登记，退化成 )" 判定，避免状态字节溢出
+    if (tab.size() >= 250)
+        return static_cast<unsigned char>(LBS_RawString);
+    tab.push_back(term);
+    return static_cast<unsigned char>(LBS_RawString + tab.size() - 1);
+}
+
+static const std::wstring &RawTermFor(unsigned char state)
+{
+    static const std::wstring fallback = L")\"";
+    const size_t k = static_cast<size_t>(state - LBS_RawString);
+    const std::vector<std::wstring> &tab = RawTermTable();
+    if (k < tab.size())
+        return tab[k];
+    return fallback;
+}
+
+// 原始字符串是否从这个位置开始（R"( / u8R"( / uR"( / UR"( / LR"( ）。
+// 返回前缀长度（含结尾的引号数），不是原始字符串则返回 0。
+static int RawStringPrefix(const std::wstring &s, size_t at)
+{
+    if (at < s.size() && at > 0 && IsIdentifierChar(s[at - 1]))
+        return 0;
+    static const wchar_t *const kPrefix[] = {L"u8R\"", L"uR\"", L"UR\"", L"LR\"", L"R\""};
+    for (const wchar_t *p : kPrefix)
+        if (StartsWith(s, at, p))
+            return static_cast<int>(wcslen(p));
+    return 0;
+}
+
 void TokenizeLine(const LanguageDef *lang, const std::wstring &line,
                   unsigned char stateIn, unsigned char &stateOut,
                   std::vector<LineToken> &tokens)
@@ -796,9 +842,27 @@ void TokenizeLine(const LanguageDef *lang, const std::wstring &line,
         return;
     const size_t n = line.size();
     size_t i = 0;
+    // 只有 C / C++ / Objective-C 有 R"(...)" 原始字符串
+    const bool rawOk = lang->id &&
+                       (!wcscmp(lang->id, L"cpp") || !wcscmp(lang->id, L"c") ||
+                        !wcscmp(lang->id, L"objc"));
 
     // Multi-line block states inherited from the previous line.
-    if (stateIn == LBS_BlockComment && lang->blockEnd)
+    if (stateIn >= LBS_RawString)
+    {
+        const std::wstring &term = RawTermFor(stateIn);
+        size_t e = line.find(term, i);
+        if (e == std::wstring::npos)
+        {
+            tokens.push_back({TokType::String, 0, n});
+            stateOut = stateIn;
+            return;
+        }
+        tokens.push_back({TokType::String, 0, e + term.size()});
+        i = e + term.size();
+        stateOut = LBS_None;
+    }
+    else if (stateIn == LBS_BlockComment && lang->blockEnd)
     {
         size_t e = line.find(lang->blockEnd, i);
         if (e == std::wstring::npos)
@@ -905,6 +969,35 @@ void TokenizeLine(const LanguageDef *lang, const std::wstring &line,
                 tokens.push_back({TokType::String, i, e + 3 - i});
                 i = e + 3;
                 continue;
+            }
+        }
+
+        // C++ 原始字符串：R"( ... )" / R"delim( ... )delim"，内部不转义、
+        // 可以包含 " 和 //，所以必须在普通双引号判定之前处理。
+        if (rawOk)
+        {
+            int pl = RawStringPrefix(line, i);
+            if (pl > 0)
+            {
+                size_t q = i + static_cast<size_t>(pl); // 引号之后
+                size_t d = 0;
+                while (q + d < n && line[q + d] != L'(' && d < 16)
+                    ++d;
+                if (q + d < n && line[q + d] == L'(')
+                {
+                    std::wstring term = L")" + line.substr(q, d) + L"\"";
+                    size_t body = q + d + 1;
+                    size_t e = line.find(term, body);
+                    if (e == std::wstring::npos)
+                    {
+                        tokens.push_back({TokType::String, i, n - i});
+                        stateOut = RawSlotFor(term);
+                        return;
+                    }
+                    tokens.push_back({TokType::String, i, e + term.size() - i});
+                    i = e + term.size();
+                    continue;
+                }
             }
         }
 

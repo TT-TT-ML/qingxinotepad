@@ -27,3 +27,6 @@ build_armv7/
 build_arm64/
 .stage/
 _console_test/
+build_v/
+build_check/
+.scratch/
