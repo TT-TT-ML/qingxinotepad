@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 
 #include "lang.h"
 
@@ -83,7 +83,7 @@ inline LangStrings g_langTR = {
     L"Dosya açılamadı.",
     L"Dosya kaydedilemedi.",
     L"Hata",
-    L"Qingxi Notepad v1.5.2\n\nHızlı ve hafif bir metin düzenleyici.\n\nC++ ve Win32 API ile geliştirildi.\n",
+    L"Qingxi Notepad v1.5.3\n\nHızlı ve hafif bir metin düzenleyici.\n\nC++ ve Win32 API ile geliştirildi.\n",
     L" Sat ",
     L", Süt ",
     L"UTF-8",

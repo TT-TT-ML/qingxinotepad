@@ -1,4 +1,4 @@
-﻿# 晴溪notepad · Qingxi Notepad 1.5.2
+# 晴溪notepad · Qingxi Notepad 1.5.3
 
 轻量、原生的 Windows 文本 / 代码编辑器，用 C++17 + Win32 API 手写，**界面全部自绘**，不依赖 RichEdit / Qt / .NET，单文件 exe 无第三方运行时。
 
@@ -10,13 +10,13 @@ A lightweight native Windows text & code editor written in C++17 with the Win32 
 
 | 渠道 | 地址 |
 | --- | --- |
-| 官方下载中心 | <https://ttqx.cc.cd/d/> → 「晴溪notepad文本编辑器 / 1.5.2」 |
-| 安装版直链 | <https://ttqx.cc.cd/d/get/%E6%99%B4%E6%BA%AAnotepad%E6%96%87%E6%9C%AC%E7%BC%96%E8%BE%91%E5%99%A8/1.5.2/qingxinotepad_install.exe> |
-| 绿色版直链 | <https://ttqx.cc.cd/d/get/%E6%99%B4%E6%BA%AAnotepad%E6%96%87%E6%9C%AC%E7%BC%96%E8%BE%91%E5%99%A8/1.5.2/qingxinotepad-portable-1.5.2.zip> |
+| 官方下载中心 | <https://ttqx.cc.cd/d/> → 「晴溪notepad文本编辑器 / 1.5.3」 |
+| 安装版直链 | <https://ttqx.cc.cd/d/get/%E6%99%B4%E6%BA%AAnotepad%E6%96%87%E6%9C%AC%E7%BC%96%E8%BE%91%E5%99%A8/1.5.3/qingxinotepad_install.exe> |
+| 绿色版直链 | <https://ttqx.cc.cd/d/get/%E6%99%B4%E6%BA%AAnotepad%E6%96%87%E6%9C%AC%E7%BC%96%E8%BE%91%E5%99%A8/1.5.3/qingxinotepad-portable-1.5.3.zip> |
 | 源码 | 本仓库（`main` 分支） |
 
 - **安装版**：单个 `qingxinotepad_install.exe`，安装时可选要注册的文件关联扩展名。
-- **绿色版**：`qingxinotepad-portable-1.5.2.zip` 解压后直接运行 `qingxinotepad.exe`，配置写在 exe 同目录的 `qingxinotepad.ini`，不往系统里写任何东西。
+- **绿色版**：`qingxinotepad-portable-1.5.3.zip` 解压后直接运行 `qingxinotepad.exe`，配置写在 exe 同目录的 `qingxinotepad.ini`，不往系统里写任何东西。
 
 ## 功能
 
@@ -197,6 +197,15 @@ build_and_pack.ps1
 ```
 
 ## 版本历史
+
+### 1.5.3
+- **打字不再发卡**：以前敲一个键会顺带做 4～5 趟全文级重算（行号索引、行高亮状态、全文符号扫描、最长行宽、软换行表），文件一大就明显掉帧；这一版把它们全部改成「只算受影响的那几行」。
+- **行号索引增量维护**：插入 / 删除只在本行附近拼接索引，后面的行首偏移整体平移，不再每次按键重建整张索引表。
+- **行高亮状态提前停手**：从改动那一行开始重算，一旦某行的结束状态和原来一致就立即停止——它后面的行不可能再变。编辑横跨多行时，命中范围内的每一行仍会老实重算，不会留下过期的配色。
+- **全文符号扫描改为延迟触发**：打字期间不再每个键都扫全文，停手约 260 ms 后才补做一次诊断 / 符号表；期间需要补全候选时会先同步补算，保证候选仍然新鲜。
+- **软换行表只补改动的行**：行数没变时只重算受影响行的折行数，行号前缀用整数累加更新，不再整篇重排。
+- **最长行宽度带缓存**：只有新行更长、或原来最长的行被改短时才重新统计，横向滚动条宽度依然准确。
+- **行视图零分配**：排版 / 绘制路径上的行内容改用 `std::wstring_view` 直接指向缓冲区，不再为每一行临时分配一个 `std::wstring`。
 
 ### 1.5.2
 - **C++ 原始字符串 R"(...)" 可以正常高亮了**：以前 `R"( ... )"` 里的内容一旦出现 `"` 或 `//`，后半段就被当成普通代码/注释乱涂色；现在按原始字符串规则整段染色，内部不解析转义，`"`、`\`、`//`、`/*` 都原样属于字符串。
