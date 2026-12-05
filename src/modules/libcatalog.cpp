@@ -5,6 +5,7 @@
 
 #include <windows.h>
 #include <algorithm>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -95,6 +96,11 @@ std::wstring LangKey(LibLang lang)
 }
 
 // ---------------------------------------------------------------- C++ list
+
+// 版本变量解析（实现在文件后半段，FindCppArchive 先用到）
+std::string ExpandVars(const std::string &s, const std::map<std::string, std::string> &vars);
+std::map<std::string, std::string> BuildVersionVars(const std::string &portfile,
+                                                    const std::string &version);
 
 void ParseBaseline(const std::string &body, std::vector<LibEntry> &out)
 {
@@ -348,9 +354,10 @@ bool FindPythonFile(const std::string &json, std::wstring &url, std::wstring &fi
     return bestScore > 0;
 }
 
-bool FindCppArchive(const std::string &portfile, std::wstring &url)
+bool FindCppArchive(const std::string &portfile, const std::string &version, std::wstring &url)
 {
     static const char *kExts[] = {".zip", ".tar.gz", ".tgz", ".tar.xz", ".tar.bz2"};
+    const std::map<std::string, std::string> vars = BuildVersionVars(portfile, version);
     std::size_t p = 0;
     while ((p = portfile.find("https://", p)) != std::string::npos)
     {
@@ -362,7 +369,10 @@ bool FindCppArchive(const std::string &portfile, std::wstring &url)
                 break;
             ++end;
         }
-        std::string u = portfile.substr(p, end - p);
+        std::string u = ExpandVars(portfile.substr(p, end - p), vars);
+        p = end;
+        if (u.find("${") != std::string::npos)
+            continue; // 变量算不出来，这个地址必然是 404
         bool archive = false;
         for (const char *ext : kExts)
         {
@@ -377,7 +387,6 @@ bool FindCppArchive(const std::string &portfile, std::wstring &url)
             url = Utf8ToWide(u);
             return true;
         }
-        p = end;
     }
     return false;
 }
@@ -402,6 +411,145 @@ std::string AfterKeyword(const std::string &block, const std::string &key)
 
 // vcpkg ports fetched with vcpkg_from_github carry no literal URL, only REPO
 // and REF. Their source archive is the GitHub tag tarball, which is derivable.
+//
+// REF is usually written with portfile-local variables instead of the bare
+// version — curl is `${curl_version}`, defined as
+// `string(REPLACE "." "_" curl_version "curl-${VERSION}")` → `curl-8_23_0`.
+// Leaving those unexpanded produced a 404 for every such port, so the few
+// cmake statements that build a version tag are evaluated here.
+
+// Expands ${NAME}; unknown names are left untouched so the caller can bail out.
+std::string ExpandVars(const std::string &s, const std::map<std::string, std::string> &vars)
+{
+    std::string out;
+    out.reserve(s.size());
+    std::size_t i = 0;
+    while (i < s.size())
+    {
+        if (s[i] == '$' && i + 1 < s.size() && s[i + 1] == '{')
+        {
+            const std::size_t close = s.find('}', i + 2);
+            if (close == std::string::npos)
+            {
+                out += s.substr(i);
+                break;
+            }
+            const std::string key = s.substr(i + 2, close - i - 2);
+            const auto it = vars.find(key);
+            if (it != vars.end())
+                out += it->second;
+            else
+                out += s.substr(i, close - i + 1);
+            i = close + 1;
+        }
+        else
+        {
+            out += s[i];
+            ++i;
+        }
+    }
+    return out;
+}
+
+// Splits one cmake command line into arguments: quotes group, ')' ends.
+std::vector<std::string> SplitCmakeArgs(const std::string &line)
+{
+    std::vector<std::string> out;
+    std::string cur;
+    bool quoted = false;
+    bool have = false;
+    for (std::size_t i = 0; i < line.size(); ++i)
+    {
+        const char c = line[i];
+        if (quoted)
+        {
+            if (c == '"')
+                quoted = false;
+            else
+                cur += c;
+            continue;
+        }
+        if (c == '"')
+        {
+            quoted = true;
+            have = true;
+            continue;
+        }
+        if (c == ' ' || c == '\t' || c == '\r')
+        {
+            if (have || !cur.empty())
+            {
+                out.push_back(cur);
+                cur.clear();
+                have = false;
+            }
+            continue;
+        }
+        if (c == ')')
+        {
+            if (have || !cur.empty())
+                out.push_back(cur);
+            break;
+        }
+        cur += c;
+        have = true;
+    }
+    if (have || !cur.empty())
+        out.push_back(cur);
+    return out;
+}
+
+std::map<std::string, std::string> BuildVersionVars(const std::string &portfile,
+                                                    const std::string &version)
+{
+    std::map<std::string, std::string> vars;
+    vars["VERSION"] = version;
+
+    std::size_t p = 0;
+    while (p < portfile.size())
+    {
+        std::size_t lineEnd = portfile.find('\n', p);
+        if (lineEnd == std::string::npos)
+            lineEnd = portfile.size();
+        std::string line = portfile.substr(p, lineEnd - p);
+        p = lineEnd + 1;
+
+        const std::size_t first = line.find_first_not_of(" \t");
+        if (first == std::string::npos)
+            continue;
+        line = line.substr(first);
+
+        if (line.compare(0, 14, "string(REPLACE") == 0)
+        {
+            // string(REPLACE "<from>" "<to>" <var> "<template>")
+            const std::vector<std::string> a = SplitCmakeArgs(line);
+            if (a.size() < 5)
+                continue;
+            std::string value = ExpandVars(a[4], vars);
+            if (!a[1].empty())
+            {
+                const std::string &from = a[1];
+                const std::string &to = a[2];
+                std::size_t at = 0;
+                while ((at = value.find(from, at)) != std::string::npos)
+                {
+                    value.replace(at, from.size(), to);
+                    at += to.size();
+                }
+            }
+            vars[a[3]] = value;
+            continue;
+        }
+        if (line.compare(0, 4, "set(") == 0)
+        {
+            const std::vector<std::string> a = SplitCmakeArgs(line);
+            if (a.size() >= 3)
+                vars[a[1]] = ExpandVars(a[2], vars);
+        }
+    }
+    return vars;
+}
+
 bool FindGithubArchive(const std::string &portfile, const std::string &version, std::wstring &url,
                        std::wstring &fileName)
 {
@@ -419,24 +567,27 @@ bool FindGithubArchive(const std::string &portfile, const std::string &version, 
         return false;
 
     // REF may be written with any cmake placeholder, e.g. "${VERSION}" or
-    // "${OATPP_VERSION}". The port's own version from the baseline is the
-    // value those placeholders resolve to when vcpkg runs.
-    std::size_t at = ref.find("${");
-    if (at != std::string::npos)
-    {
-        std::size_t braceEnd = ref.find('}', at);
-        if (braceEnd == std::string::npos)
-            return false;
-        if (version.empty())
-            return false;
-        ref.replace(at, braceEnd - at + 1, version);
-    }
+    // "${curl_version}". Resolve those against the variables the portfile
+    // defines, falling back to the port's own version.
+    if (version.empty() && ref.find("${") != std::string::npos)
+        return false;
+    const std::map<std::string, std::string> vars = BuildVersionVars(portfile, version);
+    ref = ExpandVars(ref, vars);
+    if (ref.find("${") != std::string::npos)
+        return false; // 还有算不出来的变量，宁可报错也不要拼一个 404 的地址
 
-    std::string flat = repo;
-    std::replace(flat.begin(), flat.end(), '/', '-');
     std::string archive = "https://github.com/" + repo + "/archive/refs/tags/" + ref + ".tar.gz";
     url = Utf8ToWide(archive);
-    fileName = Utf8ToWide(flat + "-" + ref + ".tar.gz");
+    // 文件名取仓库名 + tag，别把 owner 也拼进去（curl-curl-curl-8_23_0.tar.gz 这种）
+    const std::size_t slash = repo.find('/');
+    std::string leaf = (slash == std::string::npos) ? repo : repo.substr(slash + 1);
+    std::string stem = ref;
+    if (leaf.size() < ref.size() && ref.compare(0, leaf.size(), leaf) == 0 &&
+        (ref[leaf.size()] == '-' || ref[leaf.size()] == '_' || ref[leaf.size()] == '.'))
+        stem = ref; // ref 自己已经带了仓库名
+    else
+        stem = leaf + "-" + ref;
+    fileName = Utf8ToWide(stem + ".tar.gz");
     return true;
 }
 
@@ -568,6 +719,35 @@ bool LibFetchInfo(LibLang lang, const std::wstring &base, LibEntry &entry, std::
     return true;
 }
 
+// 走多个地址取一段文本：主地址 → 官方直连 → GitHub 加速镜像。
+// raw.githubusercontent.com 在国内经常断，没这一步就会随机"解析失败"。
+bool GetTextAny(const std::vector<std::wstring> &urls, std::string &body, std::wstring &err,
+                DWORD budget)
+{
+    for (const std::wstring &u : urls)
+    {
+        if (u.empty())
+            continue;
+        if (NetGetString(u, body, err, budget))
+            return true;
+    }
+    return false;
+}
+
+std::vector<std::wstring> WithGithubMirrors(const std::wstring &primary, const std::wstring &fallback)
+{
+    std::vector<std::wstring> urls;
+    urls.push_back(primary);
+    static const wchar_t *kRaw = L"https://raw.githubusercontent.com/";
+    if (fallback.compare(0, wcslen(kRaw), kRaw) == 0)
+    {
+        urls.push_back(L"https://gh-proxy.com/" + fallback);
+        urls.push_back(L"https://ghfast.top/" + fallback);
+    }
+    urls.push_back(fallback);
+    return urls;
+}
+
 bool LibResolveDownload(LibLang lang, const std::wstring &base, const LibEntry &entry,
                         std::wstring &url, std::wstring &fileName, std::wstring &err)
 {
@@ -578,15 +758,13 @@ bool LibResolveDownload(LibLang lang, const std::wstring &base, const LibEntry &
     {
         std::string body;
         std::wstring perr;
-        std::wstring meta = base + L"pypi/" + entry.name + L"/json";
-        if (!NetGetString(meta, body, perr, 15000))
+        std::vector<std::wstring> metas;
+        metas.push_back(base + L"pypi/" + entry.name + L"/json");
+        metas.push_back(L"https://pypi.org/pypi/" + entry.name + L"/json");
+        if (!GetTextAny(metas, body, perr, 15000))
         {
-            meta = L"https://pypi.org/pypi/" + entry.name + L"/json";
-            if (!NetGetString(meta, body, perr, 15000))
-            {
-                err = perr;
-                return false;
-            }
+            err = perr;
+            return false;
         }
         if (!FindPythonFile(body, url, fileName))
         {
@@ -598,17 +776,16 @@ bool LibResolveDownload(LibLang lang, const std::wstring &base, const LibEntry &
 
     std::string portfile;
     std::wstring perr;
-    std::wstring pf = base + L"ports/" + entry.name + L"/portfile.cmake";
-    if (!NetGetString(pf, portfile, perr, 15000))
+    const std::vector<std::wstring> ports = WithGithubMirrors(
+        base + L"ports/" + entry.name + L"/portfile.cmake",
+        L"https://raw.githubusercontent.com/microsoft/vcpkg/master/ports/" + entry.name +
+            L"/portfile.cmake");
+    if (!GetTextAny(ports, portfile, perr, 15000))
     {
-        pf = L"https://raw.githubusercontent.com/microsoft/vcpkg/master/ports/" + entry.name + L"/portfile.cmake";
-        if (!NetGetString(pf, portfile, perr, 15000))
-        {
-            err = perr;
-            return false;
-        }
+        err = perr.empty() ? std::wstring(L"取不到该端口的 portfile.cmake") : perr;
+        return false;
     }
-    if (!FindCppArchive(portfile, url))
+    if (!FindCppArchive(portfile, WideToUtf8(entry.version), url))
     {
         if (!FindGithubArchive(portfile, WideToUtf8(entry.version), url, fileName))
         {
