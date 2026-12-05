@@ -1,4 +1,4 @@
-# 晴溪notepad · Qingxi Notepad 1.6.0
+# 晴溪notepad · Qingxi Notepad 1.6.1
 
 轻量、原生的 Windows 文本 / 代码编辑器，用 C++17 + Win32 API 手写，**界面全部自绘**，不依赖 RichEdit / Qt / .NET，单文件 exe 无第三方运行时。
 
@@ -10,13 +10,13 @@ A lightweight native Windows text & code editor written in C++17 with the Win32 
 
 | 渠道 | 地址 |
 | --- | --- |
-| 官方下载中心 | <https://ttqx.cc.cd/d/> → 「晴溪notepad文本编辑器 / 1.6.0」 |
-| 安装版直链 | <https://ttqx.cc.cd/d/get/%E6%99%B4%E6%BA%AAnotepad%E6%96%87%E6%9C%AC%E7%BC%96%E8%BE%91%E5%99%A8/1.6.0/qingxinotepad_install.exe> |
-| 绿色版直链 | <https://ttqx.cc.cd/d/get/%E6%99%B4%E6%BA%AAnotepad%E6%96%87%E6%9C%AC%E7%BC%96%E8%BE%91%E5%99%A8/1.6.0/qingxinotepad-portable-1.6.0.zip> |
+| 官方下载中心 | <https://ttqx.cc.cd/d/> → 「晴溪notepad文本编辑器 / 1.6.1」 |
+| 安装版直链 | <https://ttqx.cc.cd/d/get/%E6%99%B4%E6%BA%AAnotepad%E6%96%87%E6%9C%AC%E7%BC%96%E8%BE%91%E5%99%A8/1.6.1/qingxinotepad_install.exe> |
+| 绿色版直链 | <https://ttqx.cc.cd/d/get/%E6%99%B4%E6%BA%AAnotepad%E6%96%87%E6%9C%AC%E7%BC%96%E8%BE%91%E5%99%A8/1.6.1/qingxinotepad-portable-1.6.1.zip> |
 | 源码 | 本仓库（`main` 分支） |
 
 - **安装版**：单个 `qingxinotepad_install.exe`，安装时可选要注册的文件关联扩展名。
-- **绿色版**：`qingxinotepad-portable-1.6.0.zip` 解压后直接运行 `qingxinotepad.exe`，配置写在 exe 同目录的 `qingxinotepad.ini`，不往系统里写任何东西。
+- **绿色版**：`qingxinotepad-portable-1.6.1.zip` 解压后直接运行 `qingxinotepad.exe`，配置写在 exe 同目录的 `qingxinotepad.ini`，不往系统里写任何东西。
 
 ## 功能
 
@@ -197,6 +197,12 @@ build_and_pack.ps1
 ```
 
 ## 版本历史
+
+### 1.6.1
+- **菜单里删掉旧的「编译设置」**：它和「编译环境…」功能重复，现在统一走「编译环境…」一个入口（要手改命令就在那里「自定义…」指定 exe）。
+- **C/C++ 支持 MSVC**：自动用 `vswhere` 找到本机 Visual Studio 的 MSVC 工具集并列进列表，选中「设为该语言的编译器」后生成的命令会自动先 `call vcvars64.bat` 再调 `cl.exe`，不必自己开「x64 本机工具命令行」。
+- **新增下载源（都取最新稳定版）**：C# / VB / F# → .NET SDK；Rust；Nim；Julia；Haskell → GHC；Ruby → RubyInstaller；Perl → Strawberry Perl；Lua → LuaBinaries；汇编 → NASM。
+- 至此内置源覆盖 **C、C++、Objective-C、C#、F#、VB.NET、Python、JavaScript、Go、Rust、Zig、Nim、Julia、Haskell、Java、Kotlin、PHP、Ruby、Perl、Lua、Dart、汇编**；其余语言继续用「自定义…」指任意编译器。
 
 ### 1.6.0
 - **新增「编译环境」管理器**（编译 → 编译环境…）：一条龙下载、切换、删除各语言编译器，装完自动写进对应语言的编译命令。

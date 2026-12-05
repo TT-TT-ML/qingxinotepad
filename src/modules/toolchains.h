@@ -54,6 +54,9 @@ std::wstring ToolchainFindExe(const std::wstring &lang, const std::wstring &root
 // <root>/<lang>/<vendor>/<version>. progress may be null.
 typedef void (*ToolchainProgressFn)(void *ctx, int percent, const std::wstring &stage);
 
+// 本机的 Visual Studio（MSVC）工具集：只检测，不下载。
+bool ToolchainDetectMsvc(std::wstring &exe, std::wstring &version);
+
 // 只查最新版本和下载地址，不落盘（对话框用来预显版本号）。
 bool ToolchainProbe(const std::wstring &lang, const std::wstring &vendor, std::wstring &version,
                     std::wstring &url, std::wstring &err);

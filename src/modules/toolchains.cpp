@@ -246,19 +246,32 @@ struct Recipe
 };
 
 static const Recipe kRecipes[] = {
+    {L"cpp", L"MSVC"},
     {L"cpp", L"MinGW-w64"},
     {L"cpp", L"LLVM"},
+    {L"c", L"MSVC"},
     {L"c", L"MinGW-w64"},
     {L"c", L"LLVM"},
     {L"objc", L"LLVM"},
+    {L"cs", L".NET"},
+    {L"fsharp", L".NET"},
+    {L"vb", L".NET"},
     {L"py", L"Python"},
     {L"js", L"Node.js"},
     {L"go", L"Go"},
+    {L"rust", L"Rust"},
     {L"zig", L"Zig"},
+    {L"nim", L"Nim"},
+    {L"julia", L"Julia"},
+    {L"haskell", L"GHC"},
     {L"java", L"Adoptium"},
     {L"kotlin", L"JetBrains"},
     {L"php", L"PHP"},
+    {L"ruby", L"Ruby"},
+    {L"perl", L"Strawberry"},
+    {L"lua", L"Lua"},
     {L"dart", L"Dart"},
+    {L"asm", L"NASM"},
 };
 
 std::vector<ToolVendor> ToolchainVendorList()
@@ -325,11 +338,13 @@ static void ExeCandidates(const std::wstring &lang, std::vector<std::wstring> &n
     {
         names.push_back(L"g++.exe");
         names.push_back(L"clang++.exe");
+        names.push_back(L"cl.exe");
     }
     else if (lang == L"c")
     {
         names.push_back(L"gcc.exe");
         names.push_back(L"clang.exe");
+        names.push_back(L"cl.exe");
     }
     else if (lang == L"objc")
     {
@@ -372,8 +387,9 @@ static void ExeCandidates(const std::wstring &lang, std::vector<std::wstring> &n
     {
         names.push_back(L"rustc.exe");
     }
-    else if (lang == L"cs")
+    else if (lang == L"cs" || lang == L"vb" || lang == L"fsharp")
     {
+        names.push_back(L"dotnet.exe");
         names.push_back(L"csc.exe");
     }
     else if (lang == L"lua")
@@ -383,6 +399,26 @@ static void ExeCandidates(const std::wstring &lang, std::vector<std::wstring> &n
     else if (lang == L"ruby")
     {
         names.push_back(L"ruby.exe");
+    }
+    else if (lang == L"perl")
+    {
+        names.push_back(L"perl.exe");
+    }
+    else if (lang == L"nim")
+    {
+        names.push_back(L"nim.exe");
+    }
+    else if (lang == L"julia")
+    {
+        names.push_back(L"julia.exe");
+    }
+    else if (lang == L"haskell")
+    {
+        names.push_back(L"ghc.exe");
+    }
+    else if (lang == L"asm")
+    {
+        names.push_back(L"nasm.exe");
     }
 }
 
@@ -403,10 +439,74 @@ std::wstring ToolchainFindExe(const std::wstring &lang, const std::wstring &root
 /*  Compile command templates                                          */
 /* ------------------------------------------------------------------ */
 
+// cl.exe 不能裸跑：先 call 它所在 Visual Studio 的 vcvars64.bat 把 INCLUDE/LIB 设好。
+// cl.exe 一般在 <VS>\VC\Tools\MSVC\<ver>\bin\Hostx64\x64\，往上退五层就是 <VS>。
+static std::wstring DirOf(const std::wstring &path)
+{
+    const size_t slash = path.find_last_of(L"\\/");
+    return (slash == std::wstring::npos) ? std::wstring() : path.substr(0, slash);
+}
+
+static std::wstring LowerLeaf(const std::wstring &path)
+{
+    const size_t slash = path.find_last_of(L"\\/");
+    std::wstring leaf = (slash == std::wstring::npos) ? path : path.substr(slash + 1);
+    for (wchar_t &c : leaf)
+        c = static_cast<wchar_t>(towlower(c));
+    return leaf;
+}
+
+static std::wstring MsvcWrapper(const std::wstring &exe, const std::wstring &clArgs)
+{
+    // 从 cl.exe 往上找装它的 Visual Studio 根目录（认 VC\Auxiliary\Build\vcvars64.bat）
+    std::wstring dir = DirOf(exe);
+    std::wstring vcvars;
+    for (int i = 0; i < 9 && !dir.empty(); ++i)
+    {
+        const std::wstring probe = dir + L"\\VC\\Auxiliary\\Build\\vcvars64.bat";
+        if (FileExists(probe))
+        {
+            vcvars = probe;
+            break;
+        }
+        dir = DirOf(dir);
+    }
+    if (vcvars.empty())
+        return L"\"" + exe + L"\" " + clArgs;
+    return L"cmd /c \"\"" + vcvars + L"\" >nul && \"" + exe + L"\" " + clArgs + L"\"";
+}
+
+// .NET SDK 里 dotnet.exe 在根上，真正的编译器是 sdk\<ver>\Roslyn\bincore\csc.dll 之类。
+static std::wstring DotnetCompilerCommand(const std::wstring &exe, const wchar_t *dll, const std::wstring &args)
+{
+    std::wstring found;
+    if (FindFileRecursive(Join(DirOf(exe), L"sdk"), dll, 6, found))
+        return L"\"" + exe + L"\" \"" + found + L"\" " + args;
+    return L"\"" + exe + L"\" " + args;
+}
+
 std::wstring ToolchainCommandFor(const std::wstring &lang, const std::wstring &exe)
 {
     if (exe.empty())
         return L"";
+    const std::wstring leaf = LowerLeaf(exe);
+    const bool isCl = leaf == L"cl.exe";
+    if (isCl)
+    {
+        if (lang == L"c")
+            return MsvcWrapper(exe, L"/nologo /O2 \"{file}\" /Fe:\"{out}\"");
+        return MsvcWrapper(exe, L"/nologo /std:c++17 /EHsc /O2 \"{file}\" /Fe:\"{out}\"");
+    }
+    if (leaf == L"dotnet.exe")
+    {
+        if (lang == L"cs")
+            return DotnetCompilerCommand(exe, L"csc.dll", L"/nologo /out:\"{out}\" \"{file}\"");
+        if (lang == L"vb")
+            return DotnetCompilerCommand(exe, L"vbc.dll", L"/nologo /out:\"{out}\" \"{file}\"");
+        if (lang == L"fsharp")
+            return DotnetCompilerCommand(exe, L"fsi.dll", L"\"{file}\"");
+    }
+
     const std::wstring q = L"\"" + exe + L"\"";
     if (lang == L"cpp")
         return q + L" -std=c++17 -O2 \"{file}\" -o \"{out}\"";
@@ -414,7 +514,8 @@ std::wstring ToolchainCommandFor(const std::wstring &lang, const std::wstring &e
         return q + L" -std=c11 -O2 \"{file}\" -o \"{out}\"";
     if (lang == L"objc")
         return q + L" -fobjc-arc \"{file}\" -o \"{out}\"";
-    if (lang == L"py" || lang == L"js" || lang == L"php")
+    if (lang == L"py" || lang == L"js" || lang == L"php" || lang == L"lua" || lang == L"ruby" ||
+        lang == L"perl" || lang == L"julia")
         return q + L" \"{file}\"";
     if (lang == L"go")
         return q + L" build -o \"{out}\" \"{file}\"";
@@ -428,6 +529,12 @@ std::wstring ToolchainCommandFor(const std::wstring &lang, const std::wstring &e
         return q + L" run \"{file}\"";
     if (lang == L"rust")
         return q + L" \"{file}\" -o \"{out}\"";
+    if (lang == L"nim")
+        return q + L" c -o:\"{out}\" \"{file}\"";
+    if (lang == L"haskell")
+        return q + L" \"{file}\" -o \"{out}\"";
+    if (lang == L"asm")
+        return q + L" -f win64 \"{file}\" -o \"{out}.obj\"";
     return L"";
 }
 
@@ -474,6 +581,28 @@ std::vector<ToolchainEntry> ToolchainScan()
                 e.exe = ToolchainFindExe(lang, e.root);
                 out.push_back(e);
             }
+        }
+    }
+    // 本机已装的 Visual Studio（MSVC）也列进来，方便直接用上，不必再下一套
+    std::wstring clExe, clVer;
+    if (ToolchainDetectMsvc(clExe, clVer))
+    {
+        bool already = false;
+        for (const ToolchainEntry &e : out)
+            if (e.vendor == L"MSVC")
+                already = true;
+        if (!already)
+        {
+            std::wstring clDir = DirOf(clExe);
+            for (int i = 0; i < 3 && !clDir.empty(); ++i)
+                clDir = DirOf(clDir);
+            ToolchainEntry e;
+            e.lang = L"cpp";
+            e.vendor = L"MSVC";
+            e.version = clVer;
+            e.root = clDir;
+            e.exe = clExe;
+            out.push_back(e);
         }
     }
     return out;
@@ -692,6 +821,92 @@ static std::wstring MingwTagToVersion(const std::wstring &tag)
     if (q != std::wstring::npos && q + 2 < v.size())
         out += v.substr(q, 3); // -r3
     return SanitizeName(out);
+}
+
+static void ListDirs(const std::wstring &dir, std::vector<std::wstring> &out);
+
+/* ------------------------------------------------------------------ */
+/*  MSVC (installed Visual Studio, not downloaded)                     */
+/* ------------------------------------------------------------------ */
+
+static bool ReadWholeFile(const std::wstring &path, std::string &out)
+{
+    HANDLE h = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
+    if (h == INVALID_HANDLE_VALUE)
+        return false;
+    LARGE_INTEGER size = {};
+    if (!GetFileSizeEx(h, &size) || size.QuadPart <= 0 || size.QuadPart > (1 << 20))
+    {
+        CloseHandle(h);
+        return false;
+    }
+    out.resize(static_cast<size_t>(size.QuadPart));
+    DWORD got = 0;
+    const BOOL ok = ReadFile(h, &out[0], static_cast<DWORD>(out.size()), &got, nullptr);
+    CloseHandle(h);
+    if (!ok)
+        return false;
+    out.resize(got);
+    return true;
+}
+
+static std::wstring TrimW(const std::wstring &s)
+{
+    size_t a = 0, b = s.size();
+    while (a < b && (s[a] == L' ' || s[a] == L'\r' || s[a] == L'\n' || s[a] == L'\t'))
+        ++a;
+    while (b > a && (s[b - 1] == L' ' || s[b - 1] == L'\r' || s[b - 1] == L'\n' || s[b - 1] == L'\t'))
+        --b;
+    return s.substr(a, b - a);
+}
+
+// 找本机 Visual Studio 里最新的 MSVC 工具集：返回 cl.exe 路径和工具集版本号。
+bool ToolchainDetectMsvc(std::wstring &exe, std::wstring &version)
+{
+    exe.clear();
+    version.clear();
+    wchar_t pf86[MAX_PATH] = {};
+    if (!GetEnvironmentVariableW(L"ProgramFiles(x86)", pf86, MAX_PATH))
+    {
+        if (!GetEnvironmentVariableW(L"ProgramFiles", pf86, MAX_PATH))
+            return false;
+    }
+    const std::wstring vswhere = std::wstring(pf86) + L"\\Microsoft Visual Studio\\Installer\\vswhere.exe";
+    if (!FileExists(vswhere))
+        return false;
+
+    const std::wstring tmp = Join(Join(ToolchainRoot(), L".download"), L"vswhere.txt");
+    MakeDirs(Join(ToolchainRoot(), L".download"));
+    DeleteFileW(tmp.c_str());
+    const std::wstring cmd = L"cmd /c \"\"" + vswhere +
+                             L"\" -latest -prerelease -products * -requires "
+                             L"Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath > \"" +
+                             tmp + L"\"\"";
+    if (!RunProcess(cmd, L"", 60000))
+        return false;
+    std::string raw;
+    if (!ReadWholeFile(tmp, raw))
+        return false;
+    DeleteFileW(tmp.c_str());
+    const std::wstring vsRoot = TrimW(BytesToWideText(raw));
+    if (vsRoot.empty())
+        return false;
+
+    std::vector<std::wstring> toolsets;
+    ListDirs(vsRoot + L"\\VC\\Tools\\MSVC", toolsets);
+    std::wstring best;
+    for (const std::wstring &t : toolsets)
+        if (best.empty() || CompareVersion(t, best) > 0)
+            best = t;
+    if (best.empty())
+        return false;
+
+    const std::wstring cl = vsRoot + L"\\VC\\Tools\\MSVC\\" + best + L"\\bin\\Hostx64\\x64\\cl.exe";
+    if (!FileExists(cl))
+        return false;
+    exe = cl;
+    version = best;
+    return true;
 }
 
 static bool ResolveRelease(const std::wstring &lang, const std::wstring &vendor, Release &rel,
@@ -994,6 +1209,292 @@ static bool ResolveRelease(const std::wstring &lang, const std::wstring &vendor,
         return true;
     }
 
+    if (vendor == L"MSVC")
+    {
+        // MSVC 只能随 Visual Studio 安装，没法像 MinGW 那样解包即用：直接认本机已装的那套
+        std::wstring exe, ver;
+        if (!ToolchainDetectMsvc(exe, ver))
+        {
+            err = L"没在本机找到 Visual Studio 的 MSVC 工具集。请先安装 Visual Studio（勾选“使用 C++ 的"
+                  L"桌面开发”），或者用「自定义…」直接指定 cl.exe。";
+            return false;
+        }
+        rel.version = ver;
+        rel.url = exe;
+        return true;
+    }
+
+    if (vendor == L".NET")
+    {
+        if (!GetText(L"https://dotnetcli.blob.core.windows.net/dotnet/release-metadata/releases-index.json",
+                     body, err))
+            return false;
+        std::string channel;
+        if (!JsonStringAfter(body, "channel-version", channel))
+        {
+            err = L"没解析出 .NET 的版本channel。";
+            return false;
+        }
+        const std::wstring ch = BytesToWideText(channel);
+        if (!GetText(L"https://builds.dotnet.microsoft.com/dotnet/release-metadata/" + ch +
+                         L"/releases.json",
+                     body, err))
+            return false;
+        std::string sdk;
+        if (!JsonStringAfter(body, "latest-sdk", sdk))
+        {
+            err = L"没解析出 .NET SDK 的最新版本。";
+            return false;
+        }
+        const std::wstring ver = SanitizeName(BytesToWideText(sdk));
+        rel.version = ver;
+        rel.url = L"https://builds.dotnet.microsoft.com/dotnet/Sdk/" + ver + L"/dotnet-sdk-" + ver +
+                  L"-win-x64.zip";
+        return true;
+    }
+
+    if (vendor == L"Rust")
+    {
+        if (!GetText(L"https://static.rust-lang.org/dist/channel-rust-stable.toml", body, err))
+            return false;
+        // TOML 不是 JSON：找 [pkg.rust] 段里的 version = "1.xx.0 (hash date)"
+        std::string ver;
+        const size_t at = body.find("[pkg.rust]");
+        const size_t vpos = (at == std::string::npos) ? std::string::npos : body.find("version = \"", at);
+        if (vpos != std::string::npos)
+        {
+            const size_t b = vpos + 11;
+            const size_t e = body.find('"', b);
+            if (e != std::string::npos)
+                ver = body.substr(b, e - b);
+        }
+        if (ver.empty())
+        {
+            err = L"没解析出 Rust 的最新版本号。";
+            return false;
+        }
+        std::wstring v = BytesToWideText(ver);
+        const size_t sp = v.find(L' ');
+        if (sp != std::wstring::npos)
+            v = v.substr(0, sp);
+        rel.version = SanitizeName(v);
+        rel.url = L"https://static.rust-lang.org/dist/rust-" + rel.version +
+                  L"-x86_64-pc-windows-gnu.tar.xz";
+        return true;
+    }
+
+    if (vendor == L"Nim")
+    {
+        if (!GetText(L"https://nim-lang.org/channels/stable", body, err))
+            return false;
+        const std::wstring ver = SanitizeName(TrimW(BytesToWideText(body)));
+        if (ver.empty())
+        {
+            err = L"没解析出 Nim 的最新版本号。";
+            return false;
+        }
+        rel.version = ver;
+        rel.url = L"https://nim-lang.org/download/nim-" + ver + L"_x64.zip";
+        return true;
+    }
+
+    if (vendor == L"Julia")
+    {
+        if (!GetText(L"https://julialang-s3.julialang.org/bin/versions.json", body, err))
+            return false;
+        // 直接在索引里找 julia-<版本>-win64.zip 的地址，取最大的稳定版
+        const std::wstring text = BytesToWideText(body);
+        bool found = false;
+        size_t p = 0;
+        while ((p = text.find(L"julia-", p)) != std::wstring::npos)
+        {
+            p += 6;
+            const size_t end = text.find(L"-win64.zip", p);
+            if (end == std::wstring::npos)
+                break;
+            const std::wstring v = text.substr(p, end - p);
+            bool numeric = v.size() >= 3;
+            int dots = 0;
+            for (wchar_t c : v)
+            {
+                if (c == L'.')
+                    ++dots;
+                else if (!iswdigit(c))
+                    numeric = false;
+            }
+            if (numeric && dots == 2 && (!found || CompareVersion(v, rel.version) > 0))
+            {
+                rel.version = v;
+                found = true;
+            }
+        }
+        if (!found)
+        {
+            err = L"没解析出 Julia 的最新稳定版。";
+            return false;
+        }
+        const size_t dot = rel.version.rfind(L'.');
+        const std::wstring major = rel.version.substr(0, dot);
+        rel.url = L"https://julialang-s3.julialang.org/bin/winnt/x64/" + major + L"/julia-" +
+                  rel.version + L"-win64.zip";
+        return true;
+    }
+
+    if (vendor == L"Ruby")
+    {
+        if (!GetText(L"https://api.github.com/repos/oneclick/rubyinstaller2/releases/latest", body, err))
+            return false;
+        std::string tag;
+        if (!JsonStringAfter(body, "tag_name", tag))
+        {
+            err = L"没拿到 Ruby 的版本号。";
+            return false;
+        }
+        std::wstring ver = BytesToWideText(tag); // RubyInstaller-4.0.10-1
+        const size_t dash = ver.find(L"RubyInstaller-");
+        if (dash != std::wstring::npos)
+            ver = ver.substr(dash + 14);
+        rel.version = SanitizeName(ver);
+        if (!PickUrl(body, {"rubyinstaller-", "-x64.7z"}, {"asc", "devkit"}, rel.url))
+        {
+            err = L"这个 Ruby 版本里没有 x64 的 7z 包。";
+            return false;
+        }
+        return true;
+    }
+
+    if (vendor == L"Strawberry")
+    {
+        if (!GetText(L"https://api.github.com/repos/StrawberryPerl/Perl-Dist-Strawberry/releases/latest",
+                     body, err))
+            return false;
+        if (!PickUrl(body, {"-64bit-portable.zip"}, {"asc"}, rel.url))
+        {
+            err = L"这个 Perl 版本里没有 x64 便携版 zip。";
+            return false;
+        }
+        // strawberry-perl-5.42.3.1-64bit-portable.zip -> 5.42.3.1
+        std::wstring leaf = rel.url.substr(rel.url.find_last_of(L'/') + 1);
+        const size_t a = leaf.find(L"strawberry-perl-");
+        const size_t b = leaf.find(L"-64bit-portable.zip");
+        if (a != std::wstring::npos && b != std::wstring::npos && b > a)
+            rel.version = SanitizeName(leaf.substr(a + 16, b - a - 16));
+        else
+            rel.version = L"latest";
+        return true;
+    }
+
+    if (vendor == L"Lua")
+    {
+        if (!GetText(L"https://sourceforge.net/projects/luabinaries/best_release.json", body, err))
+            return false;
+        // 不依赖 "filename" 字段（不同镜像给的是不同平台的包），直接在正文里找
+        // lua-<版本>_Win64_bin.zip
+        const std::wstring text = BytesToWideText(body);
+        std::wstring best, leaf;
+        size_t p = 0;
+        while ((p = text.find(L"lua-", p)) != std::wstring::npos)
+        {
+            p += 4;
+            const size_t end = text.find(L"_Win64_bin.zip", p);
+            if (end == std::wstring::npos)
+                break;
+            const std::wstring v = text.substr(p, end - p);
+            bool numeric = v.size() >= 3;
+            int dots = 0;
+            for (wchar_t c : v)
+            {
+                if (c == L'.')
+                    ++dots;
+                else if (!iswdigit(c))
+                    numeric = false;
+            }
+            if (numeric && dots == 2 && (best.empty() || CompareVersion(v, best) > 0))
+            {
+                best = v;
+                leaf = L"lua-" + v + L"_Win64_bin.zip";
+            }
+        }
+        if (best.empty())
+        {
+            err = L"没在 luabinaries 上找到 Win64 的 Lua 包。";
+            return false;
+        }
+        rel.version = best;
+        rel.url = L"https://sourceforge.net/projects/luabinaries/files/" + best +
+                  L"/Tools%20Executables/" + leaf + L"/download";
+        return true;
+    }
+
+    if (vendor == L"GHC")
+    {
+        if (!GetText(L"https://downloads.haskell.org/~ghc/", body, err))
+            return false;
+        const std::wstring text = BytesToWideText(body);
+        std::wstring best;
+        size_t p = 0;
+        while ((p = text.find(L"<a href=\"", p)) != std::wstring::npos)
+        {
+            p += 9;
+            const size_t end = text.find(L"/\">", p);
+            if (end == std::wstring::npos)
+                break;
+            const std::wstring v = text.substr(p, end - p);
+            bool numeric = !v.empty();
+            int dots = 0;
+            for (wchar_t c : v)
+            {
+                if (c == L'.')
+                    ++dots;
+                else if (!iswdigit(c))
+                    numeric = false;
+            }
+            if (numeric && dots == 2 && (best.empty() || CompareVersion(v, best) > 0))
+                best = v;
+        }
+        if (best.empty())
+        {
+            err = L"没解析出 GHC 的最新版本号。";
+            return false;
+        }
+        rel.version = best;
+        rel.url = L"https://downloads.haskell.org/~ghc/" + best + L"/ghc-" + best +
+                  L"-x86_64-unknown-mingw32.tar.xz";
+        return true;
+    }
+
+    if (vendor == L"NASM")
+    {
+        if (!GetText(L"https://www.nasm.us/pub/nasm/releasebuilds/", body, err))
+            return false;
+        const std::wstring text = BytesToWideText(body);
+        std::wstring best;
+        size_t p = 0;
+        while ((p = text.find(L"<a href=\"", p)) != std::wstring::npos)
+        {
+            p += 9;
+            const size_t end = text.find(L"/\">", p);
+            if (end == std::wstring::npos)
+                break;
+            const std::wstring v = text.substr(p, end - p);
+            bool numeric = !v.empty();
+            for (wchar_t c : v)
+                if (!iswdigit(c) && c != L'.')
+                    numeric = false;
+            if (numeric && (best.empty() || CompareVersion(v, best) > 0))
+                best = v;
+        }
+        if (best.empty())
+        {
+            err = L"没解析出 NASM 的最新版本号。";
+            return false;
+        }
+        rel.version = best;
+        rel.url = L"https://www.nasm.us/pub/nasm/releasebuilds/" + best + L"/win64/nasm-" + best +
+                  L"-win64.zip";
+        return true;
+    }
+
     err = L"这个语言暂时没有内置的下载源，请用「自定义…」指定编译器。";
     return false;
 }
@@ -1102,6 +1603,22 @@ bool ToolchainFetch(const std::wstring &lang, const std::wstring &vendor, Toolch
 
     const std::wstring root = ToolchainRoot();
     const std::wstring target = Join(Join(Join(root, lang), vendor), rel.version);
+
+    // MSVC 不下载：直接认本机 Visual Studio 里那套（rel.url 存的是 cl.exe 路径）
+    if (vendor == L"MSVC")
+    {
+        std::wstring clDir = DirOf(rel.url); // ...\bin\Hostx64\x64
+        for (int i = 0; i < 3 && !clDir.empty(); ++i)
+            clDir = DirOf(clDir);
+        out.lang = lang;
+        out.vendor = vendor;
+        out.version = rel.version;
+        out.root = clDir;
+        out.exe = rel.url;
+        Report(progress, ctx, 100, L"使用本机 Visual Studio：" + rel.url);
+        return true;
+    }
+
     Report(progress, ctx, 8, L"准备下载 " + rel.version + L"…");
 
     // 压缩包放在根目录下的 .download 里：不占系统盘，也不跟已有版本混在一起

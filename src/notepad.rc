@@ -183,12 +183,12 @@ BEGIN
         BEGIN
             VALUE "CompanyName", "Qingxi Notepad"
             VALUE "FileDescription", "Qingxi Notepad"
-            VALUE "FileVersion", "1.6.0.0"
+            VALUE "FileVersion", "1.6.1.0"
             VALUE "InternalName", "qingxinotepad"
             VALUE "LegalCopyright", "Qingxi Notepad"
             VALUE "OriginalFilename", "qingxinotepad.exe"
             VALUE "ProductName", "Qingxi Notepad"
-            VALUE "ProductVersion", "1.6.0.0"
+            VALUE "ProductVersion", "1.6.1.0"
         END
     END
     BLOCK "VarFileInfo"
