@@ -1448,7 +1448,15 @@ namespace
     {
         RunJob *job = new RunJob();
         job->hwnd = g_con.hwnd;
-        job->cmdline = L"cmd.exe /C " + NormalizePosixPaths(command);
+        // cmd /C 有个坑：命令行以引号开头时它会把首尾引号剥掉，
+        // "C:\Program Files\x\python.exe" "a.py" 就变成 C:\Program ... 找不到命令。
+        // 用 /S 并把整条命令再包一层引号，剥掉外层后原样的带引号命令还留着。
+        const std::wstring cmd = NormalizePosixPaths(command);
+        const size_t firstqc = cmd.find_first_not_of(L' ');
+        if (firstqc != std::wstring::npos && cmd[firstqc] == L'"')
+            job->cmdline = L"cmd.exe /S /C \"" + cmd + L"\"";
+        else
+            job->cmdline = L"cmd.exe /C " + cmd;
         job->dir = dir;
         job->job = CreateJobObjectW(nullptr, nullptr);
         job->outRead = nullptr;
