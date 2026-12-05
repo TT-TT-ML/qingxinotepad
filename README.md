@@ -1,4 +1,4 @@
-# 晴溪notepad · Qingxi Notepad 1.6.1
+# 晴溪notepad · Qingxi Notepad 1.6.2
 
 轻量、原生的 Windows 文本 / 代码编辑器，用 C++17 + Win32 API 手写，**界面全部自绘**，不依赖 RichEdit / Qt / .NET，单文件 exe 无第三方运行时。
 
@@ -10,13 +10,13 @@ A lightweight native Windows text & code editor written in C++17 with the Win32 
 
 | 渠道 | 地址 |
 | --- | --- |
-| 官方下载中心 | <https://ttqx.cc.cd/d/> → 「晴溪notepad文本编辑器 / 1.6.1」 |
-| 安装版直链 | <https://ttqx.cc.cd/d/get/%E6%99%B4%E6%BA%AAnotepad%E6%96%87%E6%9C%AC%E7%BC%96%E8%BE%91%E5%99%A8/1.6.1/qingxinotepad_install.exe> |
-| 绿色版直链 | <https://ttqx.cc.cd/d/get/%E6%99%B4%E6%BA%AAnotepad%E6%96%87%E6%9C%AC%E7%BC%96%E8%BE%91%E5%99%A8/1.6.1/qingxinotepad-portable-1.6.1.zip> |
+| 官方下载中心 | <https://ttqx.cc.cd/d/> → 「晴溪notepad文本编辑器 / 1.6.2」 |
+| 安装版直链 | <https://ttqx.cc.cd/d/get/%E6%99%B4%E6%BA%AAnotepad%E6%96%87%E6%9C%AC%E7%BC%96%E8%BE%91%E5%99%A8/1.6.2/qingxinotepad_install.exe> |
+| 绿色版直链 | <https://ttqx.cc.cd/d/get/%E6%99%B4%E6%BA%AAnotepad%E6%96%87%E6%9C%AC%E7%BC%96%E8%BE%91%E5%99%A8/1.6.2/qingxinotepad-portable-1.6.2.zip> |
 | 源码 | 本仓库（`main` 分支） |
 
 - **安装版**：单个 `qingxinotepad_install.exe`，安装时可选要注册的文件关联扩展名。
-- **绿色版**：`qingxinotepad-portable-1.6.1.zip` 解压后直接运行 `qingxinotepad.exe`，配置写在 exe 同目录的 `qingxinotepad.ini`，不往系统里写任何东西。
+- **绿色版**：`qingxinotepad-portable-1.6.2.zip` 解压后直接运行 `qingxinotepad.exe`，配置写在 exe 同目录的 `qingxinotepad.ini`，不往系统里写任何东西。
 
 ## 功能
 
@@ -197,6 +197,14 @@ build_and_pack.ps1
 ```
 
 ## 版本历史
+
+### 1.6.2
+- **单实例 + 同窗新分页**：已经有一个晴溪在跑时，再双击文件（或命令行带文件打开）不再起第二个进程，而是激活原窗口并在里面**新开一个分页**加载该文件；一次传多个文件会开多个分页。
+- **抗锯齿字体**：编辑器默认字体换成 **Cascadia Mono**（系统没装则回落 Consolas），字体创建改为 `OUT_TT_ONLY_PRECIS` + `CLEARTYPE_QUALITY`，拒绝宋体那类小字号走点阵字形，中文/符号边缘都是平滑的。
+- **默认窗口 680×1280（竖版）**：首次启动按竖版布局给尺寸，超出屏幕时自动压到工作区高度；老用户只迁移一次，之后尊重自己拉过的尺寸。
+- **编译器下载多镜像 + 测速 + 进度条**：同一条下载预设多个源（GitHub 走 ghproxy.net / gh-proxy.com / ghfast.top；Node 走 npmmirror / 阿里云 / 清华；Rust 走 rsproxy / 中科大；Go 走阿里云 / 中科大；Python 走清华 / npmmirror / 华为云；npm 走 npmmirror），先各拉一小段**测速挑最快的**，中途失败自动换下一个源，包大小对不上也换源重下。
+- **下载有真进度条**：对话框底部加了进度条，按 `Content-Length` 算真实百分比（`已下载 MB / 总 MB`），解压、完成也会走到 100%；总长度未知时退回滚动条动画。
+- **C 盘装不下就自动提权**：编译器目录写不进去（`C:\Program Files\…` 这种）时，点「拉取最新版」会自动弹 UAC 申请管理员权限，用一个隐藏的后台进程完成下载解压，结果回填列表；取消了会明确提示，可以去「更改…」换目录。
 
 ### 1.6.1
 - **菜单里删掉旧的「编译设置」**：它和「编译环境…」功能重复，现在统一走「编译环境…」一个入口（要手改命令就在那里「自定义…」指定 exe）。

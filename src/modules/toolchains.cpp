@@ -239,6 +239,27 @@ void ToolchainSetRoot(const std::wstring &dir)
 /*  Recipes                                                            */
 /* ------------------------------------------------------------------ */
 
+// 目录能不能写：先建出来，再落一个探针文件试试（Program Files 那种位置会失败）。
+bool ToolchainDirWritable(const std::wstring &dir, std::wstring &err)
+{
+    err.clear();
+    if (!MakeDirs(dir))
+    {
+        err = L"无法创建目录：" + dir;
+        return false;
+    }
+    const std::wstring probe = Join(dir, L".write_probe");
+    HANDLE h = CreateFileW(probe.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS,
+                           FILE_ATTRIBUTE_TEMPORARY | FILE_FLAG_DELETE_ON_CLOSE, nullptr);
+    if (h == INVALID_HANDLE_VALUE)
+    {
+        err = L"目录没有写权限：" + dir;
+        return false;
+    }
+    CloseHandle(h);
+    return true;
+}
+
 struct Recipe
 {
     const wchar_t *lang;
@@ -1505,14 +1526,216 @@ static bool ResolveRelease(const std::wstring &lang, const std::wstring &vendor,
 
 static void Report(ToolchainProgressFn fn, void *ctx, int percent, const std::wstring &stage);
 
-// 优先用 Windows 自带的 curl.exe 下载：它处理重定向、慢速镜像和断点重试都比 WinHTTP 稳，
-// 进度按落地文件大小估算（总长度未知时 percent 传 -1，界面显示已下载多少 MB）。
-static bool DownloadViaCurl(const std::wstring &url, const std::wstring &path,
-                            ToolchainProgressFn progress, void *ctx)
+static unsigned long long FileSizeBytes(const std::wstring &path)
+{
+    WIN32_FILE_ATTRIBUTE_DATA fa = {};
+    if (!GetFileAttributesExW(path.c_str(), GetFileExInfoStandard, &fa))
+        return 0;
+    return (static_cast<unsigned long long>(fa.nFileSizeHigh) << 32) | fa.nFileSizeLow;
+}
+
+static std::wstring MbText(unsigned long long bytes)
+{
+    return std::to_wstring(bytes / (1024 * 1024)) + L" MB";
+}
+
+// 跑一条 curl 命令并抓回它的 stdout（测速、读 Content-Length 用）。
+static bool RunCurlCapture(const std::wstring &args, std::string &out, DWORD timeoutMs)
+{
+    out.clear();
+    const std::wstring curl = SystemTool(L"curl.exe");
+    if (curl.empty())
+        return false;
+    const std::wstring cmd = L"\"" + curl + L"\" " + args;
+    SECURITY_ATTRIBUTES sa = {};
+    sa.nLength = sizeof(sa);
+    sa.bInheritHandle = TRUE;
+    HANDLE rd = nullptr;
+    HANDLE wr = nullptr;
+    if (!CreatePipe(&rd, &wr, &sa, 64 * 1024))
+        return false;
+    SetHandleInformation(rd, HANDLE_FLAG_INHERIT, 0);
+    STARTUPINFOW si = {};
+    si.cb = sizeof(si);
+    si.dwFlags = STARTF_USESTDHANDLES | STARTF_USESHOWWINDOW;
+    si.wShowWindow = SW_HIDE;
+    si.hStdOutput = wr;
+    si.hStdError = wr;
+    si.hStdInput = GetStdHandle(STD_INPUT_HANDLE);
+    PROCESS_INFORMATION pi = {};
+    std::vector<wchar_t> buf(cmd.begin(), cmd.end());
+    buf.push_back(L'\0');
+    if (!CreateProcessW(nullptr, buf.data(), nullptr, nullptr, TRUE, CREATE_NO_WINDOW, nullptr, nullptr,
+                        &si, &pi))
+    {
+        CloseHandle(rd);
+        CloseHandle(wr);
+        return false;
+    }
+    CloseHandle(wr);
+    const DWORD start = GetTickCount();
+    char tmp[4096];
+    for (;;)
+    {
+        DWORD avail = 0;
+        if (PeekNamedPipe(rd, nullptr, 0, nullptr, &avail, nullptr) && avail > 0)
+        {
+            DWORD gotBytes = 0;
+            if (!ReadFile(rd, tmp, sizeof(tmp), &gotBytes, nullptr) || gotBytes == 0)
+                break;
+            out.append(tmp, gotBytes);
+            continue;
+        }
+        if (WaitForSingleObject(pi.hProcess, 60) != WAIT_TIMEOUT)
+        {
+            DWORD gotBytes = 0;
+            while (ReadFile(rd, tmp, sizeof(tmp), &gotBytes, nullptr) && gotBytes > 0)
+                out.append(tmp, gotBytes);
+            break;
+        }
+        if (GetTickCount() - start > timeoutMs)
+        {
+            TerminateProcess(pi.hProcess, 1);
+            break;
+        }
+    }
+    CloseHandle(rd);
+    DWORD code = 1;
+    GetExitCodeProcess(pi.hProcess, &code);
+    CloseHandle(pi.hThread);
+    CloseHandle(pi.hProcess);
+    return code == 0;
+}
+
+static bool StartsWithW(const std::wstring &s, const wchar_t *prefix)
+{
+    const size_t n = wcslen(prefix);
+    return s.size() >= n && s.compare(0, n, prefix) == 0;
+}
+
+static std::wstring HostOf(const std::wstring &url)
+{
+    size_t p = url.find(L"://");
+    p = (p == std::wstring::npos) ? 0 : p + 3;
+    const size_t e = url.find_first_of(L"/?#", p);
+    return url.substr(p, (e == std::wstring::npos ? url.size() : e) - p);
+}
+
+// 同一条下载的多个镜像：官方地址 + 已知的国内加速站，测速后决定用哪个，
+// 失败再顺着列表往下换。
+static std::vector<std::wstring> MirrorCandidates(const std::wstring &url)
+{
+    std::vector<std::wstring> out;
+    auto add = [&out](const std::wstring &u) {
+        for (const std::wstring &e : out)
+            if (e == u)
+                return;
+        out.push_back(u);
+    };
+
+    struct Rule
+    {
+        const wchar_t *from;
+        const wchar_t *to[4];
+    };
+    static const Rule rules[] = {
+        {L"https://nodejs.org/dist/",
+         {L"https://npmmirror.com/mirrors/node/", L"https://mirrors.aliyun.com/nodejs-release/",
+          L"https://mirrors.tuna.tsinghua.edu.cn/nodejs-release/", nullptr}},
+        {L"https://static.rust-lang.org/",
+         {L"https://rsproxy.cn/", L"https://mirrors.ustc.edu.cn/rust-static/", nullptr, nullptr}},
+        {L"https://dl.google.com/go/",
+         {L"https://mirrors.aliyun.com/golang/", L"https://mirrors.ustc.edu.cn/golang/", nullptr,
+          nullptr}},
+        {L"https://go.dev/dl/",
+         {L"https://mirrors.aliyun.com/golang/", L"https://mirrors.ustc.edu.cn/golang/", nullptr,
+          nullptr}},
+        {L"https://www.python.org/ftp/python/",
+         {L"https://mirrors.tuna.tsinghua.edu.cn/python/", L"https://npmmirror.com/mirrors/python/",
+          L"https://mirrors.huaweicloud.com/python/", nullptr}},
+        {L"https://registry.npmjs.org/", {L"https://registry.npmmirror.com/", nullptr, nullptr, nullptr}},
+    };
+
+    const bool github = StartsWithW(url, L"https://github.com/") ||
+                        StartsWithW(url, L"https://objects.githubusercontent.com/") ||
+                        StartsWithW(url, L"https://codeload.github.com/") ||
+                        StartsWithW(url, L"https://raw.githubusercontent.com/");
+    if (github)
+    {
+        add(L"https://ghproxy.net/" + url);
+        add(L"https://gh-proxy.com/" + url);
+        add(L"https://ghfast.top/" + url);
+    }
+    for (const Rule &r : rules)
+    {
+        if (!StartsWithW(url, r.from))
+            continue;
+        const std::wstring tail = url.substr(wcslen(r.from));
+        for (int i = 0; i < 4 && r.to[i]; ++i)
+            add(std::wstring(r.to[i]) + tail);
+    }
+    add(url); // 官方地址兜底
+    return out;
+}
+
+// 拉 512KB 看看这条镜像通不通、多快；不通返回 0。
+static double ProbeMirrorSpeed(const std::wstring &url)
+{
+    std::string out;
+    const bool ok = RunCurlCapture(L"-sL --fail --max-time 7 --connect-timeout 5 --max-filesize 8388608 "
+                                   L"-r 0-524287 -o NUL -w \"%{http_code} %{speed_download}\" \"" +
+                                       url + L"\"",
+                                   out, 11000);
+    if (!ok || out.empty())
+        return 0;
+    int code = 0;
+    double speed = 0;
+    if (sscanf_s(out.c_str(), "%d %lf", &code, &speed) != 2)
+        return 0;
+    if (code != 200 && code != 206)
+        return 0;
+    return speed > 0 ? speed : 0;
+}
+
+// 总长度：跟随重定向读最后一组响应头里的 Content-Length。
+static unsigned long long ProbeContentLength(const std::wstring &url)
+{
+    std::string out;
+    RunCurlCapture(L"-sIL --max-time 20 --connect-timeout 8 -o NUL -D - \"" + url + L"\"", out, 25000);
+    // 头字段大小写不固定，统一转小写再找
+    for (char &c : out)
+        if (c >= 'A' && c <= 'Z')
+            c = static_cast<char>(c - 'A' + 'a');
+    unsigned long long len = 0;
+    size_t pos = 0;
+    while ((pos = out.find("content-length:", pos)) != std::string::npos)
+    {
+        pos += 15;
+        while (pos < out.size() && (out[pos] == ' ' || out[pos] == '\t'))
+            ++pos;
+        unsigned long long v = 0;
+        size_t digits = 0;
+        while (pos < out.size() && out[pos] >= '0' && out[pos] <= '9')
+        {
+            v = v * 10 + static_cast<unsigned long long>(out[pos] - '0');
+            ++pos;
+            ++digits;
+        }
+        if (digits > 0 && v > 0)
+            len = v;
+    }
+    return len;
+}
+
+// 从一个镜像下载，边下边按落地文件大小报百分比（total 未知时传 -1）。
+static bool DownloadFromMirror(const std::wstring &url, const std::wstring &path,
+                               unsigned long long total, ToolchainProgressFn progress, void *ctx)
 {
     const std::wstring curl = SystemTool(L"curl.exe");
-    const std::wstring cmd = L"\"" + curl + L"\" -L --fail --retry 3 --retry-delay 3 "
-                             L"--connect-timeout 30 --speed-limit 1024 --speed-time 180 -o \"" +
+    if (!FileExists(curl))
+        return false;
+    const std::wstring cmd = L"\"" + curl + L"\" -L --fail --retry 2 --retry-delay 2 "
+                             L"--connect-timeout 20 --speed-limit 2048 --speed-time 60 -o \"" +
                              path + L"\" \"" + url + L"\"";
     STARTUPINFOW si = {};
     si.cb = sizeof(si);
@@ -1521,24 +1744,29 @@ static bool DownloadViaCurl(const std::wstring &url, const std::wstring &path,
     PROCESS_INFORMATION pi = {};
     std::vector<wchar_t> buf(cmd.begin(), cmd.end());
     buf.push_back(L'\0');
-    if (!CreateProcessW(nullptr, buf.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr,
-                        nullptr, &si, &pi))
+    if (!CreateProcessW(nullptr, buf.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, nullptr,
+                        &si, &pi))
         return false;
 
     std::wstring lastStage;
+    int lastPercent = -2;
     for (;;)
     {
-        const DWORD w = WaitForSingleObject(pi.hProcess, 800);
-        unsigned long long mb = 0;
-        WIN32_FILE_ATTRIBUTE_DATA fa = {};
-        if (GetFileAttributesExW(path.c_str(), GetFileExInfoStandard, &fa))
-            mb = ((static_cast<unsigned long long>(fa.nFileSizeHigh) << 32) | fa.nFileSizeLow) /
-                 (1024 * 1024);
-        const std::wstring stage = L"下载中… " + std::to_wstring(mb) + L" MB";
-        if (stage != lastStage)
+        const DWORD w = WaitForSingleObject(pi.hProcess, 350);
+        const unsigned long long got = FileSizeBytes(path);
+        int percent = -1;
+        std::wstring stage = L"下载中… " + MbText(got);
+        if (total > 0)
         {
+            percent = static_cast<int>(8 + (got * 82) / total);
+            percent = (percent < 8) ? 8 : (percent > 90) ? 90 : percent;
+            stage += L" / " + MbText(total);
+        }
+        if (percent != lastPercent || stage != lastStage)
+        {
+            lastPercent = percent;
             lastStage = stage;
-            Report(progress, ctx, -1, stage);
+            Report(progress, ctx, percent, stage);
         }
         if (w != WAIT_TIMEOUT)
             break;
@@ -1547,7 +1775,7 @@ static bool DownloadViaCurl(const std::wstring &url, const std::wstring &path,
     GetExitCodeProcess(pi.hProcess, &code);
     CloseHandle(pi.hThread);
     CloseHandle(pi.hProcess);
-    return code == 0;
+    return code == 0 && FileSizeBytes(path) > 0;
 }
 
 static void Report(ToolchainProgressFn fn, void *ctx, int percent, const std::wstring &stage)
@@ -1630,15 +1858,59 @@ bool ToolchainFetch(const std::wstring &lang, const std::wstring &vendor, Toolch
     ProgressRelay relay;
     relay.fn = progress;
     relay.ctx = ctx;
+
+    // 预设多个镜像，先各拉一小段测速，再挑最快的那个下；中途失败自动换下一个。
+    const std::vector<std::wstring> mirrors = MirrorCandidates(rel.url);
+    std::wstring best;
+    double bestSpeed = 0;
+    if (mirrors.size() > 1)
+    {
+        for (size_t i = 0; i < mirrors.size(); ++i)
+        {
+            Report(progress, ctx, 5, L"测速 " + std::to_wstring(i + 1) + L"/" +
+                                         std::to_wstring(mirrors.size()) + L"：" + HostOf(mirrors[i]));
+            const double speed = ProbeMirrorSpeed(mirrors[i]);
+            if (speed > bestSpeed)
+            {
+                bestSpeed = speed;
+                best = mirrors[i];
+            }
+        }
+    }
+    if (best.empty())
+        best = rel.url;
+
+    std::vector<std::wstring> order;
+    order.push_back(best);
+    for (const std::wstring &u : mirrors)
+        if (u != best)
+            order.push_back(u);
+
+    const unsigned long long total = ProbeContentLength(order.front());
+    Report(progress, ctx, 8, L"镜像 " + HostOf(order.front()) + L"：" + rel.version);
+
     std::wstring dlErr;
     bool got = false;
-    if (FileExists(SystemTool(L"curl.exe")))
-        got = DownloadViaCurl(rel.url, archive, progress, ctx);
+    for (size_t i = 0; i < order.size() && !got; ++i)
+    {
+        if (i > 0)
+        {
+            DeleteFileW(archive.c_str());
+            Report(progress, ctx, 8, L"换镜像重试：" + HostOf(order[i]));
+        }
+        got = DownloadFromMirror(order[i], archive, total, progress, ctx);
+        if (got && total > 0 && FileSizeBytes(archive) != total)
+            got = false; // 大小对不上说明包是坏的，换下一个源
+    }
+    // 所有镜像都不行时再试一次 WinHTTP（部分内网只放行系统代理）
     if (!got)
         got = NetDownloadFile(rel.url, archive, dlErr, DownloadProgress, &relay, 0);
     if (!got)
     {
-        err = L"下载失败：" + dlErr + L"\n地址：" + rel.url;
+        err = L"下载失败：所有镜像都没拉下来。\n最后一个地址：" +
+              (order.empty() ? rel.url : order.back());
+        if (!dlErr.empty())
+            err += L"\n" + dlErr;
         DeleteFileW(archive.c_str());
         return false;
     }

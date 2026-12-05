@@ -37,9 +37,27 @@ void ApplyFont()
     HDC hdc = GetDC(g_hwndMain);
     int height = -MulDiv(size, GetDeviceCaps(hdc, LOGPIXELSY), 72);
     ReleaseDC(g_hwndMain, hdc);
-    g_state.hFont = CreateFontW(height, 0, 0, 0, g_state.fontWeight, g_state.fontItalic, g_state.fontUnderline, FALSE,
-                                DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
-                                DEFAULT_PITCH | FF_DONTCARE, g_state.fontName.c_str());
+    // OUT_TT_ONLY_PRECIS 拒绝点阵字形（宋体小字号会走点阵，格子一样没有抗锯齿），
+    // 强制拿 TrueType 轮廓 + CLEARTYPE_QUALITY 做抗锯齿渲染。
+    auto makeFont = [&](const std::wstring &face) {
+        return CreateFontW(height, 0, 0, 0, g_state.fontWeight, g_state.fontItalic,
+                           g_state.fontUnderline, FALSE, DEFAULT_CHARSET, OUT_TT_ONLY_PRECIS,
+                           CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE,
+                           face.c_str());
+    };
+    g_state.hFont = makeFont(g_state.fontName);
+    // 字体不存在时 GDI 会静默替换，这里核对实际拿到的字形，不认识就回落到 Consolas
+    wchar_t actual[LF_FACESIZE] = {};
+    HDC probe = GetDC(g_hwndMain);
+    HGDIOBJ oldFont = SelectObject(probe, g_state.hFont);
+    GetTextFaceW(probe, LF_FACESIZE, actual);
+    SelectObject(probe, oldFont);
+    ReleaseDC(g_hwndMain, probe);
+    if (_wcsicmp(actual, g_state.fontName.c_str()) != 0)
+    {
+        DeleteObject(g_state.hFont);
+        g_state.hFont = makeFont(L"Consolas");
+    }
     CE_SetFont(g_hwndEditor, g_state.hFont);
 }
 

@@ -25,6 +25,7 @@
 #define IDC_TC_CUSTOM 6010
 #define IDC_TC_REFRESH 6011
 #define IDC_TC_STATUS 6012
+#define IDC_TC_BAR 6013
 
 #define WM_TC_PROGRESS (WM_APP + 20)
 #define WM_TC_DONE (WM_APP + 21)
@@ -37,6 +38,7 @@ static HWND g_tcLang = nullptr;
 static HWND g_tcVendor = nullptr;
 static HWND g_tcList = nullptr;
 static HWND g_tcStatus = nullptr;
+static HWND g_tcBar = nullptr;
 static std::vector<ToolchainEntry> g_tcEntries;
 static std::vector<std::wstring> g_tcLangs;
 static std::wstring g_tcActiveLang;
@@ -58,6 +60,20 @@ static void SetStatus(const std::wstring &text)
 {
     if (g_tcStatus)
         SetWindowTextW(g_tcStatus, text.c_str());
+}
+
+// 进度条：percent<0 表示总长度未知，改成来回滚动的跑马灯
+static void SetBar(int percent)
+{
+    if (!g_tcBar)
+        return;
+    if (percent < 0)
+    {
+        SendMessageW(g_tcBar, PBM_SETMARQUEE, TRUE, 40);
+        return;
+    }
+    SendMessageW(g_tcBar, PBM_SETMARQUEE, FALSE, 0);
+    SendMessageW(g_tcBar, PBM_SETPOS, static_cast<WPARAM>(percent), 0);
 }
 
 static void EnableButtons(BOOL on)
@@ -130,6 +146,135 @@ static void FillVendors()
         SendMessageW(g_tcVendor, CB_SETCURSEL, 0, 0);
 }
 
+static std::string WideToUtf8(const std::wstring &s)
+{
+    if (s.empty())
+        return std::string();
+    const int n = WideCharToMultiByte(CP_UTF8, 0, s.c_str(), static_cast<int>(s.size()), nullptr, 0,
+                                      nullptr, nullptr);
+    std::string out(static_cast<size_t>(n), '\0');
+    WideCharToMultiByte(CP_UTF8, 0, s.c_str(), static_cast<int>(s.size()), out.data(), n, nullptr,
+                        nullptr);
+    return out;
+}
+
+static std::wstring Utf8ToWide(const std::string &s)
+{
+    if (s.empty())
+        return std::wstring();
+    const int n = MultiByteToWideChar(CP_UTF8, 0, s.data(), static_cast<int>(s.size()), nullptr, 0);
+    std::wstring out(static_cast<size_t>(n), L'\0');
+    MultiByteToWideChar(CP_UTF8, 0, s.data(), static_cast<int>(s.size()), out.data(), n);
+    return out;
+}
+
+// ---- 提权拉取 ---------------------------------------------------------
+// 目标目录写不进去（比如装在 C:\Program Files）时，用 runas 再拉一个自己，
+// 那个进程只做下载解压，把结果写进一个临时文件，这边等它结束再读。
+
+struct ElevJob
+{
+    HWND hwnd;
+    HANDLE proc;
+    std::wstring resultFile;
+};
+
+static DWORD WINAPI ElevWaitThread(LPVOID param)
+{
+    ElevJob *job = static_cast<ElevJob *>(param);
+    WaitForSingleObject(job->proc, INFINITE);
+    CloseHandle(job->proc);
+
+    std::wstring err;
+    bool ok = false;
+    HANDLE h = CreateFileW(job->resultFile.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr,
+                           OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (h != INVALID_HANDLE_VALUE)
+    {
+        LARGE_INTEGER size = {};
+        GetFileSizeEx(h, &size);
+        std::string buf(static_cast<size_t>(size.QuadPart), '\0');
+        DWORD got = 0;
+        if (size.QuadPart > 0 && ReadFile(h, buf.data(), static_cast<DWORD>(buf.size()), &got, nullptr))
+            buf.resize(got);
+        CloseHandle(h);
+        const size_t nl = buf.find('\n');
+        if (nl != std::string::npos)
+        {
+            ok = buf[0] == '1';
+            err = Utf8ToWide(buf.substr(nl + 1));
+            while (!err.empty() && (err.back() == L'\n' || err.back() == L'\r'))
+                err.pop_back();
+        }
+        else
+        {
+            err = L"提权进程没有回报结果。";
+        }
+    }
+    else
+    {
+        err = L"提权进程被取消或没有留下结果。";
+    }
+    DeleteFileW(job->resultFile.c_str());
+
+    std::wstring *payload = new std::wstring(ok ? L"" : err);
+    if (!PostMessageW(job->hwnd, WM_TC_DONE, ok ? 1 : 0, reinterpret_cast<LPARAM>(payload)))
+        delete payload;
+    delete job;
+    return 0;
+}
+
+static void StartElevatedFetch(const std::wstring &lang, const std::wstring &vendor,
+                               const std::wstring &root)
+{
+    wchar_t exe[MAX_PATH * 2] = {};
+    GetModuleFileNameW(nullptr, exe, sizeof(exe) / sizeof(exe[0]));
+    wchar_t tempDir[MAX_PATH * 2] = {};
+    GetTempPathW(sizeof(tempDir) / sizeof(tempDir[0]), tempDir);
+    const std::wstring resultFile = std::wstring(tempDir) + L"qingxi_tc_" +
+                                    std::to_wstring(GetCurrentProcessId()) + L"_" +
+                                    std::to_wstring(GetTickCount64()) + L".res";
+    const std::wstring args = L"\"" + std::wstring(exe) + L"\" --tc-fetch-elevated \"" + lang +
+                              L"\" \"" + vendor + L"\" \"" + resultFile + L"\"";
+
+    SHELLEXECUTEINFOW sei = {};
+    sei.cbSize = sizeof(sei);
+    sei.fMask = SEE_MASK_NOCLOSEPROCESS | SEE_MASK_FLAG_NO_UI;
+    sei.lpVerb = L"runas";
+    sei.lpFile = exe;
+    sei.lpParameters = args.c_str() + wcslen(exe) + 3; // 跳过 "<exe> "
+    sei.nShow = SW_HIDE;
+    if (!ShellExecuteExW(&sei) || !sei.hProcess)
+    {
+        const DWORD e = GetLastError();
+        EnableButtons(TRUE);
+        SetBar(0);
+        std::wstring msg = L"写入 " + root + L" 需要管理员权限，但提权没有成功。";
+        if (e == ERROR_CANCELLED)
+            msg += L"\n\n你取消了管理员授权。可以在「更改…」里把编译器目录换到别的可写位置。";
+        else
+            msg += L"\n\n错误码：" + std::to_wstring(e);
+        SetStatus(L"需要管理员权限。");
+        MessageBoxW(g_tcDlg, msg.c_str(), L"需要管理员权限", MB_OK | MB_ICONWARNING);
+        return;
+    }
+
+    ElevJob *job = new ElevJob();
+    job->hwnd = g_tcDlg;
+    job->proc = sei.hProcess;
+    job->resultFile = resultFile;
+    HANDLE t = CreateThread(nullptr, 0, ElevWaitThread, job, 0, nullptr);
+    if (t)
+        CloseHandle(t);
+    else
+    {
+        delete job;
+        CloseHandle(sei.hProcess);
+        EnableButtons(TRUE);
+        SetStatus(L"无法创建提权等待线程。");
+    }
+}
+
 static DWORD WINAPI FetchThread(LPVOID param)
 {
     TcJob *job = static_cast<TcJob *>(param);
@@ -178,6 +323,20 @@ static void DoFetch()
 
     EnableButtons(FALSE);
     SetStatus(L"正在查询 " + ToolchainLanguageName(job->lang) + L" / " + job->vendor + L" 的最新版本…");
+    SetBar(-1);
+
+    // 装在 C:\Program Files 这类位置时普通权限写不进去，直接申请管理员权限重来一遍
+    const std::wstring root = ToolchainRoot();
+    std::wstring werr;
+    if (!ToolchainDirWritable(root, werr))
+    {
+        SetStatus(L"目录不可写，正在申请管理员权限…");
+        const std::wstring lang = job->lang;
+        const std::wstring vendor = job->vendor;
+        delete job;
+        StartElevatedFetch(lang, vendor, root);
+        return;
+    }
 
     HANDLE h = CreateThread(nullptr, 0, FetchThread, job, 0, nullptr);
     if (!h)
@@ -185,6 +344,7 @@ static void DoFetch()
         delete job;
         EnableButtons(TRUE);
         SetStatus(L"无法创建下载线程。");
+        SetBar(0);
         return;
     }
     CloseHandle(h);
@@ -343,8 +503,13 @@ static LRESULT CALLBACK TcDlgProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPa
         CreateWindowExW(0, L"BUTTON", L"关闭", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
                         602, 344, 90, 28, hwnd, reinterpret_cast<HMENU>(IDCANCEL), nullptr, nullptr);
 
+        g_tcBar = CreateWindowExW(0, PROGRESS_CLASSW, nullptr, WS_CHILD | WS_VISIBLE | PBS_SMOOTH,
+                                  14, 380, 678, 16, hwnd, reinterpret_cast<HMENU>(IDC_TC_BAR), nullptr,
+                                  nullptr);
+        SendMessageW(g_tcBar, PBM_SETRANGE32, 0, 100);
+
         g_tcStatus = CreateWindowExW(0, L"STATIC", L"", WS_CHILD | WS_VISIBLE | SS_LEFTNOWORDWRAP,
-                                     14, 384, 678, 20, hwnd, reinterpret_cast<HMENU>(IDC_TC_STATUS), nullptr, nullptr);
+                                     14, 400, 678, 20, hwnd, reinterpret_cast<HMENU>(IDC_TC_STATUS), nullptr, nullptr);
 
         SetWindowTextW(g_tcRoot, ToolchainRoot().c_str());
 
@@ -367,6 +532,19 @@ static LRESULT CALLBACK TcDlgProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPa
         SendMessageW(g_tcLang, CB_SETCURSEL, 0, 0);
         FillVendors();
         RefreshList();
+        return 0;
+    }
+    case WM_SIZE:
+    {
+        // 进度条和状态行贴着客户区底部，窗口高度变化也不会被切掉
+        RECT rc = {};
+        GetClientRect(hwnd, &rc);
+        if (g_tcBar)
+            SetWindowPos(g_tcBar, nullptr, 14, rc.bottom - 54, rc.right - 28, 16,
+                         SWP_NOZORDER | SWP_NOACTIVATE);
+        if (g_tcStatus)
+            SetWindowPos(g_tcStatus, nullptr, 14, rc.bottom - 32, rc.right - 28, 20,
+                         SWP_NOZORDER | SWP_NOACTIVATE);
         return 0;
     }
     case WM_COMMAND:
@@ -412,6 +590,7 @@ static LRESULT CALLBACK TcDlgProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPa
         TcProgressMsg *m = reinterpret_cast<TcProgressMsg *>(lParam);
         if (m)
         {
+            SetBar(m->percent);
             if (m->percent >= 0)
                 SetStatus(L"[" + std::to_wstring(m->percent) + L"%] " + m->stage);
             else
@@ -425,6 +604,7 @@ static LRESULT CALLBACK TcDlgProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPa
         std::wstring *payload = reinterpret_cast<std::wstring *>(lParam);
         const bool ok = wParam != 0;
         EnableButtons(TRUE);
+        SetBar(ok ? 100 : 0);
         RefreshList();
         if (ok)
         {
@@ -449,6 +629,47 @@ static LRESULT CALLBACK TcDlgProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPa
     return DefWindowProcW(hwnd, msg, wParam, lParam);
 }
 
+// 提权进程的入口：只拉取，不建窗口，结果写进命令行给的结果文件。
+bool ToolchainElevatedEntry(int &exitCode)
+{
+    exitCode = 0;
+    int argc = 0;
+    LPWSTR *argv = CommandLineToArgvW(GetCommandLineW(), &argc);
+    if (!argv)
+        return false;
+    bool handled = false;
+    std::wstring lang;
+    std::wstring vendor;
+    std::wstring resultFile;
+    if (argc >= 5 && std::wstring(argv[1]) == L"--tc-fetch-elevated")
+    {
+        handled = true;
+        lang = argv[2];
+        vendor = argv[3];
+        resultFile = argv[4];
+    }
+    LocalFree(argv);
+    if (!handled)
+        return false;
+
+    ToolchainEntry entry;
+    std::wstring err;
+    const bool ok = ToolchainFetch(lang, vendor, entry, err, nullptr, nullptr);
+
+    std::string text = ok ? "1\n" : "0\n";
+    text += WideToUtf8(ok ? entry.exe : err);
+    HANDLE h = CreateFileW(resultFile.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS,
+                           FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (h != INVALID_HANDLE_VALUE)
+    {
+        DWORD written = 0;
+        WriteFile(h, text.data(), static_cast<DWORD>(text.size()), &written, nullptr);
+        CloseHandle(h);
+    }
+    exitCode = ok ? 0 : 1;
+    return true;
+}
+
 void ShowToolchainWindow(HWND owner)
 {
     if (g_tcDlg)
@@ -470,7 +691,7 @@ void ShowToolchainWindow(HWND owner)
     EnableWindow(owner, FALSE);
     g_tcDlg = CreateWindowExW(0, kTcClass, L"编译环境（编译器下载 / 删除 / 自定义）",
                               WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_CLIPCHILDREN,
-                              CW_USEDEFAULT, CW_USEDEFAULT, 720, 452, owner, nullptr, wc.hInstance,
+                              CW_USEDEFAULT, CW_USEDEFAULT, 720, 510, owner, nullptr, wc.hInstance,
                               nullptr);
     if (!g_tcDlg)
     {

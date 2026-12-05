@@ -8,6 +8,8 @@
 #include <dwmapi.h>
 #include <uxtheme.h>
 #include <gdiplus.h>
+#include <string>
+#include <vector>
 #include "resource.h"
 #include "core/types.h"
 #include "core/globals.h"
@@ -30,6 +32,36 @@
 #include "modules/syntax.h"
 #include "lang/lang.h"
 
+// ---- 单实例 ------------------------------------------------------------
+// 已经有一个窗口在跑时，把命令行里的文件转发过去，在同一个窗口开新分页打开。
+static const wchar_t *kMainClass = L"NotepadClass";
+static const ULONG_PTR kCopyDataOpenFile = 0x5149;
+
+static bool ForwardFilesToRunningInstance(const std::vector<std::wstring> &paths)
+{
+    HWND existing = FindWindowW(kMainClass, nullptr);
+    if (!existing)
+        return false;
+    for (const std::wstring &p : paths)
+    {
+        if (p.empty())
+            continue;
+        COPYDATASTRUCT cd = {};
+        cd.dwData = kCopyDataOpenFile;
+        cd.cbData = static_cast<DWORD>((p.size() + 1) * sizeof(wchar_t));
+        cd.lpData = const_cast<wchar_t *>(p.c_str());
+        DWORD_PTR ok = 0;
+        // 对方可能正忙，4 秒还没回就当它死了，继续走"自己开一个窗口"的路
+        if (!SendMessageTimeoutW(existing, WM_COPYDATA, 0, reinterpret_cast<LPARAM>(&cd),
+                                 SMTO_ABORTIFHUNG | SMTO_NORMAL, 4000, &ok))
+            return false;
+    }
+    if (IsIconic(existing))
+        ShowWindow(existing, SW_RESTORE);
+    SetForegroundWindow(existing);
+    return true;
+}
+
 // 切换界面语言：统一走这一处，避免各 case 里漏掉某个刷新环节
 static void ApplyUiLanguage(LangID id)
 {
@@ -50,6 +82,18 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
 {
     switch (msg)
     {
+    // 第二个实例把要打开的文件路径转发过来：在同一窗口里开新分页
+    case WM_COPYDATA:
+    {
+        const COPYDATASTRUCT *cd = reinterpret_cast<const COPYDATASTRUCT *>(lParam);
+        if (cd && cd->dwData == kCopyDataOpenFile && cd->lpData && cd->cbData >= sizeof(wchar_t))
+        {
+            const wchar_t *path = static_cast<const wchar_t *>(cd->lpData);
+            if (path[0])
+                LoadFile(path);
+        }
+        return TRUE;
+    }
     case WM_CREATE:
     {
         g_hwndMain = hwnd;
@@ -642,8 +686,14 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
     }
     return DefWindowProcW(hwnd, msg, wParam, lParam);
 }
-int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, LPWSTR lpCmdLine, int nCmdShow)
+int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, LPWSTR, int nCmdShow)
 {
+    // 提权后拉取编译器的后台模式：不建窗口，干完就退，结果写进结果文件
+    {
+        int exitCode = 0;
+        if (ToolchainElevatedEntry(exitCode))
+            return exitCode;
+    }
     InitLanguage();
     typedef BOOL(WINAPI* fnSetProcessDpiAwarenessContext)(DPI_AWARENESS_CONTEXT);
     HMODULE hUser32 = GetModuleHandleW(L"user32.dll");
@@ -663,6 +713,39 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, LPWSTR lpCmdLine, int nCmdSh
     LoadFontSettings();
     LoadWindowSettings();
     LoadCompilerCommands();
+    // 先解析命令行：拿到要打开的文件，再看有没有已经在跑的实例。
+    std::vector<std::wstring> argPaths;
+    bool argConsole = false;
+    int argRows = -1;
+    int argCols = -1;
+    {
+        int argc = 0;
+        LPWSTR *argv = CommandLineToArgvW(GetCommandLineW(), &argc);
+        if (argv)
+        {
+            for (int i = 1; i < argc; ++i)
+            {
+                std::wstring a = argv[i];
+                if (a == L"--console-rows" && i + 1 < argc)
+                    argRows = _wtoi(argv[++i]);
+                else if (a == L"--console-cols" && i + 1 < argc)
+                    argCols = _wtoi(argv[++i]);
+                else if (a == L"--console")
+                    argConsole = true;
+                else if (!a.empty() && a[0] != L'-')
+                {
+                    // 去掉可能残留的引号
+                    if (a.size() > 1 && a.front() == L'"' && a.back() == L'"')
+                        a = a.substr(1, a.size() - 2);
+                    argPaths.push_back(a);
+                }
+            }
+            LocalFree(argv);
+        }
+    }
+    // 已经有一个晴溪在跑：把文件交给它，在同一窗口开新分页
+    if (ForwardFilesToRunningInstance(argPaths))
+        return 0;
     WNDCLASSEXW wc = {};
     wc.cbSize = sizeof(wc);
     wc.style = CS_HREDRAW | CS_VREDRAW;
@@ -678,7 +761,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, LPWSTR lpCmdLine, int nCmdSh
     RegisterCodeEditorClasses(hInstance);
     Gdiplus::GdiplusStartupInput gdiplusStartupInput;
     Gdiplus::GdiplusStartup(&g_gdiplusToken, &gdiplusStartupInput, nullptr);
-    INITCOMMONCONTROLSEX icc = { sizeof(icc), ICC_BAR_CLASSES };
+    INITCOMMONCONTROLSEX icc = { sizeof(icc), ICC_BAR_CLASSES | ICC_PROGRESS_CLASS };
     InitCommonControlsEx(&icc);
     const auto& lang = GetLangStrings();
     std::wstring initialTitle = lang.untitled + L" - " + lang.appName;
@@ -690,36 +773,13 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, LPWSTR lpCmdLine, int nCmdSh
     UpdateWindow(g_hwndMain);
     // 自绘命令行窗口（查看 → 命令行）：注册窗口类并读取保存的行列网格
     ConsoleInstall(g_hwndMain);
-    if (lpCmdLine && lpCmdLine[0])
-    {
-        // 支持 --console-rows N / --console-cols N 覆盖命令行窗口的默认网格，
-        // 其余位置参数按文件名处理（可能带引号）。
-        int argc = 0;
-        LPWSTR *argv = CommandLineToArgvW(GetCommandLineW(), &argc);
-        std::wstring path;
-        if (argv)
-        {
-            for (int i = 1; i < argc; ++i)
-            {
-                std::wstring a = argv[i];
-                if (a == L"--console-rows" && i + 1 < argc)
-                    ConsoleSetDefaultSize(_wtoi(argv[++i]), ConsoleDefaultCols());
-                else if (a == L"--console-cols" && i + 1 < argc)
-                    ConsoleSetDefaultSize(ConsoleDefaultRows(), _wtoi(argv[++i]));
-                else if (a == L"--console")
-                    ConsoleShow(g_hwndMain);
-                else if (!a.empty() && a[0] != L'-')
-                    path = a;
-            }
-            LocalFree(argv);
-        }
-        if (!path.empty())
-        {
-            if (path.front() == L'"' && path.back() == L'"' && path.size() > 1)
-                path = path.substr(1, path.size() - 2);
-            LoadFile(path);
-        }
-    }
+    if (argRows > 0 || argCols > 0)
+        ConsoleSetDefaultSize(argRows > 0 ? argRows : ConsoleDefaultRows(),
+                              argCols > 0 ? argCols : ConsoleDefaultCols());
+    for (const std::wstring &p : argPaths)
+        LoadFile(p);
+    if (argConsole)
+        ConsoleShow(g_hwndMain);
     MSG msg;
     while (GetMessageW(&msg, nullptr, 0, 0))
     {

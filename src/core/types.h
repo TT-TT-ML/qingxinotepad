@@ -120,7 +120,7 @@ struct AppState
     bool showStatusBar = true;
     Theme theme = Theme::System;
     int fontSize = 16;
-    std::wstring fontName = L"Consolas";
+    std::wstring fontName = L"Cascadia Mono";
     int fontWeight = FW_NORMAL;
     bool fontItalic = false;
     bool fontUnderline = false;
@@ -133,8 +133,8 @@ struct AppState
     std::wstring customIconPath;
     int windowX = CW_USEDEFAULT;
     int windowY = CW_USEDEFAULT;
-    int windowWidth = 1200;
-    int windowHeight = 760;
+    int windowWidth = 680;
+    int windowHeight = 1280;
     std::map<std::wstring, std::wstring> compilerCmds; // language id -> compiler command
 };
 

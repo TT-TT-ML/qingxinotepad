@@ -61,6 +61,9 @@ bool ToolchainDetectMsvc(std::wstring &exe, std::wstring &version);
 bool ToolchainProbe(const std::wstring &lang, const std::wstring &vendor, std::wstring &version,
                     std::wstring &url, std::wstring &err);
 
+// 目标目录是否可写（写入测试文件）。不可写时调用方应提权后再拉取。
+bool ToolchainDirWritable(const std::wstring &dir, std::wstring &err);
+
 bool ToolchainFetch(const std::wstring &lang, const std::wstring &vendor, ToolchainEntry &out,
                     std::wstring &err, ToolchainProgressFn progress = nullptr, void *ctx = nullptr);
 
