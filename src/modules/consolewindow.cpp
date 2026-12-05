@@ -2648,17 +2648,32 @@ void ConsoleShowSettings(HWND owner)
     ShowSettingsDialog(g_con.hwnd ? g_con.hwnd : owner);
 }
 
-void ConsoleRunBuiltExe(const std::wstring &exePath)
+// 在命令行窗口里执行一条命令：窗口没开就先开，工作目录切到 dir。
+static void RunningAppend(const std::wstring &cmdLine, const std::wstring &dir)
 {
     ConsoleShow(g_hwndMain);
     if (!ConsoleIsOpen())
         return;
-    std::wstring dir = DirOfFile(exePath);
     if (!dir.empty())
         g_con.cwd = dir;
-    const std::wstring quoted = L"\"" + exePath + L"\"";
-    SplitAppend(g_con.cwd + L">" + quoted + L"\r\n");
+    SplitAppend(g_con.cwd + L">" + cmdLine + L"\r\n");
     g_con.running = true;
-    RunCommandAsync(quoted, g_con.cwd);
+    RunCommandAsync(cmdLine, g_con.cwd);
     RedrawConsole();
+}
+
+void ConsoleRunBuiltExe(const std::wstring &exePath)
+{
+    const std::wstring quoted = L"\"" + exePath + L"\"";
+    RunningAppend(quoted, DirOfFile(exePath));
+}
+
+// 「运行并打开」：python / node / php 这类不用编译的语言，把解释器命令
+// 原样丢进命令行窗口跑，输出实时刷在命令行里，和手敲一条命令等价。
+void ConsoleRunLine(const std::wstring &cmdLine)
+{
+    std::wstring dir;
+    if (!g_state.filePath.empty())
+        dir = DirOfFile(g_state.filePath);
+    RunningAppend(cmdLine, dir);
 }

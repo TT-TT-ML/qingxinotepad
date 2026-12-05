@@ -26,6 +26,8 @@
 #define IDC_TC_REFRESH 6011
 #define IDC_TC_STATUS 6012
 #define IDC_TC_BAR 6013
+#define IDC_TC_PICKEXE 6014
+#define IDC_TC_SPECIFY 6015
 
 #define WM_TC_PROGRESS (WM_APP + 20)
 #define WM_TC_DONE (WM_APP + 21)
@@ -80,6 +82,7 @@ static void EnableButtons(BOOL on)
 {
     HWND ids[] = {GetDlgItem(g_tcDlg, IDC_TC_FETCH), GetDlgItem(g_tcDlg, IDC_TC_DELETE),
                   GetDlgItem(g_tcDlg, IDC_TC_APPLY), GetDlgItem(g_tcDlg, IDC_TC_CUSTOM),
+                  GetDlgItem(g_tcDlg, IDC_TC_PICKEXE), GetDlgItem(g_tcDlg, IDC_TC_SPECIFY),
                   GetDlgItem(g_tcDlg, IDC_TC_ROOT_BTN), GetDlgItem(g_tcDlg, IDC_TC_REFRESH),
                   GetDlgItem(g_tcDlg, IDC_TC_LANG), GetDlgItem(g_tcDlg, IDC_TC_VENDOR)};
     for (HWND h : ids)
@@ -404,12 +407,282 @@ static void DoDelete()
     SetStatus(L"已删除：" + e.root);
 }
 
-static void DoCustom()
+// 把某个 exe 落成该语言的编译命令：extraArgs 是用户额外写在 exe 后面的参数。
+static void ApplyExeAsCompiler(const std::wstring &lang, const std::wstring &exePath,
+                               const std::wstring &extraArgs = L"")
+{
+    std::wstring cmd = ToolchainCommandFor(lang, exePath);
+    if (cmd.empty())
+    {
+        MessageBoxW(g_tcDlg,
+                    L"该语言还没有内置的命令模板，请到菜单 编译 → 编译器命令设置… 里自己写整条命令。",
+                    L"编译环境", MB_OK | MB_ICONINFORMATION);
+        return;
+    }
+    if (!extraArgs.empty())
+    {
+        const std::wstring quoted = L"\"" + exePath + L"\"";
+        const size_t at = cmd.find(quoted);
+        if (at != std::wstring::npos)
+            cmd.insert(at + quoted.size(), L" " + extraArgs);
+    }
+    SetCompilerCommand(lang, cmd);
+    const std::wstring msg = L"已把 " + ToolchainLanguageName(lang) + L" 的编译命令设为：\n\n" + cmd;
+    MessageBoxW(g_tcDlg, msg.c_str(), L"编译环境", MB_OK | MB_ICONINFORMATION);
+}
+
+// 把「可执行文件 + 可选参数」拆开：带引号的取引号内，否则取第一个空格前。
+static void SplitExeAndArgs(const std::wstring &line, std::wstring &exe, std::wstring &args)
+{
+    size_t a = 0;
+    while (a < line.size() && line[a] == L' ')
+        ++a;
+    if (a < line.size() && line[a] == L'"')
+    {
+        const size_t b = line.find(L'"', a + 1);
+        if (b == std::wstring::npos)
+        {
+            exe = line.substr(a + 1);
+            args.clear();
+            return;
+        }
+        exe = line.substr(a + 1, b - a - 1);
+        args = line.substr(b + 1);
+    }
+    else
+    {
+        const size_t sp = line.find(L' ', a);
+        exe = line.substr(a, (sp == std::wstring::npos ? line.size() : sp) - a);
+        args = (sp == std::wstring::npos) ? std::wstring() : line.substr(sp + 1);
+    }
+    size_t s = 0;
+    while (s < args.size() && args[s] == L' ')
+        ++s;
+    args = args.substr(s);
+}
+
+static std::wstring Trimmed(const std::wstring &s)
+{
+    size_t a = 0, b = s.size();
+    while (a < b && (s[a] == L' ' || s[a] == L'\t'))
+        ++a;
+    while (b > a && (s[b - 1] == L' ' || s[b - 1] == L'\t'))
+        --b;
+    return s.substr(a, b - a);
+}
+
+// 从已有命令里取出 exe，预填到「指定编译器」对话框
+static std::wstring CurrentExeOf(const std::wstring &lang)
+{
+    std::wstring exe, args;
+    SplitExeAndArgs(CompilerCommandFor(lang), exe, args);
+    return exe;
+}
+
+// 可编辑的路径输入框（带「浏览…」），用于「指定编译器」。
+struct PathPrompt
+{
+    HWND dlg = nullptr;
+    HWND edit = nullptr;
+    std::wstring value;
+    bool ok = false;
+};
+
+static LRESULT CALLBACK PathPromptProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
+{
+    PathPrompt *pp = reinterpret_cast<PathPrompt *>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
+    switch (msg)
+    {
+    case WM_CREATE:
+    {
+        CREATESTRUCTW *cs = reinterpret_cast<CREATESTRUCTW *>(lParam);
+        pp = static_cast<PathPrompt *>(cs->lpCreateParams);
+        SetWindowLongPtrW(hwnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(pp));
+        pp->dlg = hwnd;
+        CreateWindowExW(0, L"STATIC",
+                        L"编译器可执行文件（可以直接粘贴路径，也可以只写 exe 名让系统在 PATH 里找）",
+                        WS_CHILD | WS_VISIBLE, 14, 14, 470, 18, hwnd, nullptr, nullptr, nullptr);
+        pp->edit = CreateWindowExW(0, L"EDIT", pp->value.c_str(),
+                                   WS_CHILD | WS_VISIBLE | WS_BORDER | ES_AUTOHSCROLL, 14, 38, 470,
+                                   24, hwnd, reinterpret_cast<HMENU>(101), nullptr, nullptr);
+        CreateWindowExW(0, L"BUTTON", L"浏览…", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON, 14, 74, 80, 26,
+                        hwnd, reinterpret_cast<HMENU>(102), nullptr, nullptr);
+        CreateWindowExW(0, L"BUTTON", L"确定", WS_CHILD | WS_VISIBLE | BS_DEFPUSHBUTTON, 414, 74, 70,
+                        26, hwnd, reinterpret_cast<HMENU>(IDOK), nullptr, nullptr);
+        CreateWindowExW(0, L"BUTTON", L"取消", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON, 490, 74, 70, 26,
+                        hwnd, reinterpret_cast<HMENU>(IDCANCEL), nullptr, nullptr);
+        SetFocus(pp->edit);
+        return 0;
+    }
+    case WM_COMMAND:
+    {
+        const WORD id = LOWORD(wParam);
+        if (id == 102)
+        {
+            wchar_t file[MAX_PATH * 2] = {};
+            OPENFILENAMEW ofn = {};
+            ofn.lStructSize = sizeof(ofn);
+            ofn.hwndOwner = hwnd;
+            ofn.lpstrFilter = L"可执行文件\0*.exe;*.bat;*.cmd;*.com\0所有文件\0*.*\0";
+            ofn.lpstrFile = file;
+            ofn.nMaxFile = sizeof(file) / sizeof(file[0]);
+            ofn.lpstrTitle = L"选择编译器可执行文件";
+            ofn.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
+            if (GetOpenFileNameW(&ofn))
+                SetWindowTextW(pp->edit, file);
+            return 0;
+        }
+        if (id == IDOK)
+        {
+            const int len = GetWindowTextLengthW(pp->edit);
+            std::wstring s(static_cast<size_t>(len), L'\0');
+            GetWindowTextW(pp->edit, &s[0], len + 1);
+            pp->value = Trimmed(s);
+            if (!pp->value.empty())
+            {
+                pp->ok = true;
+                PostMessageW(hwnd, WM_CLOSE, 0, 0);
+            }
+            return 0;
+        }
+        if (id == IDCANCEL)
+        {
+            PostMessageW(hwnd, WM_CLOSE, 0, 0);
+            return 0;
+        }
+        return 0;
+    }
+    case WM_CLOSE:
+        DestroyWindow(hwnd);
+        return 0;
+    }
+    return DefWindowProcW(hwnd, msg, wParam, lParam);
+}
+
+static bool PromptCompilerPath(HWND owner, const std::wstring &title, const std::wstring &initial,
+                               std::wstring &out)
+{
+    static const wchar_t *kCls = L"QingxiCompilerPathDlg";
+    WNDCLASSEXW wc = {};
+    wc.cbSize = sizeof(wc);
+    wc.lpfnWndProc = PathPromptProc;
+    wc.hInstance = GetModuleHandleW(nullptr);
+    wc.hbrBackground = reinterpret_cast<HBRUSH>(COLOR_BTNFACE + 1);
+    wc.lpszClassName = kCls;
+    wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
+    RegisterClassExW(&wc);
+
+    PathPrompt pp;
+    pp.value = initial;
+    RECT rcOwner = {};
+    GetWindowRect(owner, &rcOwner);
+    const int w = 590, h = 150;
+    const int x = rcOwner.left + ((rcOwner.right - rcOwner.left) - w) / 2;
+    const int y = rcOwner.top + ((rcOwner.bottom - rcOwner.top) - h) / 2;
+    HWND dlg = CreateWindowExW(0, kCls, title.c_str(),
+                               WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_CLIPCHILDREN, x, y, w, h,
+                               owner, nullptr, wc.hInstance, &pp);
+    if (!dlg)
+        return false;
+    EnableWindow(owner, FALSE);
+    ShowWindow(dlg, SW_SHOW);
+    MSG msg;
+    while (IsWindow(dlg) && GetMessageW(&msg, nullptr, 0, 0) > 0)
+    {
+        if (!IsDialogMessageW(dlg, &msg))
+        {
+            TranslateMessage(&msg);
+            DispatchMessageW(&msg);
+        }
+    }
+    EnableWindow(owner, TRUE);
+    SetForegroundWindow(owner);
+    if (pp.ok)
+        out = pp.value;
+    return pp.ok;
+}
+
+// 当前语言下拉选中的语言 id（没有选中返回空）
+static std::wstring ComboLang()
 {
     const int li = static_cast<int>(SendMessageW(g_tcLang, CB_GETCURSEL, 0, 0));
     if (li < 0 || li >= static_cast<int>(g_tcLangs.size()))
+        return L"";
+    return g_tcLangs[static_cast<size_t>(li)];
+}
+
+// 「选包内 exe…」：在下载下来的那个版本目录里翻，挑具体的 python.exe /
+// clang++.exe / g++.exe 之类，而不是让程序自动挑第一个。
+static void DoPickInPackage()
+{
+    const int sel = SelectedEntry();
+    if (sel < 0)
+    {
+        MessageBoxW(g_tcDlg, L"请先在列表里选中一个编译器（也就是那个下载下来的包）。", L"编译环境",
+                    MB_OK | MB_ICONINFORMATION);
         return;
-    const std::wstring lang = g_tcLangs[static_cast<size_t>(li)];
+    }
+    const ToolchainEntry e = g_tcEntries[static_cast<size_t>(sel)];
+
+    wchar_t file[MAX_PATH * 2] = {};
+    OPENFILENAMEW ofn = {};
+    ofn.lStructSize = sizeof(ofn);
+    ofn.hwndOwner = g_tcDlg;
+    ofn.lpstrFilter = L"可执行文件\0*.exe;*.bat;*.cmd;*.com\0所有文件\0*.*\0";
+    ofn.lpstrFile = file;
+    ofn.nMaxFile = sizeof(file) / sizeof(file[0]);
+    ofn.lpstrTitle = L"在这个编译器包里选择要用的 exe";
+    ofn.lpstrInitialDir = e.root.c_str();
+    ofn.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
+    if (!GetOpenFileNameW(&ofn))
+        return;
+
+    const std::wstring picked = file;
+    if (_wcsnicmp(picked.c_str(), e.root.c_str(), e.root.size()) != 0)
+    {
+        std::wstring msg = L"选的文件不在 " + e.root +
+                           L" 里面。\n\n还要按它设置 " + ToolchainLanguageName(e.lang) +
+                           L" 的编译器吗？";
+        if (MessageBoxW(g_tcDlg, msg.c_str(), L"不在该包内", MB_YESNO | MB_ICONQUESTION) != IDYES)
+            return;
+    }
+    ApplyExeAsCompiler(e.lang, picked);
+}
+
+// 「指定编译器…」：手输 / 浏览任意位置的编译器，写不写在 cp 里都行。
+static void DoSpecifyCompiler()
+{
+    std::wstring lang = ComboLang();
+    if (lang.empty())
+    {
+        const int sel = SelectedEntry();
+        if (sel >= 0)
+            lang = g_tcEntries[static_cast<size_t>(sel)].lang;
+    }
+    if (lang.empty())
+    {
+        MessageBoxW(g_tcDlg, L"请先在上面的「语言」里选中要设置的语言。", L"编译环境",
+                    MB_OK | MB_ICONINFORMATION);
+        return;
+    }
+
+    std::wstring value;
+    const std::wstring title = L"指定编译器 - " + ToolchainLanguageName(lang);
+    if (!PromptCompilerPath(g_tcDlg, title, CurrentExeOf(lang), value))
+        return;
+
+    std::wstring exe, args;
+    SplitExeAndArgs(value, exe, args);
+    if (exe.empty())
+        return;
+    ApplyExeAsCompiler(lang, exe, args);
+}
+
+static void DoCustom()
+{
+    const std::wstring lang = ComboLang();
+    if (lang.empty())
+        return;
 
     wchar_t file[MAX_PATH * 2] = {};
     OPENFILENAMEW ofn = {};
@@ -422,17 +695,7 @@ static void DoCustom()
     ofn.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
     if (!GetOpenFileNameW(&ofn))
         return;
-
-    const std::wstring cmd = ToolchainCommandFor(lang, file);
-    if (cmd.empty())
-    {
-        MessageBoxW(g_tcDlg, L"该语言还没有内置的命令模板，用「编译设置」自己写命令更合适。",
-                    L"编译环境", MB_OK | MB_ICONINFORMATION);
-        return;
-    }
-    SetCompilerCommand(lang, cmd);
-    std::wstring msg = L"已把 " + ToolchainLanguageName(lang) + L" 的编译命令设为：\n\n" + cmd;
-    MessageBoxW(g_tcDlg, msg.c_str(), L"编译环境", MB_OK | MB_ICONINFORMATION);
+    ApplyExeAsCompiler(lang, file);
 }
 
 static void DoChangeRoot()
@@ -494,14 +757,21 @@ static LRESULT CALLBACK TcDlgProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPa
 
         CreateWindowExW(0, L"BUTTON", L"设为该语言的编译器", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
                         14, 344, 150, 28, hwnd, reinterpret_cast<HMENU>(IDC_TC_APPLY), nullptr, nullptr);
-        CreateWindowExW(0, L"BUTTON", L"自定义 exe…", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
-                        172, 344, 120, 28, hwnd, reinterpret_cast<HMENU>(IDC_TC_CUSTOM), nullptr, nullptr);
+        // 下载下来的包里往往有几十个 exe（python.exe / pythonw.exe / clang-cl.exe …），
+        // 自动挑第一个不一定是你想要的那个，所以给一个"进包里自己挑"的入口。
+        CreateWindowExW(0, L"BUTTON", L"选包内 exe…", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
+                        170, 344, 110, 28, hwnd, reinterpret_cast<HMENU>(IDC_TC_PICKEXE), nullptr,
+                        nullptr);
+        // 包外任意位置（自己装的 MSYS2、绿色版、网络路径）也能直接指定。
+        CreateWindowExW(0, L"BUTTON", L"指定编译器…", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
+                        286, 344, 110, 28, hwnd, reinterpret_cast<HMENU>(IDC_TC_SPECIFY), nullptr,
+                        nullptr);
         CreateWindowExW(0, L"BUTTON", L"删除", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
-                        300, 344, 90, 28, hwnd, reinterpret_cast<HMENU>(IDC_TC_DELETE), nullptr, nullptr);
+                        402, 344, 70, 28, hwnd, reinterpret_cast<HMENU>(IDC_TC_DELETE), nullptr, nullptr);
         CreateWindowExW(0, L"BUTTON", L"刷新", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
-                        398, 344, 90, 28, hwnd, reinterpret_cast<HMENU>(IDC_TC_REFRESH), nullptr, nullptr);
+                        478, 344, 70, 28, hwnd, reinterpret_cast<HMENU>(IDC_TC_REFRESH), nullptr, nullptr);
         CreateWindowExW(0, L"BUTTON", L"关闭", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
-                        602, 344, 90, 28, hwnd, reinterpret_cast<HMENU>(IDCANCEL), nullptr, nullptr);
+                        554, 344, 70, 28, hwnd, reinterpret_cast<HMENU>(IDCANCEL), nullptr, nullptr);
 
         g_tcBar = CreateWindowExW(0, PROGRESS_CLASSW, nullptr, WS_CHILD | WS_VISIBLE | PBS_SMOOTH,
                                   14, 380, 678, 16, hwnd, reinterpret_cast<HMENU>(IDC_TC_BAR), nullptr,
@@ -568,6 +838,12 @@ static LRESULT CALLBACK TcDlgProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPa
             return 0;
         case IDC_TC_CUSTOM:
             DoCustom();
+            return 0;
+        case IDC_TC_PICKEXE:
+            DoPickInPackage();
+            return 0;
+        case IDC_TC_SPECIFY:
+            DoSpecifyCompiler();
             return 0;
         case IDC_TC_REFRESH:
             RefreshList();

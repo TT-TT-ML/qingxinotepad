@@ -1,4 +1,4 @@
-# 晴溪notepad · Qingxi Notepad 1.6.3
+# 晴溪notepad · Qingxi Notepad 1.6.4
 
 轻量、原生的 Windows 文本 / 代码编辑器，用 C++17 + Win32 API 手写，**界面全部自绘**，不依赖 RichEdit / Qt / .NET，单文件 exe 无第三方运行时。
 
@@ -10,13 +10,13 @@ A lightweight native Windows text & code editor written in C++17 with the Win32 
 
 | 渠道 | 地址 |
 | --- | --- |
-| 官方下载中心 | <https://ttqx.cc.cd/d/> → 「晴溪notepad文本编辑器 / 1.6.3」 |
-| 安装版直链 | <https://ttqx.cc.cd/d/get/%E6%99%B4%E6%BA%AAnotepad%E6%96%87%E6%9C%AC%E7%BC%96%E8%BE%91%E5%99%A8/1.6.3/qingxinotepad_install.exe> |
-| 绿色版直链 | <https://ttqx.cc.cd/d/get/%E6%99%B4%E6%BA%AAnotepad%E6%96%87%E6%9C%AC%E7%BC%96%E8%BE%91%E5%99%A8/1.6.3/qingxinotepad-portable-1.6.3.zip> |
+| 官方下载中心 | <https://ttqx.cc.cd/d/> → 「晴溪notepad文本编辑器 / 1.6.4」 |
+| 安装版直链 | <https://ttqx.cc.cd/d/get/%E6%99%B4%E6%BA%AAnotepad%E6%96%87%E6%9C%AC%E7%BC%96%E8%BE%91%E5%99%A8/1.6.4/qingxinotepad_install.exe> |
+| 绿色版直链 | <https://ttqx.cc.cd/d/get/%E6%99%B4%E6%BA%AAnotepad%E6%96%87%E6%9C%AC%E7%BC%96%E8%BE%91%E5%99%A8/1.6.4/qingxinotepad-portable-1.6.4.zip> |
 | 源码 | 本仓库（`main` 分支） |
 
 - **安装版**：单个 `qingxinotepad_install.exe`，安装时可选要注册的文件关联扩展名。
-- **绿色版**：`qingxinotepad-portable-1.6.3.zip` 解压后直接运行 `qingxinotepad.exe`，配置写在 exe 同目录的 `qingxinotepad.ini`，不往系统里写任何东西。
+- **绿色版**：`qingxinotepad-portable-1.6.4.zip` 解压后直接运行 `qingxinotepad.exe`，配置写在 exe 同目录的 `qingxinotepad.ini`，不往系统里写任何东西。
 
 ## 功能
 
@@ -197,6 +197,13 @@ build_and_pack.ps1
 ```
 
 ## 版本历史
+
+### 1.6.4
+- **「编译环境」可以挑包里的具体 exe**：下载完成的编译器目录里往往有几十个可执行文件（`python.exe` / `pythonw.exe`、`clang.exe` / `clang++.exe`、`gcc.exe` / `g++.exe` …），自动探测只会挑第一个。新增「选包内 exe…」，打开的就是该包目录，自己点哪个就用哪个。
+- **新增「指定编译器…」**：手输或浏览任意位置的编译器（自己装的 MSYS2、绿色版、网络路径都行），可以带额外参数，确认后立刻写成该语言的编译命令。
+- **「编译并运行」对解释型语言改为「运行并打开」**：Python / JavaScript / TypeScript / PHP / Lua / Ruby / Perl / Julia / Dart / Shell / PowerShell 这类没有编译产物的语言，菜单项变成「运行并打开」，按 F8 直接打开命令行窗口把解释器命令跑起来，输出实时刷在窗口里，不再等「编译」走完再弹结果框。
+- **选中文字后输入直接替换**：以前选中一段再敲 `(`、`[`、`{`、引号会把整段包进括号里，现在和普通字符一样，用输入的字替换掉选中的内容。
+- **选中文字可以直接拖动改位置**：按住选区拖到别处松手，文字就挪到那里（拖动中显示一个不占字符位的竖虚线插入标记，光标变成移动样式）；拖回选区内或原处等于没动。
 
 ### 1.6.3
 - **修「开发库」里条目能列出来、下载却 404**：vcpkg 端口的下载地址不再靠猜。旧逻辑把 portfile 里的 `${…}` 一律替换成裸版本号，`curl` 这种用 `string(REPLACE "." "_" curl_version "curl-${VERSION}")` 拼 tag 的端口就会拼成 `refs/tags/8.23.0.tar.gz`（不存在），现在先按 portfile 里的 `string(REPLACE …)` / `set(…)` 逐行求值出真实变量，再拼 `refs/tags/curl-8_23_0.tar.gz`；求值不出来的端口直接报错说明，而不是给一个注定 404 的地址。

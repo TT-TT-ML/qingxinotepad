@@ -401,9 +401,67 @@ void BuildCompile()
     BuildCompileLang(id);
 }
 
+// 解释型语言：没有「编译产物」，直接交给解释器跑。
+bool CompilerRunsDirectly(const std::wstring &id)
+{
+    static const wchar_t *kDirect[] = {L"py",  L"js",   L"ts",  L"php", L"lua", L"sh",
+                                       L"ruby", L"perl", L"r",   L"julia", L"dart", L"elixir",
+                                       L"ocaml", L"ps",  L"scala", L"groovy", L"fsharp"};
+    for (const wchar_t *one : kDirect)
+        if (id == one)
+            return true;
+    return false;
+}
+
+// 运行并打开：保存文件，然后把「解释器 + 源文件」直接丢进命令行窗口。
+// 不走编译流程，也不弹结果对话框 —— 输出实时刷在命令行里。
+static void RunCurrentFileDirect(HWND hwndMain)
+{
+    if (g_state.filePath.empty())
+    {
+        FileSaveAs();
+        if (g_state.filePath.empty())
+            return;
+    }
+    if (g_state.modified)
+    {
+        FileSave();
+        if (g_state.modified)
+            return;
+    }
+
+    const LanguageDef *L = LanguageFromPath(g_state.filePath);
+    const std::wstring id = (L && L->id) ? std::wstring(L->id) : L"text";
+    std::wstring cmd = CompilerCommandFor(id);
+    if (cmd.empty())
+    {
+        MessageBoxW(hwndMain, L"该语言尚未配置运行命令。\n请通过菜单 编译 → 编译器命令设置… 进行设置。",
+                    L"运行", MB_ICONINFORMATION | MB_OK);
+        return;
+    }
+
+    std::wstring dir, name;
+    SplitPath(g_state.filePath, dir, name);
+    const std::wstring out = dir + name + L".exe";
+    cmd = ReplaceAll(cmd, L"{file}", g_state.filePath);
+    cmd = ReplaceAll(cmd, L"{dir}", dir);
+    cmd = ReplaceAll(cmd, L"{name}", name);
+    cmd = ReplaceAll(cmd, L"{out}", out);
+    ConsoleRunLine(cmd);
+}
+
 // 编译并运行：正常编译一次，成功后在命令行窗口里执行编译产物。
 void BuildCompileRun()
 {
+    // 解释型语言没有产物可跑，直接"运行并打开"
+    const LanguageDef *cur = LanguageFromPath(g_state.filePath);
+    const std::wstring curId = (cur && cur->id) ? std::wstring(cur->id) : L"text";
+    if (CompilerRunsDirectly(curId))
+    {
+        RunCurrentFileDirect(g_hwndMain);
+        return;
+    }
+
     // 已有编译在跑就不排队，避免两个产物抢同一个输出文件
     if (InterlockedCompareExchange(&g_compileBusy, 0, 0) != 0)
         return;

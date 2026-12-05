@@ -90,6 +90,15 @@ struct EditorState
 
     bool dragging = false;
 
+    // 拖动选中的文字改位置：按下时落点还在选区里就是"可能拖动"，
+    // 移动超过阈值才真的进入拖动，抬起时把文字挪到插入点。
+    bool dragSelect = false;  // 按在选区上，等待判定
+    bool dragMove = false;    // 已经进入拖动
+    POINT dragFrom = {0, 0};
+    size_t dragClickAt = 0;   // 按下位置（没拖动时当普通点击用）
+    size_t dropPos = 0;       // 当前悬停的插入点
+    bool dropShown = false;
+
     // code completion
     HWND popup = nullptr;
     std::vector<CompItem> candidates;
@@ -2744,7 +2753,7 @@ LRESULT CALLBACK CodeEditorWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
             }
         }
 
-        if (st->focus && st->caretVisible)
+        if (st->focus && st->caretVisible && !st->dragMove)
         {
             int row = RowOfOffset(hwnd, st, st->caret);
             if (row >= st->topRow && row < st->topRow + vis)
@@ -2759,6 +2768,29 @@ LRESULT CALLBACK CodeEditorWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
                 RECT cr = {x, y, x + 2, y + st->lineH};
                 FillRect(dc, &cr, cb);
                 DeleteObject(cb);
+            }
+        }
+
+        // 拖动文字时，在松开鼠标会落到的位置画一个零宽标记（不占字符位，
+        // 只是在两个字之间竖一条虚线），告诉用户会插到哪里。
+        if (st->dragMove && st->dropShown)
+        {
+            const int row = RowOfOffset(hwnd, st, st->dropPos);
+            if (row >= st->topRow && row < st->topRow + vis)
+            {
+                const int col = DispColAtOffset(st, st->dropPos);
+                int baseDc = 0;
+                if (st->wrap)
+                    baseDc = LineColOfRow(hwnd, st, row).second;
+                const int x = st->gutterW + (col - st->leftChar - baseDc) * st->charW;
+                const int y = (row - st->topRow) * st->lineH;
+                HBRUSH mb = CreateSolidBrush(ColCaret());
+                for (int seg = 0; seg + 2 <= st->lineH; seg += 5)
+                {
+                    RECT mr = {x, y + 1 + seg, x + 2, y + 3 + seg};
+                    FillRect(dc, &mr, mb);
+                }
+                DeleteObject(mb);
             }
         }
 
@@ -2843,8 +2875,16 @@ LRESULT CALLBACK CodeEditorWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
         return 0;
     }
     case WM_SETCURSOR:
+    {
+        EditorState *st = GetState(hwnd);
+        if (st && st->dragMove)
+        {
+            SetCursor(LoadCursorW(nullptr, IDC_SIZEALL));
+            return TRUE;
+        }
         SetCursor(LoadCursorW(nullptr, IDC_IBEAM));
         return TRUE;
+    }
 
     case WM_IME_COMPOSITION:
     {
@@ -2899,7 +2939,9 @@ LRESULT CALLBACK CodeEditorWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
         if (c == L' ' && !st->hasSel && ExpandSyntaxBlock(hwnd, st))
             return 0;
 
-        if (PairEnabled(st))
+        // 有选区时一律"用输入的字替换掉选中的文字"（括号、引号也不例外），
+        // 不再把选区包进一对括号里。
+        if (PairEnabled(st) && !st->hasSel)
         {
             if (c == L'{' && StructBraceContext(st) && CanAutoPair(st, L'}'))
             {
@@ -3179,11 +3221,31 @@ LRESULT CALLBACK CodeEditorWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
             break;
         HideCompletion(hwnd, st);
         SetFocus(hwnd);
-        SetCapture(hwnd);
-        st->dragging = true;
         int x = GET_X_LPARAM(lParam);
         int y = GET_Y_LPARAM(lParam);
         size_t pos = ClickCaretOffset(hwnd, st, x, y);
+
+        // 按在已有选区里面：先不破坏选区，等鼠标动起来再决定是"拖动移动文字"
+        // 还是"只想把光标挪到这里"。
+        if (st->hasSel)
+        {
+            const size_t a = (std::min)(st->anchor, st->caret);
+            const size_t b = (std::max)(st->anchor, st->caret);
+            if (pos >= a && pos <= b)
+            {
+                st->dragSelect = true;
+                st->dragMove = false;
+                st->dropShown = false;
+                st->dragFrom.x = x;
+                st->dragFrom.y = y;
+                st->dragClickAt = pos;
+                SetCapture(hwnd);
+                return 0;
+            }
+        }
+
+        SetCapture(hwnd);
+        st->dragging = true;
         st->anchor = pos;
         st->caret = pos;
         st->hasSel = false;
@@ -3197,10 +3259,36 @@ LRESULT CALLBACK CodeEditorWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
         EditorState *st = GetState(hwnd);
         if (!st)
             break;
+        const int x = GET_X_LPARAM(lParam);
+        const int y = GET_Y_LPARAM(lParam);
+
+        if (st->dragSelect && (wParam & MK_LBUTTON))
+        {
+            if (!st->dragMove)
+            {
+                const int dx = x - st->dragFrom.x;
+                const int dy = y - st->dragFrom.y;
+                if (dx * dx + dy * dy >= 25) // 5px 阈值，防手抖把选中给拖没了
+                {
+                    st->dragMove = true;
+                    SetCursor(LoadCursorW(nullptr, IDC_SIZEALL));
+                }
+            }
+            if (st->dragMove)
+            {
+                size_t pos = ClickCaretOffset(hwnd, st, x, y);
+                if (!st->dropShown || pos != st->dropPos)
+                {
+                    st->dropPos = pos;
+                    st->dropShown = true;
+                    InvalidateRect(hwnd, nullptr, FALSE);
+                }
+            }
+            return 0;
+        }
+
         if (st->dragging && (wParam & MK_LBUTTON))
         {
-            int x = GET_X_LPARAM(lParam);
-            int y = GET_Y_LPARAM(lParam);
             size_t pos = ClickCaretOffset(hwnd, st, x, y);
             if (pos != st->caret)
             {
@@ -3218,6 +3306,45 @@ LRESULT CALLBACK CodeEditorWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
         EditorState *st = GetState(hwnd);
         if (st)
         {
+            if (st->dragSelect)
+            {
+                const bool moved = st->dragMove;
+                const size_t drop = st->dropPos;
+                st->dragSelect = false;
+                st->dragMove = false;
+                st->dropShown = false;
+                st->dragging = false;
+                ReleaseCapture();
+                if (moved)
+                {
+                    // 把选中的那段文字挪到松开鼠标的位置
+                    const size_t a = (std::min)(st->anchor, st->caret);
+                    const size_t b = (std::max)(st->anchor, st->caret);
+                    if (a < b && !(drop >= a && drop <= b))
+                    {
+                        std::wstring movedText = st->text.substr(a, b - a);
+                        DoInsert(hwnd, st, a, b, L"");
+                        const size_t insPos = (drop > b) ? drop - (b - a) : drop;
+                        DoInsert(hwnd, st, insPos, insPos, movedText);
+                        st->anchor = insPos;
+                        st->caret = insPos + movedText.size();
+                        st->hasSel = (st->anchor != st->caret);
+                        EnsureCaretVisible(hwnd, st);
+                        NotifySelChange(hwnd);
+                    }
+                }
+                else
+                {
+                    // 没拖动：当普通点击，光标落到按下的位置
+                    st->anchor = st->dragClickAt;
+                    st->caret = st->dragClickAt;
+                    st->hasSel = false;
+                    EnsureCaretVisible(hwnd, st);
+                    NotifySelChange(hwnd);
+                }
+                InvalidateRect(hwnd, nullptr, FALSE);
+                return 0;
+            }
             st->dragging = false;
             ReleaseCapture();
         }

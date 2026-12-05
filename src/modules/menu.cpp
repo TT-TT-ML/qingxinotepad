@@ -6,6 +6,7 @@
 #include "file.h"
 #include "menu_skin.h"
 #include "syntax.h"
+#include "compiler.h"
 
 // 语言菜单的唯一真相来源：加语言只改这张表 + 对应 .h + RC 菜单项
 struct LangMenuItem
@@ -234,7 +235,16 @@ void RebuildBuildMenu()
     AppendMenuW(hBuild, MF_STRING, IDM_BUILD_COMPILE, lang.menuCompile.c_str());
 
     // 2a) Compile and run the result inside the console window (F8).
-    AppendMenuW(hBuild, MF_STRING, IDM_BUILD_RUN, lang.menuCompileRun.c_str());
+    //     解释型语言没有编译产物，菜单改成「运行并打开」（直接开命令行跑）。
+    {
+        std::wstring runLabel = lang.menuCompileRun;
+        const wchar_t *lid = EditorLanguageId();
+        const LangID uiLang = GetCurrentLanguage();
+        const bool cn = (uiLang == LangID::ZH_CN || uiLang == LangID::ZH_TW);
+        if (lid && CompilerRunsDirectly(lid) && cn)
+            runLabel = L"运行并打开(&R)";
+        AppendMenuW(hBuild, MF_STRING, IDM_BUILD_RUN, runLabel.c_str());
+    }
 
     // 2b) Ignore checks, force compile.
     AppendMenuW(hBuild, MF_STRING, IDM_BUILD_FORCE, lang.menuForceCompile.c_str());
