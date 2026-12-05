@@ -1,4 +1,4 @@
-# 晴溪notepad · Qingxi Notepad 1.5.3
+# 晴溪notepad · Qingxi Notepad 1.6.0
 
 轻量、原生的 Windows 文本 / 代码编辑器，用 C++17 + Win32 API 手写，**界面全部自绘**，不依赖 RichEdit / Qt / .NET，单文件 exe 无第三方运行时。
 
@@ -10,13 +10,13 @@ A lightweight native Windows text & code editor written in C++17 with the Win32 
 
 | 渠道 | 地址 |
 | --- | --- |
-| 官方下载中心 | <https://ttqx.cc.cd/d/> → 「晴溪notepad文本编辑器 / 1.5.3」 |
-| 安装版直链 | <https://ttqx.cc.cd/d/get/%E6%99%B4%E6%BA%AAnotepad%E6%96%87%E6%9C%AC%E7%BC%96%E8%BE%91%E5%99%A8/1.5.3/qingxinotepad_install.exe> |
-| 绿色版直链 | <https://ttqx.cc.cd/d/get/%E6%99%B4%E6%BA%AAnotepad%E6%96%87%E6%9C%AC%E7%BC%96%E8%BE%91%E5%99%A8/1.5.3/qingxinotepad-portable-1.5.3.zip> |
+| 官方下载中心 | <https://ttqx.cc.cd/d/> → 「晴溪notepad文本编辑器 / 1.6.0」 |
+| 安装版直链 | <https://ttqx.cc.cd/d/get/%E6%99%B4%E6%BA%AAnotepad%E6%96%87%E6%9C%AC%E7%BC%96%E8%BE%91%E5%99%A8/1.6.0/qingxinotepad_install.exe> |
+| 绿色版直链 | <https://ttqx.cc.cd/d/get/%E6%99%B4%E6%BA%AAnotepad%E6%96%87%E6%9C%AC%E7%BC%96%E8%BE%91%E5%99%A8/1.6.0/qingxinotepad-portable-1.6.0.zip> |
 | 源码 | 本仓库（`main` 分支） |
 
 - **安装版**：单个 `qingxinotepad_install.exe`，安装时可选要注册的文件关联扩展名。
-- **绿色版**：`qingxinotepad-portable-1.5.3.zip` 解压后直接运行 `qingxinotepad.exe`，配置写在 exe 同目录的 `qingxinotepad.ini`，不往系统里写任何东西。
+- **绿色版**：`qingxinotepad-portable-1.6.0.zip` 解压后直接运行 `qingxinotepad.exe`，配置写在 exe 同目录的 `qingxinotepad.ini`，不往系统里写任何东西。
 
 ## 功能
 
@@ -197,6 +197,16 @@ build_and_pack.ps1
 ```
 
 ## 版本历史
+
+### 1.6.0
+- **新增「编译环境」管理器**（编译 → 编译环境…）：一条龙下载、切换、删除各语言编译器，装完自动写进对应语言的编译命令。
+- **落盘结构固定**为 `cp/<语言>/<开发公司>/<版本>/`，例如 `cp/cpp/MinGW-w64/15.2.0/`、`cp/cpp/LLVM/20250715/`，同一语言可以并存多个厂商、多个版本。根目录默认是程序目录下的 `cp`，可在对话框里改到别的盘。
+- **内置下载源（都取各发行方的最新稳定版）**：C/C++ → MinGW-w64、LLVM/Clang；Objective-C → LLVM/Clang；Python；JavaScript → Node.js；Go；Zig；Java → Adoptium Temurin JDK；Kotlin → JetBrains 官方编译器；PHP；Dart。
+- 下载在后台线程进行，界面实时显示「查询版本 / 下载百分比 / 解压」进度；压缩包先落在 `cp/.download`，装完即删，不占系统盘。
+- **自动配置**：装好会扫描目录里真正的编译器可执行文件（`g++.exe`、`clang++.exe`、`python.exe`、`node.exe`、`go.exe`、`zig.exe`、`javac.exe`、`kotlinc.bat`、`php.exe`、`dart.exe`），按语言生成带绝对路径的编译命令，点「设为该语言的编译器」即可直接用 F7 编译。
+- **删除**：选中已安装的编译器一键整目录删除；如果当前命令正指向它，会自动回落到默认命令，不留死路径。
+- **自定义**：可以把任意已有的编译器 exe（自家装的 MSVC、公司内网的工具链、`C:\msys64\ucrt64\bin\g++.exe` 之类）指定给某个语言，不必走下载。
+- 新增语言高亮：**Zig、Nim、Julia、Elixir、OCaml、F#、Assembly（NASM）、GLSL**，并补上对应的默认编译命令。
 
 ### 1.5.3
 - **打字不再发卡**：以前敲一个键会顺带做 4～5 趟全文级重算（行号索引、行高亮状态、全文符号扫描、最长行宽、软换行表），文件一大就明显掉帧；这一版把它们全部改成「只算受影响的那几行」。

@@ -573,6 +573,130 @@ static const wchar_t *tyProto[] = {
     nullptr};
 static const wchar_t *liProto[] = {nullptr};
 
+static const wchar_t *kwZig[] = {
+    L"addrspace", L"align", L"allowzero", L"and", L"anyframe", L"anytype", L"asm", L"async",
+    L"await", L"break", L"callconv", L"catch", L"comptime", L"const", L"continue", L"defer",
+    L"else", L"enum", L"errdefer", L"error", L"export", L"extern", L"fn", L"for", L"if",
+    L"inline", L"linksection", L"noalias", L"noinline", L"nosuspend", L"opaque", L"or", L"orelse",
+    L"packed", L"pub", L"resume", L"return", L"suspend", L"switch", L"test", L"threadlocal",
+    L"try", L"union", L"unreachable", L"usingnamespace", L"var", L"volatile", L"while",
+    nullptr};
+static const wchar_t *tyZig[] = {
+    L"bool", L"void", L"noreturn", L"type", L"anyerror", L"anyframe", L"anyopaque", L"comptime_int",
+    L"comptime_float", L"usize", L"isize", L"u0", L"u1", L"u8", L"u16", L"u32", L"u64", L"u128",
+    L"i8", L"i16", L"i32", L"i64", L"i128", L"f16", L"f32", L"f64", L"f80", L"f128", L"c_char",
+    L"c_int", L"c_long", L"c_uint", L"c_ulong", L"c_short", L"c_ushort", L"c_float", L"c_double",
+    nullptr};
+static const wchar_t *liZig[] = {L"true", L"false", L"null", L"undefined", nullptr};
+
+static const wchar_t *kwNim[] = {
+    L"addr", L"and", L"as", L"asm", L"bind", L"block", L"break", L"case", L"cast", L"concept",
+    L"const", L"continue", L"converter", L"defer", L"discard", L"distinct", L"div", L"do",
+    L"elif", L"else", L"end", L"enum", L"except", L"export", L"finally", L"for", L"from",
+    L"func", L"if", L"import", L"in", L"include", L"interface", L"is", L"isnot", L"iterator",
+    L"let", L"macro", L"method", L"mixin", L"mod", L"nil", L"not", L"notin", L"object", L"of",
+    L"or", L"out", L"proc", L"ptr", L"raise", L"ref", L"return", L"shl", L"shr", L"static",
+    L"template", L"try", L"tuple", L"type", L"using", L"var", L"when", L"while", L"xor", L"yield",
+    nullptr};
+static const wchar_t *tyNim[] = {
+    L"int", L"int8", L"int16", L"int32", L"int64", L"uint", L"uint8", L"uint16", L"uint32",
+    L"uint64", L"float", L"float32", L"float64", L"bool", L"char", L"string", L"cstring",
+    L"pointer", L"seq", L"array", L"openArray", L"set", L"range", L"void", L"auto",
+    nullptr};
+static const wchar_t *liNim[] = {L"true", L"false", L"nil", nullptr};
+
+static const wchar_t *kwJulia[] = {
+    L"baremodule", L"begin", L"break", L"catch", L"const", L"continue", L"do", L"else",
+    L"elseif", L"end", L"export", L"finally", L"for", L"function", L"global", L"if", L"import",
+    L"let", L"local", L"macro", L"module", L"quote", L"return", L"struct", L"try", L"using",
+    L"while", L"abstract", L"primitive", L"mutable", L"where", L"in", L"isa", L"outer",
+    nullptr};
+static const wchar_t *tyJulia[] = {
+    L"Int", L"Int8", L"Int16", L"Int32", L"Int64", L"UInt", L"UInt8", L"UInt16", L"UInt32",
+    L"UInt64", L"Float16", L"Float32", L"Float64", L"Bool", L"Char", L"String", L"Any",
+    L"Nothing", L"Missing", L"Vector", L"Matrix", L"Array", L"Dict", L"Tuple", L"Symbol",
+    nullptr};
+static const wchar_t *liJulia[] = {L"true", L"false", L"nothing", L"missing", L"Inf", L"NaN",
+                                   nullptr};
+
+static const wchar_t *kwElixir[] = {
+    L"after", L"and", L"case", L"catch", L"cond", L"def", L"defdelegate", L"defexception",
+    L"defguard", L"defimpl", L"defmacro", L"defmodule", L"defoverridable", L"defp",
+    L"defprotocol", L"defstruct", L"do", L"else", L"end", L"fn", L"for", L"if", L"import",
+    L"in", L"nil", L"not", L"or", L"quote", L"raise", L"receive", L"require", L"rescue",
+    L"super", L"throw", L"try", L"unless", L"unquote", L"use", L"when", L"with", L"alias",
+    nullptr};
+static const wchar_t *tyElixir[] = {
+    L"integer", L"float", L"boolean", L"atom", L"string", L"list", L"tuple", L"map", L"pid",
+    L"port", L"reference", L"function", L"struct", L"binary", L"bitstring", L"charlist",
+    nullptr};
+static const wchar_t *liElixir[] = {L"true", L"false", L"nil", nullptr};
+
+static const wchar_t *kwOcaml[] = {
+    L"and", L"as", L"assert", L"begin", L"class", L"constraint", L"do", L"done", L"downto",
+    L"else", L"end", L"exception", L"external", L"for", L"fun", L"function", L"functor", L"if",
+    L"in", L"include", L"inherit", L"initializer", L"lazy", L"let", L"match", L"method", L"module",
+    L"mutable", L"new", L"object", L"of", L"open", L"or", L"private", L"rec", L"sig", L"struct",
+    L"then", L"to", L"try", L"type", L"val", L"virtual", L"when", L"while", L"with",
+    nullptr};
+static const wchar_t *tyOcaml[] = {
+    L"int", L"float", L"bool", L"char", L"string", L"unit", L"list", L"array", L"option",
+    L"result", L"ref", L"bytes", L"exn", L"int32", L"int64", L"nativeint",
+    nullptr};
+static const wchar_t *liOcaml[] = {L"true", L"false", nullptr};
+
+static const wchar_t *kwFsharp[] = {
+    L"abstract", L"and", L"as", L"assert", L"base", L"begin", L"class", L"default", L"delegate",
+    L"do", L"done", L"downcast", L"downto", L"elif", L"else", L"end", L"exception", L"extern",
+    L"false", L"finally", L"fixed", L"for", L"fun", L"function", L"global", L"if", L"in",
+    L"inherit", L"inline", L"interface", L"internal", L"lazy", L"let", L"match", L"member",
+    L"module", L"mutable", L"namespace", L"new", L"null", L"of", L"open", L"override", L"private",
+    L"public", L"rec", L"return", L"static", L"struct", L"then", L"to", L"true", L"try", L"type",
+    L"upcast", L"use", L"val", L"void", L"when", L"while", L"with", L"yield",
+    nullptr};
+static const wchar_t *tyFsharp[] = {
+    L"int", L"int8", L"int16", L"int32", L"int64", L"uint", L"uint8", L"uint16", L"uint32",
+    L"uint64", L"float", L"float32", L"decimal", L"bool", L"char", L"string", L"byte", L"sbyte",
+    L"obj", L"unit", L"list", L"array", L"seq", L"option", L"voption", L"map", L"set", L"exn",
+    nullptr};
+static const wchar_t *liFsharp[] = {L"true", L"false", L"null", L"None", L"Some", nullptr};
+
+static const wchar_t *kwAsm[] = {
+    L"section", L"global", L"extern", L"bits", L"default", L"align", L"db", L"dw", L"dd", L"dq",
+    L"resb", L"resw", L"resd", L"resq", L"equ", L"times", L"struc", L"endstruc", L"macro",
+    L"endmacro", L"incbin", L"org", L"mov", L"movzx", L"movsx", L"lea", L"push", L"pop", L"add",
+    L"sub", L"mul", L"imul", L"div", L"idiv", L"inc", L"dec", L"and", L"or", L"xor", L"not",
+    L"neg", L"shl", L"shr", L"sal", L"sar", L"cmp", L"test", L"jmp", L"je", L"jne", L"jz",
+    L"jnz", L"jg", L"jge", L"jl", L"jle", L"ja", L"jae", L"jb", L"jbe", L"call", L"ret",
+    L"leave", L"enter", L"nop", L"int", L"syscall", L"rep", L"movsb", L"stosb", L"loop",
+    L"bt", L"bts", L"btr", L"bswap", L"cpuid", L"rdtsc", L"xchg", L"cmp", L"setz", L"setnz",
+    nullptr};
+static const wchar_t *tyAsm[] = {
+    L"byte", L"word", L"dword", L"qword", L"tword", L"oword", L"yword", L"zword", L"ptr",
+    L"short", L"near", L"far", L"rel", L"abs", L"flat",
+    nullptr};
+static const wchar_t *liAsm[] = {L"eax", L"ebx", L"ecx", L"edx", L"esi", L"edi", L"esp", L"ebp",
+                                 L"rax", L"rbx", L"rcx", L"rdx", L"rsi", L"rdi", L"rsp", L"rbp",
+                                 L"al", L"bl", L"cl", L"dl", L"ah", L"bh", L"ch", L"dh",
+                                 L"ax", L"bx", L"cx", L"dx", nullptr};
+
+static const wchar_t *kwGlsl[] = {
+    L"attribute", L"const", L"uniform", L"varying", L"buffer", L"shared", L"coherent",
+    L"volatile", L"restrict", L"readonly", L"writeonly", L"layout", L"centroid", L"flat",
+    L"smooth", L"noperspective", L"patch", L"sample", L"break", L"continue", L"do", L"for",
+    L"while", L"switch", L"case", L"default", L"if", L"else", L"subroutine", L"in", L"out",
+    L"inout", L"float", L"double", L"int", L"void", L"bool", L"true", L"false", L"invariant",
+    L"precise", L"discard", L"return", L"struct", L"precision", L"highp", L"mediump", L"lowp",
+    nullptr};
+static const wchar_t *tyGlsl[] = {
+    L"vec2", L"vec3", L"vec4", L"ivec2", L"ivec3", L"ivec4", L"uvec2", L"uvec3", L"uvec4",
+    L"bvec2", L"bvec3", L"bvec4", L"dvec2", L"dvec3", L"dvec4", L"mat2", L"mat3", L"mat4",
+    L"mat2x2", L"mat2x3", L"mat2x4", L"mat3x2", L"mat3x3", L"mat3x4", L"mat4x2", L"mat4x3",
+    L"mat4x4", L"sampler2D", L"sampler3D", L"samplerCube", L"sampler2DArray", L"samplerCubeArray",
+    L"image2D", L"image3D", L"uint", L"uvec", L"float_t", L"atomic_uint",
+    nullptr};
+static const wchar_t *liGlsl[] = {L"true", L"false", nullptr};
+
 /* ------------------------------------------------------------------ */
 /*  Language table                                                     */
 /* ------------------------------------------------------------------ */
@@ -619,6 +743,14 @@ static const LanguageDef g_languages[] = {
     {L"make", L"Makefile", kwMake, tyMake, liMake, L"#", nullptr, nullptr, true, true, false, false, false},
     {L"docker", L"Dockerfile", kwDocker, tyDocker, liDocker, L"#", nullptr, nullptr, true, true, false, false, false},
     {L"proto", L"Protobuf", kwProto, tyProto, liProto, L"//", L"/*", L"*/", true, true, false, false, false},
+    {L"zig", L"Zig", kwZig, tyZig, liZig, L"//", nullptr, nullptr, true, true, false, false, false},
+    {L"nim", L"Nim", kwNim, tyNim, liNim, L"#", nullptr, nullptr, true, true, false, false, false},
+    {L"julia", L"Julia", kwJulia, tyJulia, liJulia, L"#", L"#=", L"=#", true, true, false, true, false},
+    {L"elixir", L"Elixir", kwElixir, tyElixir, liElixir, L"#", nullptr, nullptr, true, true, false, true, false},
+    {L"ocaml", L"OCaml", kwOcaml, tyOcaml, liOcaml, nullptr, L"(*", L"*)", true, true, false, false, false},
+    {L"fsharp", L"F#", kwFsharp, tyFsharp, liFsharp, L"//", L"(*", L"*)", true, true, false, true, false},
+    {L"asm", L"Assembly", kwAsm, tyAsm, liAsm, L";", nullptr, nullptr, true, true, false, false, false},
+    {L"glsl", L"GLSL", kwGlsl, tyGlsl, liGlsl, L"//", L"/*", L"*/", true, true, false, false, true},
 };
 
 static const size_t kLanguageCount = sizeof(g_languages) / sizeof(g_languages[0]);
@@ -742,6 +874,24 @@ const LanguageDef *LanguageFromPath(const std::wstring &path)
         return &g_languages[39];
     if (ext == L"proto")
         return &g_languages[40];
+    // 下面这些按 id 查，新增语言时不会因为表下标变动而错位
+    if (ext == L"zig")
+        return LanguageById(L"zig");
+    if (ext == L"nim" || ext == L"nims")
+        return LanguageById(L"nim");
+    if (ext == L"jl")
+        return LanguageById(L"julia");
+    if (ext == L"ex" || ext == L"exs")
+        return LanguageById(L"elixir");
+    if (ext == L"ml" || ext == L"mli")
+        return LanguageById(L"ocaml");
+    if (ext == L"fs" || ext == L"fsi" || ext == L"fsx")
+        return LanguageById(L"fsharp");
+    if (ext == L"asm" || ext == L"s" || ext == L"nasm")
+        return LanguageById(L"asm");
+    if (ext == L"glsl" || ext == L"vert" || ext == L"frag" || ext == L"geom" || ext == L"comp" ||
+        ext == L"hlsl" || ext == L"shader")
+        return LanguageById(L"glsl");
     return &g_languages[0];
 }
 

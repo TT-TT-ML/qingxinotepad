@@ -26,6 +26,7 @@
 #include "modules/tabs.h"
 #include "modules/menu_skin.h"
 #include "modules/libwindow.h"
+#include "modules/toolchainui.h"
 #include "modules/syntax.h"
 #include "lang/lang.h"
 
@@ -530,6 +531,10 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
             break;
         case IDM_BUILD_LIBS:
             ShowLibraryWindow(g_hwndMain);
+            break;
+        case IDM_BUILD_TOOLCHAIN:
+            // 编译环境：拉取 / 删除 / 自定义各语言的编译器
+            ShowToolchainWindow(g_hwndMain);
             break;
         default:
             if (cmd >= IDM_BUILD_LANG_BASE && cmd < IDM_BUILD_LANG_BASE + LanguageCount())

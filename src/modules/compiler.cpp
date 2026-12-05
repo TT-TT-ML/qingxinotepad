@@ -73,6 +73,14 @@ static std::wstring DefaultCommandFor(const std::wstring &id)
         {L"make", L"make -f \"{file}\""},
         {L"docker", L"docker build -f \"{file}\" ."},
         {L"proto", L"protoc --cpp_out=\"{dir}\" \"{file}\""},
+        {L"zig", L"zig build-exe \"{file}\" -femit-bin=\"{out}\""},
+        {L"nim", L"nim c -o:\"{out}\" \"{file}\""},
+        {L"julia", L"julia \"{file}\""},
+        {L"elixir", L"elixir \"{file}\""},
+        {L"ocaml", L"ocaml \"{file}\""},
+        {L"fsharp", L"dotnet fsi \"{file}\""},
+        {L"asm", L"nasm -f win64 \"{file}\" -o \"{out}.obj\""},
+        {L"glsl", L"glslangValidator \"{file}\""},
     };
     auto it = defs.find(id);
     return (it != defs.end()) ? it->second : std::wstring();

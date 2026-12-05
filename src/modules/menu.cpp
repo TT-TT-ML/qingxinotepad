@@ -260,6 +260,12 @@ void RebuildBuildMenu()
     // 3) Compile settings...
     AppendMenuW(hBuild, MF_STRING, IDM_BUILD_SETTINGS, lang.menuCompileSettings.c_str());
 
+    // 3a) Compiler environments: download / delete / custom per-language toolchains.
+    {
+        const std::wstring label = lang.menuToolchain.empty() ? L"Compilers…" : lang.menuToolchain;
+        AppendMenuW(hBuild, MF_STRING, IDM_BUILD_TOOLCHAIN, label.c_str());
+    }
+
     // 3b) Library browser (C++ / Python packages).
     AppendMenuW(hBuild, MF_STRING, IDM_BUILD_LIBS, lang.menuLibDownload.c_str());
 

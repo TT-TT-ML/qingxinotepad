@@ -39,5 +39,9 @@ void BuildToggleNoCodeCheck();    // 禁止代码检查：强制关闭检查，�
 void BuildCompileRun();           // 编译并运行：成功后把产物送进命令行窗口执行
 void BuildShowSettings();         // modal dialog to view/edit per-language commands
 
+// Per-language compile command storage (also used by the toolchain window).
+std::wstring CompilerCommandFor(const std::wstring &id);
+void SetCompilerCommand(const std::wstring &id, const std::wstring &cmd);
+
 // UI-thread handler for the compile-finished notification (WM_APP_COMPILE_DONE).
 void CompileNotifyDone(HWND hwnd, WPARAM wParam);

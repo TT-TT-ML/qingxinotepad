@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(qingxinotepad VERSION 1.5.3 LANGUAGES CXX)
+project(qingxinotepad VERSION 1.6.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -44,6 +44,8 @@ add_executable(qingxinotepad WIN32
     src/modules/syntax.cpp
     src/modules/codeeditor.cpp
     src/modules/compiler.cpp
+    src/modules/toolchains.cpp
+    src/modules/toolchainui.cpp
     src/modules/compilewindow.cpp
     src/modules/consolewindow.cpp
     src/modules/tabs.cpp
@@ -74,6 +76,7 @@ target_link_libraries(qingxinotepad PRIVATE
     uxtheme
     imm32
     winhttp
+    ole32
 )
 
 if(NOT MSVC)

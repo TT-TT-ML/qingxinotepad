@@ -1,0 +1,499 @@
+/*
+  「编译环境」对话框：列出 ./cp 下已安装的编译器，按需拉取各语言的最新发行版，
+  指定某个编译器为当前语言的编译命令，或者手动指定任意编译器 exe。
+*/
+
+#include "toolchainui.h"
+#include "toolchains.h"
+#include "compiler.h"
+
+#include <windows.h>
+#include <shlobj.h>
+#include <commdlg.h>
+#include <string>
+#include <vector>
+
+#define IDC_TC_ROOT 6001
+#define IDC_TC_ROOT_BTN 6002
+#define IDC_TC_OPEN 6003
+#define IDC_TC_LANG 6004
+#define IDC_TC_VENDOR 6005
+#define IDC_TC_FETCH 6006
+#define IDC_TC_LIST 6007
+#define IDC_TC_APPLY 6008
+#define IDC_TC_DELETE 6009
+#define IDC_TC_CUSTOM 6010
+#define IDC_TC_REFRESH 6011
+#define IDC_TC_STATUS 6012
+
+#define WM_TC_PROGRESS (WM_APP + 20)
+#define WM_TC_DONE (WM_APP + 21)
+
+static const wchar_t *kTcClass = L"QingxiToolchainDlg";
+
+static HWND g_tcDlg = nullptr;
+static HWND g_tcRoot = nullptr;
+static HWND g_tcLang = nullptr;
+static HWND g_tcVendor = nullptr;
+static HWND g_tcList = nullptr;
+static HWND g_tcStatus = nullptr;
+static std::vector<ToolchainEntry> g_tcEntries;
+static std::vector<std::wstring> g_tcLangs;
+static std::wstring g_tcActiveLang;
+
+struct TcJob
+{
+    HWND hwnd;
+    std::wstring lang;
+    std::wstring vendor;
+};
+
+struct TcProgressMsg
+{
+    int percent;
+    std::wstring stage;
+};
+
+static void SetStatus(const std::wstring &text)
+{
+    if (g_tcStatus)
+        SetWindowTextW(g_tcStatus, text.c_str());
+}
+
+static void EnableButtons(BOOL on)
+{
+    HWND ids[] = {GetDlgItem(g_tcDlg, IDC_TC_FETCH), GetDlgItem(g_tcDlg, IDC_TC_DELETE),
+                  GetDlgItem(g_tcDlg, IDC_TC_APPLY), GetDlgItem(g_tcDlg, IDC_TC_CUSTOM),
+                  GetDlgItem(g_tcDlg, IDC_TC_ROOT_BTN), GetDlgItem(g_tcDlg, IDC_TC_REFRESH),
+                  GetDlgItem(g_tcDlg, IDC_TC_LANG), GetDlgItem(g_tcDlg, IDC_TC_VENDOR)};
+    for (HWND h : ids)
+        if (h)
+            EnableWindow(h, on);
+}
+
+static void RefreshList()
+{
+    g_tcEntries = ToolchainScan();
+    SendMessageW(g_tcList, LB_RESETCONTENT, 0, 0);
+    for (const ToolchainEntry &e : g_tcEntries)
+    {
+        std::wstring line = e.lang;
+        line += L"  ·  ";
+        line += e.vendor;
+        line += L"  ·  ";
+        line += e.version;
+        if (e.exe.empty())
+        {
+            line += L"  ·  （未找到编译器）";
+        }
+        else
+        {
+            const size_t slash = e.exe.find_last_of(L"\\/");
+            line += L"  ·  ";
+            line += (slash == std::wstring::npos) ? e.exe : e.exe.substr(slash + 1);
+        }
+        SendMessageW(g_tcList, LB_ADDSTRING, 0, reinterpret_cast<LPARAM>(line.c_str()));
+    }
+    if (!g_tcEntries.empty())
+        SendMessageW(g_tcList, LB_SETCURSEL, 0, 0);
+    std::wstring info = L"已安装 " + std::to_wstring(g_tcEntries.size()) + L" 个编译器";
+    SetStatus(info);
+}
+
+static int SelectedEntry()
+{
+    const int sel = static_cast<int>(SendMessageW(g_tcList, LB_GETCURSEL, 0, 0));
+    if (sel < 0 || sel >= static_cast<int>(g_tcEntries.size()))
+        return -1;
+    return sel;
+}
+
+static void FillVendors()
+{
+    if (!g_tcVendor || !g_tcLang)
+        return;
+    const int idx = static_cast<int>(SendMessageW(g_tcLang, CB_GETCURSEL, 0, 0));
+    SendMessageW(g_tcVendor, CB_RESETCONTENT, 0, 0);
+    if (idx < 0 || idx >= static_cast<int>(g_tcLangs.size()))
+        return;
+    const std::wstring lang = g_tcLangs[static_cast<size_t>(idx)];
+    const std::vector<ToolVendor> all = ToolchainVendorList();
+    int n = 0;
+    for (const ToolVendor &v : all)
+    {
+        if (v.lang != lang)
+            continue;
+        SendMessageW(g_tcVendor, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(v.vendor.c_str()));
+        ++n;
+    }
+    if (n > 0)
+        SendMessageW(g_tcVendor, CB_SETCURSEL, 0, 0);
+}
+
+static DWORD WINAPI FetchThread(LPVOID param)
+{
+    TcJob *job = static_cast<TcJob *>(param);
+
+    struct Ctx
+    {
+        HWND hwnd;
+    } ctx{job->hwnd};
+
+    auto progress = [](void *raw, int percent, const std::wstring &stage) {
+        Ctx *c = static_cast<Ctx *>(raw);
+        TcProgressMsg *m = new TcProgressMsg();
+        m->percent = percent;
+        m->stage = stage;
+        if (!PostMessageW(c->hwnd, WM_TC_PROGRESS, 0, reinterpret_cast<LPARAM>(m)))
+            delete m;
+    };
+
+    ToolchainEntry entry;
+    std::wstring err;
+    const bool ok = ToolchainFetch(job->lang, job->vendor, entry, err, progress, &ctx);
+
+    std::wstring *payload = new std::wstring(ok ? L"" : err);
+    if (!PostMessageW(job->hwnd, WM_TC_DONE, ok ? 1 : 0, reinterpret_cast<LPARAM>(payload)))
+        delete payload;
+    delete job;
+    return 0;
+}
+
+static void DoFetch()
+{
+    const int li = static_cast<int>(SendMessageW(g_tcLang, CB_GETCURSEL, 0, 0));
+    const int vi = static_cast<int>(SendMessageW(g_tcVendor, CB_GETCURSEL, 0, 0));
+    if (li < 0 || li >= static_cast<int>(g_tcLangs.size()) || vi < 0)
+    {
+        MessageBoxW(g_tcDlg, L"请先选择语言和发行方。", L"编译环境", MB_OK | MB_ICONINFORMATION);
+        return;
+    }
+    wchar_t vendorBuf[128] = {};
+    SendMessageW(g_tcVendor, CB_GETLBTEXT, static_cast<WPARAM>(vi), reinterpret_cast<LPARAM>(vendorBuf));
+
+    TcJob *job = new TcJob();
+    job->hwnd = g_tcDlg;
+    job->lang = g_tcLangs[static_cast<size_t>(li)];
+    job->vendor = vendorBuf;
+
+    EnableButtons(FALSE);
+    SetStatus(L"正在查询 " + ToolchainLanguageName(job->lang) + L" / " + job->vendor + L" 的最新版本…");
+
+    HANDLE h = CreateThread(nullptr, 0, FetchThread, job, 0, nullptr);
+    if (!h)
+    {
+        delete job;
+        EnableButtons(TRUE);
+        SetStatus(L"无法创建下载线程。");
+        return;
+    }
+    CloseHandle(h);
+}
+
+static void DoApply()
+{
+    const int sel = SelectedEntry();
+    if (sel < 0)
+    {
+        MessageBoxW(g_tcDlg, L"请先在列表里选中一个编译器。", L"编译环境", MB_OK | MB_ICONINFORMATION);
+        return;
+    }
+    const ToolchainEntry &e = g_tcEntries[static_cast<size_t>(sel)];
+    if (e.exe.empty())
+    {
+        MessageBoxW(g_tcDlg, L"这个目录里没有找到该语言的编译器可执行文件。", L"编译环境",
+                    MB_OK | MB_ICONWARNING);
+        return;
+    }
+    const std::wstring cmd = ToolchainCommandFor(e.lang, e.exe);
+    if (cmd.empty())
+    {
+        MessageBoxW(g_tcDlg, L"该语言还没有内置的命令模板，请用「自定义…」自己填命令。",
+                    L"编译环境", MB_OK | MB_ICONINFORMATION);
+        return;
+    }
+    SetCompilerCommand(e.lang, cmd);
+    std::wstring msg = L"已把 " + ToolchainLanguageName(e.lang) + L" 的编译命令设为：\n\n" + cmd;
+    MessageBoxW(g_tcDlg, msg.c_str(), L"编译环境", MB_OK | MB_ICONINFORMATION);
+}
+
+static void DoDelete()
+{
+    const int sel = SelectedEntry();
+    if (sel < 0)
+    {
+        MessageBoxW(g_tcDlg, L"请先在列表里选中要删除的编译器。", L"编译环境", MB_OK | MB_ICONINFORMATION);
+        return;
+    }
+    const ToolchainEntry e = g_tcEntries[static_cast<size_t>(sel)];
+    std::wstring msg = L"确定删除下面这个编译器吗？\n\n" + e.root + L"\n\n整个目录会被移除，不能撤销。";
+    if (MessageBoxW(g_tcDlg, msg.c_str(), L"删除编译器", MB_YESNO | MB_ICONWARNING) != IDYES)
+        return;
+
+    std::wstring err;
+    if (!ToolchainDelete(e.root, err))
+    {
+        MessageBoxW(g_tcDlg, err.c_str(), L"删除失败", MB_OK | MB_ICONERROR);
+        return;
+    }
+    // 被删掉的正是当前命令指向的编译器时，把命令恢复成默认值
+    std::wstring saved = CompilerCommandFor(e.lang);
+    if (!saved.empty() && saved.find(e.root) != std::wstring::npos)
+        SetCompilerCommand(e.lang, L"");
+    RefreshList();
+    SetStatus(L"已删除：" + e.root);
+}
+
+static void DoCustom()
+{
+    const int li = static_cast<int>(SendMessageW(g_tcLang, CB_GETCURSEL, 0, 0));
+    if (li < 0 || li >= static_cast<int>(g_tcLangs.size()))
+        return;
+    const std::wstring lang = g_tcLangs[static_cast<size_t>(li)];
+
+    wchar_t file[MAX_PATH * 2] = {};
+    OPENFILENAMEW ofn = {};
+    ofn.lStructSize = sizeof(ofn);
+    ofn.hwndOwner = g_tcDlg;
+    ofn.lpstrFilter = L"可执行文件\0*.exe;*.bat;*.cmd\0所有文件\0*.*\0";
+    ofn.lpstrFile = file;
+    ofn.nMaxFile = sizeof(file) / sizeof(file[0]);
+    ofn.lpstrTitle = L"选择该语言要使用的编译器";
+    ofn.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
+    if (!GetOpenFileNameW(&ofn))
+        return;
+
+    const std::wstring cmd = ToolchainCommandFor(lang, file);
+    if (cmd.empty())
+    {
+        MessageBoxW(g_tcDlg, L"该语言还没有内置的命令模板，用「编译设置」自己写命令更合适。",
+                    L"编译环境", MB_OK | MB_ICONINFORMATION);
+        return;
+    }
+    SetCompilerCommand(lang, cmd);
+    std::wstring msg = L"已把 " + ToolchainLanguageName(lang) + L" 的编译命令设为：\n\n" + cmd;
+    MessageBoxW(g_tcDlg, msg.c_str(), L"编译环境", MB_OK | MB_ICONINFORMATION);
+}
+
+static void DoChangeRoot()
+{
+    BROWSEINFOW bi = {};
+    bi.hwndOwner = g_tcDlg;
+    bi.lpszTitle = L"选择编译器存放目录（默认是程序目录下的 cp）";
+    bi.ulFlags = BIF_RETURNONLYFSDIRS | BIF_NEWDIALOGSTYLE;
+    PIDLIST_ABSOLUTE pidl = SHBrowseForFolderW(&bi);
+    if (!pidl)
+        return;
+    wchar_t path[MAX_PATH] = {};
+    if (SHGetPathFromIDListW(pidl, path))
+    {
+        ToolchainSetRoot(path);
+        SetWindowTextW(g_tcRoot, ToolchainRoot().c_str());
+        RefreshList();
+    }
+    CoTaskMemFree(pidl);
+}
+
+static void OpenRootFolder()
+{
+    std::wstring root = ToolchainRoot();
+    CreateDirectoryW(root.c_str(), nullptr);
+    ShellExecuteW(g_tcDlg, L"open", root.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+}
+
+static LRESULT CALLBACK TcDlgProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
+{
+    switch (msg)
+    {
+    case WM_CREATE:
+    {
+        CreateWindowExW(0, L"STATIC", L"编译器根目录", WS_CHILD | WS_VISIBLE | SS_CENTERIMAGE,
+                        14, 16, 90, 20, hwnd, nullptr, nullptr, nullptr);
+        g_tcRoot = CreateWindowExW(0, L"EDIT", L"", WS_CHILD | WS_VISIBLE | WS_BORDER | ES_AUTOHSCROLL | ES_READONLY,
+                                   108, 16, 430, 22, hwnd, reinterpret_cast<HMENU>(IDC_TC_ROOT), nullptr, nullptr);
+        CreateWindowExW(0, L"BUTTON", L"更改…", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
+                        546, 15, 70, 24, hwnd, reinterpret_cast<HMENU>(IDC_TC_ROOT_BTN), nullptr, nullptr);
+        CreateWindowExW(0, L"BUTTON", L"打开", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
+                        622, 15, 70, 24, hwnd, reinterpret_cast<HMENU>(IDC_TC_OPEN), nullptr, nullptr);
+
+        CreateWindowExW(0, L"STATIC", L"语言", WS_CHILD | WS_VISIBLE | SS_CENTERIMAGE,
+                        14, 50, 40, 20, hwnd, nullptr, nullptr, nullptr);
+        g_tcLang = CreateWindowExW(0, L"COMBOBOX", L"", WS_CHILD | WS_VISIBLE | CBS_DROPDOWNLIST | WS_VSCROLL,
+                                   58, 48, 210, 300, hwnd, reinterpret_cast<HMENU>(IDC_TC_LANG), nullptr, nullptr);
+        CreateWindowExW(0, L"STATIC", L"发行方", WS_CHILD | WS_VISIBLE | SS_CENTERIMAGE,
+                        286, 50, 50, 20, hwnd, nullptr, nullptr, nullptr);
+        g_tcVendor = CreateWindowExW(0, L"COMBOBOX", L"", WS_CHILD | WS_VISIBLE | CBS_DROPDOWNLIST | WS_VSCROLL,
+                                     340, 48, 200, 300, hwnd, reinterpret_cast<HMENU>(IDC_TC_VENDOR), nullptr, nullptr);
+        CreateWindowExW(0, L"BUTTON", L"拉取最新版", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
+                        548, 47, 144, 26, hwnd, reinterpret_cast<HMENU>(IDC_TC_FETCH), nullptr, nullptr);
+
+        g_tcList = CreateWindowExW(0, L"LISTBOX", L"",
+                                   WS_CHILD | WS_VISIBLE | WS_BORDER | WS_VSCROLL | LBS_NOINTEGRALHEIGHT |
+                                       LBS_NOTIFY | WS_TABSTOP,
+                                   14, 84, 678, 250, hwnd, reinterpret_cast<HMENU>(IDC_TC_LIST), nullptr, nullptr);
+
+        CreateWindowExW(0, L"BUTTON", L"设为该语言的编译器", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
+                        14, 344, 150, 28, hwnd, reinterpret_cast<HMENU>(IDC_TC_APPLY), nullptr, nullptr);
+        CreateWindowExW(0, L"BUTTON", L"自定义 exe…", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
+                        172, 344, 120, 28, hwnd, reinterpret_cast<HMENU>(IDC_TC_CUSTOM), nullptr, nullptr);
+        CreateWindowExW(0, L"BUTTON", L"删除", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
+                        300, 344, 90, 28, hwnd, reinterpret_cast<HMENU>(IDC_TC_DELETE), nullptr, nullptr);
+        CreateWindowExW(0, L"BUTTON", L"刷新", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
+                        398, 344, 90, 28, hwnd, reinterpret_cast<HMENU>(IDC_TC_REFRESH), nullptr, nullptr);
+        CreateWindowExW(0, L"BUTTON", L"关闭", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
+                        602, 344, 90, 28, hwnd, reinterpret_cast<HMENU>(IDCANCEL), nullptr, nullptr);
+
+        g_tcStatus = CreateWindowExW(0, L"STATIC", L"", WS_CHILD | WS_VISIBLE | SS_LEFTNOWORDWRAP,
+                                     14, 384, 678, 20, hwnd, reinterpret_cast<HMENU>(IDC_TC_STATUS), nullptr, nullptr);
+
+        SetWindowTextW(g_tcRoot, ToolchainRoot().c_str());
+
+        // 语言下拉：只列出有内置下载源的语言
+        const std::vector<ToolVendor> all = ToolchainVendorList();
+        for (const ToolVendor &v : all)
+        {
+            bool seen = false;
+            for (const std::wstring &s : g_tcLangs)
+                if (s == v.lang)
+                    seen = true;
+            if (!seen)
+                g_tcLangs.push_back(v.lang);
+        }
+        for (const std::wstring &id : g_tcLangs)
+        {
+            const std::wstring label = ToolchainLanguageName(id) + L"  (" + id + L")";
+            SendMessageW(g_tcLang, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(label.c_str()));
+        }
+        SendMessageW(g_tcLang, CB_SETCURSEL, 0, 0);
+        FillVendors();
+        RefreshList();
+        return 0;
+    }
+    case WM_COMMAND:
+    {
+        const WORD id = LOWORD(wParam);
+        const WORD code = HIWORD(wParam);
+        switch (id)
+        {
+        case IDC_TC_LANG:
+            if (code == CBN_SELCHANGE)
+                FillVendors();
+            return 0;
+        case IDC_TC_FETCH:
+            DoFetch();
+            return 0;
+        case IDC_TC_APPLY:
+            DoApply();
+            return 0;
+        case IDC_TC_DELETE:
+            DoDelete();
+            return 0;
+        case IDC_TC_CUSTOM:
+            DoCustom();
+            return 0;
+        case IDC_TC_REFRESH:
+            RefreshList();
+            return 0;
+        case IDC_TC_ROOT_BTN:
+            DoChangeRoot();
+            return 0;
+        case IDC_TC_OPEN:
+            OpenRootFolder();
+            return 0;
+        case IDCANCEL:
+            DestroyWindow(hwnd);
+            return 0;
+        default:
+            return 0;
+        }
+    }
+    case WM_TC_PROGRESS:
+    {
+        TcProgressMsg *m = reinterpret_cast<TcProgressMsg *>(lParam);
+        if (m)
+        {
+            if (m->percent >= 0)
+                SetStatus(L"[" + std::to_wstring(m->percent) + L"%] " + m->stage);
+            else
+                SetStatus(m->stage);
+            delete m;
+        }
+        return 0;
+    }
+    case WM_TC_DONE:
+    {
+        std::wstring *payload = reinterpret_cast<std::wstring *>(lParam);
+        const bool ok = wParam != 0;
+        EnableButtons(TRUE);
+        RefreshList();
+        if (ok)
+        {
+            SetStatus(L"安装完成。选中它点「设为该语言的编译器」即可使用。");
+        }
+        else
+        {
+            SetStatus(L"安装失败。");
+            if (payload && !payload->empty())
+                MessageBoxW(hwnd, payload->c_str(), L"拉取编译器失败", MB_OK | MB_ICONERROR);
+        }
+        delete payload;
+        return 0;
+    }
+    case WM_CLOSE:
+        DestroyWindow(hwnd);
+        return 0;
+    case WM_DESTROY:
+        g_tcDlg = nullptr;
+        return 0;
+    }
+    return DefWindowProcW(hwnd, msg, wParam, lParam);
+}
+
+void ShowToolchainWindow(HWND owner)
+{
+    if (g_tcDlg)
+    {
+        SetForegroundWindow(g_tcDlg);
+        return;
+    }
+    CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+
+    WNDCLASSEXW wc = {};
+    wc.cbSize = sizeof(wc);
+    wc.lpfnWndProc = TcDlgProc;
+    wc.hInstance = GetModuleHandleW(nullptr);
+    wc.hbrBackground = reinterpret_cast<HBRUSH>(COLOR_BTNFACE + 1);
+    wc.lpszClassName = kTcClass;
+    wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
+    RegisterClassExW(&wc);
+
+    EnableWindow(owner, FALSE);
+    g_tcDlg = CreateWindowExW(0, kTcClass, L"编译环境（编译器下载 / 删除 / 自定义）",
+                              WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_CLIPCHILDREN,
+                              CW_USEDEFAULT, CW_USEDEFAULT, 720, 452, owner, nullptr, wc.hInstance,
+                              nullptr);
+    if (!g_tcDlg)
+    {
+        EnableWindow(owner, TRUE);
+        return;
+    }
+    RECT rcDlg, rcOwner;
+    GetWindowRect(g_tcDlg, &rcDlg);
+    GetWindowRect(owner, &rcOwner);
+    const int cx = rcOwner.left + (rcOwner.right - rcOwner.left - (rcDlg.right - rcDlg.left)) / 2;
+    const int cy = rcOwner.top + (rcOwner.bottom - rcOwner.top - (rcDlg.bottom - rcDlg.top)) / 2;
+    SetWindowPos(g_tcDlg, nullptr, cx, cy, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_SHOWWINDOW);
+
+    MSG msg;
+    while (IsWindow(g_tcDlg) && GetMessageW(&msg, nullptr, 0, 0) > 0)
+    {
+        if (!IsDialogMessageW(g_tcDlg, &msg))
+        {
+            TranslateMessage(&msg);
+            DispatchMessageW(&msg);
+        }
+    }
+    EnableWindow(owner, TRUE);
+    SetForegroundWindow(owner);
+    CoUninitialize();
+}

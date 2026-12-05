@@ -151,6 +151,7 @@ struct LangStrings
     std::wstring menuCodeCheck;      // 编译菜单：代码检查开关
     std::wstring menuNoCodeCheck;    // 编译菜单：禁止代码检查（强制关闭，开关置灰）
     std::wstring msgFileTooLarge;    // 打开文件：超过大小上限，已取消打开
+    std::wstring menuToolchain;      // 编译菜单：编译环境（下载/删除/自定义编译器）
 };
 void InitLanguage();
 void SetLanguage(LangID lang);
