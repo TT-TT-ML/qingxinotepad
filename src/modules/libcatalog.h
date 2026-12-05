@@ -37,3 +37,11 @@ std::wstring LibDownloadDir(LibLang lang);
 
 // Folder holding the fetched lists.
 std::wstring LibCacheDir();
+
+// 解压下载下来的库压缩包（zip / tar.gz / tar.xz / tgz …），解到 destDir。
+// 只处理系统 tar.exe 认识且库包常用的格式；遇到 .7z 之类返回 false 并给原因。
+bool LibExtractArchive(const std::wstring &archive, const std::wstring &destDir,
+                       std::wstring &err);
+
+// 把库名/版本整理成能当目录名的样子（去掉 \ / : * ? " < > | 和首尾点/空格）。
+std::wstring LibSafeName(const std::wstring &s);

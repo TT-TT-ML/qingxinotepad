@@ -609,6 +609,186 @@ std::wstring LibDownloadDir(LibLang lang)
     return dir;
 }
 
+/* ------------------------------------------------------------------ */
+/*  解压下载下来的库压缩包                                              */
+/* ------------------------------------------------------------------ */
+
+std::wstring LibSafeName(const std::wstring &s)
+{
+    std::wstring out;
+    out.reserve(s.size());
+    for (wchar_t c : s)
+        out.push_back((c < 32 || wcschr(L"\\/:*?\"<>|", c)) ? L'_' : c);
+    while (!out.empty() && (out.back() == L'.' || out.back() == L' '))
+        out.pop_back();
+    size_t a = 0;
+    while (a < out.size() && out[a] == L' ')
+        ++a;
+    out = out.substr(a);
+    if (out.empty())
+        out = L"lib";
+    return out;
+}
+
+static bool EndsWithNoCase(const std::wstring &s, const wchar_t *suffix)
+{
+    const size_t n = wcslen(suffix);
+    return s.size() >= n && _wcsicmp(s.c_str() + (s.size() - n), suffix) == 0;
+}
+
+static void RemoveTreeW(const std::wstring &dir)
+{
+    WIN32_FIND_DATAW fd;
+    HANDLE h = FindFirstFileW((dir + L"\\*").c_str(), &fd);
+    if (h != INVALID_HANDLE_VALUE)
+    {
+        do
+        {
+            if (wcscmp(fd.cFileName, L".") == 0 || wcscmp(fd.cFileName, L"..") == 0)
+                continue;
+            const std::wstring child = dir + L"\\" + fd.cFileName;
+            if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)
+                RemoveTreeW(child);
+            else
+            {
+                SetFileAttributesW(child.c_str(), FILE_ATTRIBUTE_NORMAL);
+                DeleteFileW(child.c_str());
+            }
+        } while (FindNextFileW(h, &fd));
+        FindClose(h);
+    }
+    RemoveDirectoryW(dir.c_str());
+}
+
+// 包里只套了一个顶层目录（github 的 <repo>-<tag>/ 就是这种）时把内容提上来，
+// 让最终的 <库名-版本>/include、src 之类就在第一层。
+static void LiftSingleChild(const std::wstring &dir)
+{
+    for (int guard = 0; guard < 3; ++guard)
+    {
+        std::vector<std::wstring> dirs, files;
+        WIN32_FIND_DATAW fd;
+        HANDLE h = FindFirstFileW((dir + L"\\*").c_str(), &fd);
+        if (h == INVALID_HANDLE_VALUE)
+            return;
+        do
+        {
+            if (wcscmp(fd.cFileName, L".") == 0 || wcscmp(fd.cFileName, L"..") == 0)
+                continue;
+            if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)
+                dirs.push_back(fd.cFileName);
+            else
+                files.push_back(fd.cFileName);
+        } while (FindNextFileW(h, &fd));
+        FindClose(h);
+        if (dirs.size() != 1 || !files.empty())
+            return;
+
+        const std::wstring inner = dir + L"\\" + dirs[0];
+        std::vector<std::wstring> kids;
+        HANDLE j = FindFirstFileW((inner + L"\\*").c_str(), &fd);
+        if (j != INVALID_HANDLE_VALUE)
+        {
+            do
+            {
+                if (wcscmp(fd.cFileName, L".") == 0 || wcscmp(fd.cFileName, L"..") == 0)
+                    continue;
+                kids.push_back(fd.cFileName);
+            } while (FindNextFileW(j, &fd));
+            FindClose(j);
+        }
+        if (kids.empty())
+            return;
+        for (const std::wstring &k : kids)
+            MoveFileW((inner + L"\\" + k).c_str(), (dir + L"\\" + k).c_str());
+        RemoveDirectoryW(inner.c_str());
+        if (DirExists(inner))
+            return;
+    }
+}
+
+bool LibExtractArchive(const std::wstring &archive, const std::wstring &destDir, std::wstring &err)
+{
+    err.clear();
+    if (!FileExists(archive))
+    {
+        err = L"压缩包不存在：" + archive;
+        return false;
+    }
+    const bool known = EndsWithNoCase(archive, L".zip") || EndsWithNoCase(archive, L".tar.gz") ||
+                       EndsWithNoCase(archive, L".tgz") || EndsWithNoCase(archive, L".tar.xz") ||
+                       EndsWithNoCase(archive, L".txz") || EndsWithNoCase(archive, L".tar.bz2") ||
+                       EndsWithNoCase(archive, L".tbz2") || EndsWithNoCase(archive, L".tar");
+    if (!known)
+    {
+        err = L"这个格式没法自动解压（只处理 zip / tar.gz / tar.xz / tar.bz2）：" + archive;
+        return false;
+    }
+
+    wchar_t win[MAX_PATH] = {};
+    if (!GetWindowsDirectoryW(win, MAX_PATH))
+    {
+        err = L"取不到系统目录，无法调用 tar.exe";
+        return false;
+    }
+    const std::wstring tar = std::wstring(win) + L"\\System32\\tar.exe";
+    if (!FileExists(tar))
+    {
+        err = L"系统里没有 tar.exe（Windows 10 1803 以前没有自带），无法解压。";
+        return false;
+    }
+
+    // 同名目录里可能是上一次的旧解压结果，先清掉，免得新旧文件混在一起
+    if (DirExists(destDir))
+    {
+        std::wstring parent = destDir;
+        const size_t slash = parent.find_last_of(L'\\');
+        if (slash == std::wstring::npos || slash < 3)
+        {
+            err = L"拒绝清空过浅的目录：" + destDir;
+            return false;
+        }
+        RemoveTreeW(destDir);
+    }
+    EnsureDir(destDir);
+
+    std::wstring cmd = L"\"" + tar + L"\" -xf \"" + archive + L"\" -C \"" + destDir + L"\"";
+
+    STARTUPINFOW si = {};
+    si.cb = sizeof(si);
+    si.dwFlags = STARTF_USESHOWWINDOW;
+    si.wShowWindow = SW_HIDE;
+    PROCESS_INFORMATION pi = {};
+    std::vector<wchar_t> buf(cmd.begin(), cmd.end());
+    buf.push_back(L'\0');
+    if (!CreateProcessW(nullptr, buf.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr,
+                        nullptr, &si, &pi))
+    {
+        err = L"启动 tar.exe 失败（错误码 " + std::to_wstring(GetLastError()) + L"）。";
+        return false;
+    }
+    const DWORD wait = WaitForSingleObject(pi.hProcess, 30u * 60u * 1000u);
+    if (wait == WAIT_TIMEOUT)
+        TerminateProcess(pi.hProcess, 1);
+    DWORD code = 1;
+    GetExitCodeProcess(pi.hProcess, &code);
+    CloseHandle(pi.hThread);
+    CloseHandle(pi.hProcess);
+    if (wait == WAIT_TIMEOUT)
+    {
+        err = L"解压超时（30 分钟），已终止。";
+        return false;
+    }
+    if (code != 0)
+    {
+        err = L"tar.exe 返回 " + std::to_wstring(code) + L"，压缩包可能不完整。";
+        return false;
+    }
+
+    LiftSingleChild(destDir);
+    return true;
+}
+
 bool LibLoadList(LibLang lang, const std::wstring &base, std::vector<LibEntry> &out, std::wstring &err,
                  bool forceRefresh)
 {

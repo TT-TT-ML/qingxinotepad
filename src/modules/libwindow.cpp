@@ -718,6 +718,33 @@ void StartDownload(HWND target, LibLang lang, LibEntry entry)
                 static_cast<unsigned long long>(fad.nFileSizeHigh) << 32 | fad.nFileSizeLow;
             msg = L"下载完成：" + fileName + L"（" + FormatSize(size) + L"）";
             LogLib(L"download ok: " + usedUrl);
+
+            // 下完就解开，压缩包留在盘上只会让人以为"能直接用了"。
+            const bool wheel = fileName.size() > 4 &&
+                               _wcsicmp(fileName.c_str() + fileName.size() - 4, L".whl") == 0;
+            if (wheel)
+            {
+                msg = L"已下载：" + fileName + L"（.whl 不用解压，pip install 后才能 import）";
+            }
+            else
+            {
+                const std::wstring ver = entry.version.empty() ? L"latest" : entry.version;
+                const std::wstring leaf = LibSafeName(entry.name + L"-" + ver);
+                const std::wstring dest = dir + L"\\" + leaf;
+                PostStatus(target, L"正在解压 " + fileName + L"…");
+                std::wstring xerr;
+                if (LibExtractArchive(path, dest, xerr))
+                {
+                    DeleteFileW(path.c_str());
+                    msg = L"下载并解压完成：" + leaf + L"（压缩包已删除）";
+                    LogLib(L"extract ok: " + dest);
+                }
+                else
+                {
+                    msg = L"下载完成但解压失败：" + xerr;
+                    LogLib(L"extract fail: " + xerr);
+                }
+            }
         }
         else
         {
