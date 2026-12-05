@@ -789,6 +789,376 @@ bool LibExtractArchive(const std::wstring &archive, const std::wstring &destDir,
     return true;
 }
 
+/* ------------------------------------------------------------------ */
+/*  C++ 库自动构建：能构建的构建成 .lib/.a，连头文件装到 bin\bin_lib\    */
+/* ------------------------------------------------------------------ */
+
+static std::wstring ExeDirPath()
+{
+    wchar_t p[MAX_PATH * 2] = {};
+    if (!GetModuleFileNameW(nullptr, p, MAX_PATH * 2))
+        return std::wstring();
+    std::wstring s = p;
+    const size_t k = s.find_last_of(L'\\');
+    return k == std::wstring::npos ? s : s.substr(0, k);
+}
+
+static bool DirWritable(const std::wstring &dir)
+{
+    const std::wstring probe = dir + L"\\__w.tmp";
+    HANDLE h = CreateFileW(probe.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS,
+                           FILE_ATTRIBUTE_TEMPORARY | FILE_FLAG_DELETE_ON_CLOSE, nullptr);
+    if (h == INVALID_HANDLE_VALUE)
+        return false;
+    CloseHandle(h);
+    return true;
+}
+
+// 成品目录：<程序目录>\bin\bin_lib\<库名-版本>\{include,lib,bin}
+// 装到 Program Files 里写不动时，退到数据目录的同名结构，并在结果里写清路径。
+std::wstring LibArtifactDir()
+{
+    std::wstring a = ExeDirPath() + L"\\bin\\bin_lib";
+    EnsureDir(a);
+    if (DirWritable(a))
+        return a;
+    std::wstring b = LibCacheDir() + L"\\bin\\bin_lib";
+    EnsureDir(b);
+    return b;
+}
+
+static void CountSources(const std::wstring &dir, int &count, int depth = 0)
+{
+    if (depth > 8 || count > 4000)
+        return;
+    WIN32_FIND_DATAW fd;
+    HANDLE h = FindFirstFileW((dir + L"\\*").c_str(), &fd);
+    if (h == INVALID_HANDLE_VALUE)
+        return;
+    std::vector<std::wstring> subdirs;
+    do
+    {
+        if (wcscmp(fd.cFileName, L".") == 0 || wcscmp(fd.cFileName, L"..") == 0)
+            continue;
+        if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)
+        {
+            subdirs.push_back(fd.cFileName);
+            continue;
+        }
+        const wchar_t *dot = wcsrchr(fd.cFileName, L'.');
+        if (!dot)
+            continue;
+        if (!_wcsicmp(dot, L".c") || !_wcsicmp(dot, L".cc") || !_wcsicmp(dot, L".cpp") ||
+            !_wcsicmp(dot, L".cxx") || !_wcsicmp(dot, L".c++"))
+            ++count;
+    } while (FindNextFileW(h, &fd));
+    FindClose(h);
+    for (const std::wstring &s : subdirs)
+        CountSources(dir + L"\\" + s, count, depth + 1);
+}
+
+static void CopyTreeHeaders(const std::wstring &from, const std::wstring &to)
+{
+    EnsureDir(to);
+    WIN32_FIND_DATAW fd;
+    HANDLE h = FindFirstFileW((from + L"\\*").c_str(), &fd);
+    if (h == INVALID_HANDLE_VALUE)
+        return;
+    do
+    {
+        if (wcscmp(fd.cFileName, L".") == 0 || wcscmp(fd.cFileName, L"..") == 0)
+            continue;
+        const std::wstring src = from + L"\\" + fd.cFileName;
+        const std::wstring dst = to + L"\\" + fd.cFileName;
+        if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)
+            CopyTreeHeaders(src, dst);
+        else
+            CopyFileW(src.c_str(), dst.c_str(), FALSE);
+    } while (FindNextFileW(h, &fd));
+    FindClose(h);
+}
+
+static void CopyOnlyHeaders(const std::wstring &from, const std::wstring &to, int depth = 0)
+{
+    if (depth > 8)
+        return;
+    EnsureDir(to);
+    WIN32_FIND_DATAW fd;
+    HANDLE h = FindFirstFileW((from + L"\\*").c_str(), &fd);
+    if (h == INVALID_HANDLE_VALUE)
+        return;
+    do
+    {
+        if (wcscmp(fd.cFileName, L".") == 0 || wcscmp(fd.cFileName, L"..") == 0)
+            continue;
+        const std::wstring src = from + L"\\" + fd.cFileName;
+        const std::wstring dst = to + L"\\" + fd.cFileName;
+        if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)
+        {
+            CopyOnlyHeaders(src, dst, depth + 1);
+            continue;
+        }
+        const wchar_t *dot = wcsrchr(fd.cFileName, L'.');
+        if (dot && (!_wcsicmp(dot, L".h") || !_wcsicmp(dot, L".hpp") || !_wcsicmp(dot, L".hxx") ||
+                    !_wcsicmp(dot, L".hh") || !_wcsicmp(dot, L".inl")))
+            CopyFileW(src.c_str(), dst.c_str(), FALSE);
+    } while (FindNextFileW(h, &fd));
+    FindClose(h);
+}
+
+// 在几个常见位置找 cmake.exe：PATH、Program Files、数据目录下自己下的工具链。
+static std::wstring FindCmakeExe()
+{
+    wchar_t buf[MAX_PATH * 2] = {};
+    if (SearchPathW(nullptr, L"cmake.exe", nullptr, MAX_PATH * 2, buf, nullptr))
+        return buf;
+
+    std::vector<std::wstring> cands;
+    wchar_t pf[MAX_PATH] = {};
+    if (GetEnvironmentVariableW(L"ProgramFiles", pf, MAX_PATH))
+        cands.push_back(std::wstring(pf) + L"\\CMake\\bin\\cmake.exe");
+    if (GetEnvironmentVariableW(L"ProgramFiles(x86)", pf, MAX_PATH))
+        cands.push_back(std::wstring(pf) + L"\\CMake\\bin\\cmake.exe");
+    if (GetEnvironmentVariableW(L"LOCALAPPDATA", pf, MAX_PATH))
+        cands.push_back(std::wstring(pf) + L"\\Programs\\CMake\\bin\\cmake.exe");
+    cands.push_back(ExeDirPath() + L"\\cmake\\bin\\cmake.exe");
+    for (const std::wstring &c : cands)
+        if (FileExists(c))
+            return c;
+
+    // 数据目录里的编译器/工具链（含「编译环境」下载的）里翻一层
+    std::vector<std::wstring> roots;
+    roots.push_back(StorageDataRoot() + L"\\cp");
+    roots.push_back(StorageDataRoot());
+    for (const std::wstring &root : roots)
+    {
+        WIN32_FIND_DATAW fd;
+        HANDLE h = FindFirstFileW((root + L"\\*").c_str(), &fd);
+        if (h == INVALID_HANDLE_VALUE)
+            continue;
+        do
+        {
+            if (wcscmp(fd.cFileName, L".") == 0 || wcscmp(fd.cFileName, L"..") == 0)
+                continue;
+            if (!(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY))
+                continue;
+            const std::wstring base = root + L"\\" + fd.cFileName;
+            const std::wstring direct = base + L"\\bin\\cmake.exe";
+            if (FileExists(direct))
+                return direct;
+            WIN32_FIND_DATAW fd2;
+            HANDLE h2 = FindFirstFileW((base + L"\\*").c_str(), &fd2);
+            if (h2 == INVALID_HANDLE_VALUE)
+                continue;
+            do
+            {
+                if (!(fd2.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY))
+                    continue;
+                const std::wstring deep = base + L"\\" + fd2.cFileName + L"\\bin\\cmake.exe";
+                if (FileExists(deep))
+                {
+                    FindClose(h2);
+                    FindClose(h);
+                    return deep;
+                }
+            } while (FindNextFileW(h2, &fd2));
+            FindClose(h2);
+        } while (FindNextFileW(h, &fd));
+        FindClose(h);
+    }
+    return std::wstring();
+}
+
+// 跑一条命令，输出追加到日志；返回退出码。
+static bool RunToLog(const std::wstring &cmd, const std::wstring &dir, DWORD timeoutMs,
+                     const std::wstring &logPath, DWORD &code)
+{
+    code = 1;
+    EnsureDir(dir);
+    HANDLE log = CreateFileW(logPath.c_str(), FILE_APPEND_DATA, FILE_SHARE_READ, nullptr, OPEN_ALWAYS,
+                             FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (log == INVALID_HANDLE_VALUE)
+        return false;
+    std::string head = "> " + WideToUtf8(cmd) + "\r\n";
+    DWORD w = 0;
+    WriteFile(log, head.data(), static_cast<DWORD>(head.size()), &w, nullptr);
+    SetHandleInformation(log, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT);
+
+    STARTUPINFOW si = {};
+    si.cb = sizeof(si);
+    si.dwFlags = STARTF_USESHOWWINDOW | STARTF_USESTDHANDLES;
+    si.wShowWindow = SW_HIDE;
+    si.hStdOutput = log;
+    si.hStdError = log;
+    si.hStdInput = GetStdHandle(STD_INPUT_HANDLE);
+
+    PROCESS_INFORMATION pi = {};
+    std::vector<wchar_t> buf(cmd.begin(), cmd.end());
+    buf.push_back(L'\0');
+    if (!CreateProcessW(nullptr, buf.data(), nullptr, nullptr, TRUE, CREATE_NO_WINDOW, nullptr,
+                        dir.empty() ? nullptr : dir.c_str(), &si, &pi))
+    {
+        CloseHandle(log);
+        return false;
+    }
+    const DWORD wait = WaitForSingleObject(pi.hProcess, timeoutMs);
+    if (wait == WAIT_TIMEOUT)
+        TerminateProcess(pi.hProcess, 1);
+    GetExitCodeProcess(pi.hProcess, &code);
+    CloseHandle(pi.hThread);
+    CloseHandle(pi.hProcess);
+    CloseHandle(log);
+    return wait != WAIT_TIMEOUT;
+}
+
+// 取日志最后一段，用来在状态栏里说明构建为什么失败。
+static std::wstring LogTail(const std::wstring &logPath, size_t maxChars = 320)
+{
+    HANDLE h = CreateFileW(logPath.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr,
+                           OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (h == INVALID_HANDLE_VALUE)
+        return std::wstring();
+    LARGE_INTEGER size = {};
+    GetFileSizeEx(h, &size);
+    const long long want = (std::min)(static_cast<long long>(maxChars * 4), size.QuadPart);
+    LARGE_INTEGER from = {};
+    from.QuadPart = size.QuadPart - want;
+    SetFilePointerEx(h, from, nullptr, FILE_BEGIN);
+    std::string data(static_cast<size_t>(want), '\0');
+    DWORD got = 0;
+    ReadFile(h, data.data(), static_cast<DWORD>(data.size()), &got, nullptr);
+    CloseHandle(h);
+    data.resize(got);
+    std::wstring t = Utf8ToWide(data);
+    // 压成一行，状态栏只放得下一行
+    for (wchar_t &c : t)
+        if (c == L'\r' || c == L'\n' || c == L'\t')
+            c = L' ';
+    const size_t keep = 160;
+    if (t.size() > keep)
+        t = L"…" + t.substr(t.size() - keep);
+    return t;
+}
+
+bool LibBuildArtifacts(const std::wstring &srcDir, const std::wstring &name,
+                       const std::wstring &version, std::wstring &outDir, std::wstring &err)
+{
+    outDir.clear();
+    err.clear();
+
+    std::wstring root = srcDir;
+    if (!FileExists(root + L"\\CMakeLists.txt"))
+    {
+        // 有些包把真正的工程放一层子目录里
+        WIN32_FIND_DATAW fd;
+        HANDLE h = FindFirstFileW((root + L"\\*").c_str(), &fd);
+        std::vector<std::wstring> dirs;
+        if (h != INVALID_HANDLE_VALUE)
+        {
+            do
+            {
+                if (wcscmp(fd.cFileName, L".") == 0 || wcscmp(fd.cFileName, L"..") == 0)
+                    continue;
+                if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)
+                    dirs.push_back(fd.cFileName);
+            } while (FindNextFileW(h, &fd));
+            FindClose(h);
+        }
+        for (const std::wstring &d : dirs)
+        {
+            const std::wstring cand = root + L"\\" + d;
+            if (FileExists(cand + L"\\CMakeLists.txt"))
+            {
+                root = cand;
+                break;
+            }
+        }
+    }
+
+    const std::wstring leaf =
+        LibSafeName(name + L"-" + (version.empty() ? std::wstring(L"latest") : version));
+    outDir = LibArtifactDir() + L"\\" + leaf;
+    if (DirExists(outDir))
+        RemoveTreeW(outDir);
+    EnsureDir(outDir);
+
+    int sources = 0;
+    CountSources(root, sources);
+
+    // 纯头文件库：没有 .c/.cpp，直接就是 include 目录
+    if (sources == 0)
+    {
+        if (DirExists(root + L"\\include"))
+            CopyTreeHeaders(root + L"\\include", outDir + L"\\include");
+        else
+            CopyOnlyHeaders(root, outDir + L"\\include");
+        return DirExists(outDir + L"\\include");
+    }
+
+    if (!FileExists(root + L"\\CMakeLists.txt"))
+    {
+        err = L"这个库不是 CMake 工程，没法自动构建（只有 CMakeLists.txt 的项目能一键构建）";
+        return false;
+    }
+
+    const std::wstring cmake = FindCmakeExe();
+    if (cmake.empty())
+    {
+        err = L"没找到 cmake.exe：请把 CMake 装到 PATH，或用「编译环境」下载一份";
+        return false;
+    }
+
+    const std::wstring buildDir = LibCacheDir() + L"\\build\\" + leaf;
+    const std::wstring logPath = LibCacheDir() + L"\\build\\" + leaf + L".log";
+    EnsureDir(LibCacheDir() + L"\\build");
+    if (DirExists(buildDir))
+        RemoveTreeW(buildDir);
+    DeleteFileW(logPath.c_str());
+
+    const std::wstring q = L"\"" + cmake + L"\"";
+    const std::wstring cfg = q + L" -S \"" + root + L"\" -B \"" + buildDir +
+                             L"\" -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=\"" + outDir +
+                             L"\" -DBUILD_SHARED_LIBS=OFF -DBUILD_TESTING=OFF -DBUILD_EXAMPLES=OFF"
+                             L" -DCMAKE_POLICY_DEFAULT_CMP0091=NEW";
+    DWORD code = 0;
+    if (!RunToLog(cfg, buildDir, 15u * 60u * 1000u, logPath, code) || code != 0)
+    {
+        err = L"cmake 配置失败（" + std::to_wstring(code) + L"）：" + LogTail(logPath);
+        return false;
+    }
+    const std::wstring build = q + L" --build \"" + buildDir + L"\" --config Release --parallel";
+    if (!RunToLog(build, buildDir, 90u * 60u * 1000u, logPath, code) || code != 0)
+    {
+        err = L"编译失败（" + std::to_wstring(code) + L"）：" + LogTail(logPath);
+        return false;
+    }
+    const std::wstring inst = q + L" --install \"" + buildDir + L"\" --config Release";
+    if (!RunToLog(inst, buildDir, 15u * 60u * 1000u, logPath, code) || code != 0)
+    {
+        err = L"安装失败（" + std::to_wstring(code) + L"）：" + LogTail(logPath);
+        return false;
+    }
+
+    // 有些工程 install 只装头文件，静态库落在 build 里，补一份到 lib
+    if (!DirExists(outDir + L"\\lib"))
+    {
+        EnsureDir(outDir + L"\\lib");
+        WIN32_FIND_DATAW fd;
+        HANDLE h = FindFirstFileW((buildDir + L"\\Release\\*.lib").c_str(), &fd);
+        if (h == INVALID_HANDLE_VALUE)
+            h = FindFirstFileW((buildDir + L"\\*.lib").c_str(), &fd);
+        if (h != INVALID_HANDLE_VALUE)
+        {
+            do
+                CopyFileW((buildDir + L"\\Release\\" + fd.cFileName).c_str(),
+                          (outDir + L"\\lib\\" + fd.cFileName).c_str(), FALSE);
+            while (FindNextFileW(h, &fd));
+            FindClose(h);
+        }
+    }
+    return true;
+}
+
 bool LibLoadList(LibLang lang, const std::wstring &base, std::vector<LibEntry> &out, std::wstring &err,
                  bool forceRefresh)
 {

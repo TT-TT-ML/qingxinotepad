@@ -45,3 +45,11 @@ bool LibExtractArchive(const std::wstring &archive, const std::wstring &destDir,
 
 // 把库名/版本整理成能当目录名的样子（去掉 \ / : * ? " < > | 和首尾点/空格）。
 std::wstring LibSafeName(const std::wstring &s);
+
+// 成品目录：<程序目录>\bin\bin_lib（程序目录写不动时退到数据目录同名结构）。
+std::wstring LibArtifactDir();
+
+// C++ 库自动构建：CMake 工程就配置 + 编译 + 安装到 bin\bin_lib\<库名-版本>\，
+// 纯头文件库直接拷到 include\。outDir 回传成品目录，err 回传失败原因。
+bool LibBuildArtifacts(const std::wstring &srcDir, const std::wstring &name,
+                       const std::wstring &version, std::wstring &outDir, std::wstring &err);

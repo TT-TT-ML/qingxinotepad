@@ -1,4 +1,4 @@
-# 晴溪notepad · Qingxi Notepad 1.6.6
+# 晴溪notepad · Qingxi Notepad 1.6.7
 
 轻量、原生的 Windows 文本 / 代码编辑器，用 C++17 + Win32 API 手写，**界面全部自绘**，不依赖 RichEdit / Qt / .NET，单文件 exe 无第三方运行时。
 
@@ -10,13 +10,13 @@ A lightweight native Windows text & code editor written in C++17 with the Win32 
 
 | 渠道 | 地址 |
 | --- | --- |
-| 官方下载中心 | <https://ttqx.cc.cd/d/> → 「晴溪notepad文本编辑器 / 1.6.6」 |
-| 安装版直链 | <https://ttqx.cc.cd/d/get/%E6%99%B4%E6%BA%AAnotepad%E6%96%87%E6%9C%AC%E7%BC%96%E8%BE%91%E5%99%A8/1.6.6/qingxinotepad_install.exe> |
-| 绿色版直链 | <https://ttqx.cc.cd/d/get/%E6%99%B4%E6%BA%AAnotepad%E6%96%87%E6%9C%AC%E7%BC%96%E8%BE%91%E5%99%A8/1.6.6/qingxinotepad-portable-1.6.6.zip> |
+| 官方下载中心 | <https://ttqx.cc.cd/d/> → 「晴溪notepad文本编辑器 / 1.6.7」 |
+| 安装版直链 | <https://ttqx.cc.cd/d/get/%E6%99%B4%E6%BA%AAnotepad%E6%96%87%E6%9C%AC%E7%BC%96%E8%BE%91%E5%99%A8/1.6.7/qingxinotepad_install.exe> |
+| 绿色版直链 | <https://ttqx.cc.cd/d/get/%E6%99%B4%E6%BA%AAnotepad%E6%96%87%E6%9C%AC%E7%BC%96%E8%BE%91%E5%99%A8/1.6.7/qingxinotepad-portable-1.6.7.zip> |
 | 源码 | 本仓库（`main` 分支） |
 
 - **安装版**：单个 `qingxinotepad_install.exe`，安装时可选要注册的文件关联扩展名。
-- **绿色版**：`qingxinotepad-portable-1.6.6.zip` 解压后直接运行 `qingxinotepad.exe`，配置写在 exe 同目录的 `qingxinotepad.ini`，不往系统里写任何东西。
+- **绿色版**：`qingxinotepad-portable-1.6.7.zip` 解压后直接运行 `qingxinotepad.exe`，配置写在 exe 同目录的 `qingxinotepad.ini`，不往系统里写任何东西。
 
 ## 功能
 
@@ -198,6 +198,12 @@ build_and_pack.ps1
 
 ## 版本历史
 
+### 1.6.7
+- **C++ 库下完自动构建，头文件和 `.lib` / `.a` 装到 `bin\bin_lib\`**：解压后如果目录里有 `CMakeLists.txt`，自动用 cmake 配置 → 编译 → 安装到 `<程序目录>\bin\bin_lib\<库名-版本>\{include,lib,bin}`，装完直接把这个目录整个拷进开发工程即可。纯头文件库（没有 `.c/.cpp`）不构建，直接把头文件收到 `include\`。程序目录（比如 Program Files）写不动时自动退到数据目录下的同名结构。
+- cmake 自动在 PATH、`Program Files\CMake`、`%LOCALAPPDATA%\Programs\CMake`、「编译环境」下载的目录里找，找不到会明说。
+- 构建日志落在 `数据目录\build\<库名-版本>.log`；失败时状态栏给出退出码和日志尾部，源码仍保留在 `libs\cpp\<库名-版本>\` 里，可以手动处理。
+- 同一库重复下载会先清空旧的解压目录和成品目录，不会新旧文件混在一起。
+
 ### 1.6.6
 - **开发库下载完自动解压、压缩包自动删除**：以前点「下载」只是把 `tar.gz` / `zip` 丢进 `libs\cpp`（或 `libs\py`），既不解压也不告诉你解到哪，等于下了个寂寞。现在下载完立刻用系统 `tar.exe` 解开到 `libs\<cpp|py>\<库名-版本>\`，包里只套了一层顶层目录（GitHub 的 `<repo>-<tag>/`）会自动提到第一层，`include` / `src` 就在目录下；解压成功后删掉压缩包。
 - 支持 `zip` / `tar.gz` / `tgz` / `tar.xz` / `txz` / `tar.bz2` / `tar`；`.7z` 之类的格式会明确提示解不了并保留原包。
@@ -219,7 +225,7 @@ build_and_pack.ps1
 - **修「开发库」里条目能列出来、下载却 404**：vcpkg 端口的下载地址不再靠猜。旧逻辑把 portfile 里的 `${…}` 一律替换成裸版本号，`curl` 这种用 `string(REPLACE "." "_" curl_version "curl-${VERSION}")` 拼 tag 的端口就会拼成 `refs/tags/8.23.0.tar.gz`（不存在），现在先按 portfile 里的 `string(REPLACE …)` / `set(…)` 逐行求值出真实变量，再拼 `refs/tags/curl-8_23_0.tar.gz`；求值不出来的端口直接报错说明，而不是给一个注定 404 的地址。
 - **下载文件名不再重复仓库名**：`curl/curl` 这类 `owner/repo` 同名仓库以前会存成 `curl-curl-curl-8_23_0.tar.gz`，现在只保留一份。
 - **取 portfile / PyPI 元数据加镜像兜底**：`raw.githubusercontent.com` 直连经常中断，现在依次尝试所选镜像、官方直连、`gh-proxy.com`、`ghfast.top`，避免「列表能刷出来、点下载提示网络错误」。
-- 实测 `curl 8.23.0`、`openssl 3.6.0`、`zlib 1.3.1`、`libpng 1.6.67`、`fmt 11.2.0` 解析出的源码包地址全部返回 HTTP 200。
+- 实测 `curl 8.23.0`、`openssl 3.6.0`、`zlib 1.3.1`、`libpng 1.6.77`、`fmt 11.2.0` 解析出的源码包地址全部返回 HTTP 200。
 
 ### 1.6.2
 - **单实例 + 同窗新分页**：已经有一个晴溪在跑时，再双击文件（或命令行带文件打开）不再起第二个进程，而是激活原窗口并在里面**新开一个分页**加载该文件；一次传多个文件会开多个分页。

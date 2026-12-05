@@ -736,8 +736,24 @@ void StartDownload(HWND target, LibLang lang, LibEntry entry)
                 if (LibExtractArchive(path, dest, xerr))
                 {
                     DeleteFileW(path.c_str());
-                    msg = L"下载并解压完成：" + leaf + L"（压缩包已删除）";
+                    msg = L"下载并解压完成：" + leaf;
                     LogLib(L"extract ok: " + dest);
+
+                    if (lang == LibLang::Cpp)
+                    {
+                        PostStatus(target, L"正在构建 " + entry.name + L"…（编译时间可能较长）");
+                        std::wstring boutDir, berr;
+                        if (LibBuildArtifacts(dest, entry.name, entry.version, boutDir, berr))
+                        {
+                            msg = L"已构建：" + boutDir;
+                            LogLib(L"build ok: " + boutDir);
+                        }
+                        else
+                        {
+                            msg = L"已解压，但没构建成功：" + berr;
+                            LogLib(L"build fail: " + berr);
+                        }
+                    }
                 }
                 else
                 {
