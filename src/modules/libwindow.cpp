@@ -79,6 +79,8 @@ struct LibState
 
     LibLang lang = LibLang::Cpp;
     std::vector<LibEntry> items[2];
+    // 完整列表（网络来的）；items 是"上次拉取记录 + 完整列表"的展示版
+    std::vector<LibEntry> base[2];
     bool loaded[2] = {false, false};
     std::vector<long> latencies[2];
     std::vector<size_t> view;
@@ -160,6 +162,50 @@ void SetStatus(LibState *st, const std::wstring &text)
     st->status = text;
     if (st->hwnd)
         InvalidateRect(st->hwnd, nullptr, FALSE);
+}
+
+std::wstring NowStamp()
+{
+    SYSTEMTIME t = {};
+    GetLocalTime(&t);
+    wchar_t buf[32] = {};
+    swprintf_s(buf, L"%02d-%02d %02d:%02d", t.wMonth, t.wDay, t.wHour, t.wMinute);
+    return std::wstring(buf);
+}
+
+// 把"上次拉取记录"顶在列表最前面，网络列表还没回来时也不会空白一片。
+void ApplyRecent(LibState *st, int langIdx)
+{
+    std::vector<LibEntry> all;
+    const std::vector<LibPullRecord> recs = LibLoadPulls(static_cast<LibLang>(langIdx));
+    std::vector<std::wstring> seen;
+    for (const LibPullRecord &r : recs)
+    {
+        bool dup = false;
+        for (const std::wstring &s : seen)
+            if (s == r.name)
+            {
+                dup = true;
+                break;
+            }
+        if (!dup)
+            for (const LibEntry &b : st->base[langIdx])
+                if (b.name == r.name)
+                {
+                    dup = true;
+                    break;
+                }
+        if (dup)
+            continue;
+        seen.push_back(r.name);
+        LibEntry e;
+        e.name = r.name;
+        e.version = r.version;
+        e.summary = L"上次拉取 · " + r.when + (r.note.empty() ? std::wstring() : L" · " + r.note);
+        all.push_back(e);
+    }
+    all.insert(all.end(), st->base[langIdx].begin(), st->base[langIdx].end());
+    st->items[langIdx] = std::move(all);
 }
 
 void PostStatus(HWND target, const std::wstring &text)
@@ -710,6 +756,7 @@ void StartDownload(HWND target, LibLang lang, LibEntry entry)
             LogLib(L"download fail: " + tryUrl + L" -> " + derr);
         }
         std::wstring msg;
+        std::wstring pullNote;
         if (ok)
         {
             WIN32_FILE_ATTRIBUTE_DATA fad = {};
@@ -725,6 +772,7 @@ void StartDownload(HWND target, LibLang lang, LibEntry entry)
             if (wheel)
             {
                 msg = L"已下载：" + fileName + L"（.whl 不用解压，pip install 后才能 import）";
+                pullNote = L"whl 已下载";
             }
             else
             {
@@ -737,6 +785,7 @@ void StartDownload(HWND target, LibLang lang, LibEntry entry)
                 {
                     DeleteFileW(path.c_str());
                     msg = L"下载并解压完成：" + leaf;
+                    pullNote = (lang == LibLang::Cpp) ? L"仅解压" : L"已解压";
                     LogLib(L"extract ok: " + dest);
 
                     if (lang == LibLang::Cpp)
@@ -746,11 +795,15 @@ void StartDownload(HWND target, LibLang lang, LibEntry entry)
                         if (LibBuildArtifacts(dest, entry.name, entry.version, boutDir, berr))
                         {
                             msg = L"已构建：" + boutDir;
+                            pullNote = LibSafeName(entry.name + L"-" +
+                                                   (entry.version.empty() ? std::wstring(L"latest")
+                                                                          : entry.version));
                             LogLib(L"build ok: " + boutDir);
                         }
                         else
                         {
                             msg = L"已解压，但没构建成功：" + berr;
+                            pullNote = L"仅解压";
                             LogLib(L"build fail: " + berr);
                         }
                     }
@@ -767,6 +820,16 @@ void StartDownload(HWND target, LibLang lang, LibEntry entry)
             msg = L"下载失败：" + derr;
         }
         auto *p = new std::wstring(msg);
+        if (ok)
+        {
+            // 记一笔"上次拉取"，下次开窗口先把它顶在列表最上面
+            LibPullRecord rec;
+            rec.name = entry.name;
+            rec.version = entry.version;
+            rec.when = NowStamp();
+            rec.note = pullNote;
+            LibAppendPull(lang, rec);
+        }
         if (!PostMessageW(target, kMsgDone, ok ? 1 : 0, reinterpret_cast<LPARAM>(p)))
             delete p;
     }).detach();
@@ -870,6 +933,13 @@ LRESULT CALLBACK LibProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
             SendMessageW(child, WM_SETFONT, reinterpret_cast<WPARAM>(st->uiFont), TRUE);
 
         LayoutChildren(hwnd, st);
+        // 先拿上次拉取的记录把列表填上，别让用户对着空白等网络
+        ApplyRecent(st, 0);
+        ApplyRecent(st, 1);
+        RebuildView(st);
+        if (!st->items[0].empty())
+            st->status = L"上次拉取记录 " + std::to_wstring(st->items[0].size()) +
+                         L" 条，正在刷新完整列表…";
         return 0;
     }
     case WM_SIZE:
@@ -936,7 +1006,7 @@ LRESULT CALLBACK LibProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
             if (!st->loaded[0])
                 StartListJob(hwnd, LibLang::Cpp, false, LibSelectedSource(LibLang::Cpp) < 0);
             else
-                SetStatus(st, L"已载入 " + std::to_wstring(st->items[0].size()) + L" 个 vcpkg 端口");
+                SetStatus(st, L"已载入 " + std::to_wstring((st->base[0].empty() ? st->items[0].size() : st->base[0].size())) + L" 个 vcpkg 端口");
             InvalidateRect(hwnd, nullptr, FALSE);
             return 0;
         }
@@ -951,7 +1021,7 @@ LRESULT CALLBACK LibProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
             if (!st->loaded[1])
                 StartListJob(hwnd, LibLang::Python, false, LibSelectedSource(LibLang::Python) < 0);
             else
-                SetStatus(st, L"已载入 " + std::to_wstring(st->items[1].size()) + L" 个 PyPI 包");
+                SetStatus(st, L"已载入 " + std::to_wstring((st->base[1].empty() ? st->items[1].size() : st->base[1].size())) + L" 个 PyPI 包");
             InvalidateRect(hwnd, nullptr, FALSE);
             return 0;
         }
@@ -996,13 +1066,14 @@ LRESULT CALLBACK LibProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
         const int langIdx = static_cast<int>(wParam);
         // The worker filled the cache; reload it from disk-backed API is costly,
         // so ask the loader once more only when the memory copy is empty.
-        if (st->items[langIdx].empty())
+        if (st->base[langIdx].empty())
         {
             std::vector<LibEntry> list;
             std::wstring err;
             if (LibLoadList(static_cast<LibLang>(langIdx), BaseOf(static_cast<LibLang>(langIdx)), list, err, false))
-                st->items[langIdx] = std::move(list);
+                st->base[langIdx] = std::move(list);
         }
+        ApplyRecent(st, langIdx);
         st->loaded[langIdx] = true;
         RefreshSourceText(st);
         if (static_cast<int>(st->lang) == langIdx)
@@ -1032,6 +1103,25 @@ LRESULT CALLBACK LibProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
             st->downloading = -1;
             if (text)
                 st->status = *text;
+            if (wParam == 1)
+            {
+                // 记录已经落盘；把当前列表刷新一遍，并保持选中状态
+                const int langIdx = static_cast<int>(st->lang);
+                std::wstring keep;
+                if (st->sel >= 0 && st->sel < static_cast<int>(st->view.size()))
+                    keep = ItemsOf(st)[st->view[static_cast<size_t>(st->sel)]].name;
+                ApplyRecent(st, langIdx);
+                RebuildView(st);
+                for (size_t i = 0; i < st->view.size(); ++i)
+                {
+                    if (!keep.empty() &&
+                        ItemsOf(st)[st->view[i]].name == keep)
+                    {
+                        st->sel = static_cast<int>(i);
+                        break;
+                    }
+                }
+            }
             InvalidateRect(hwnd, nullptr, FALSE);
         }
         return 0;

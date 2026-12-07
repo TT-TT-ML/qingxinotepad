@@ -1159,6 +1159,76 @@ bool LibBuildArtifacts(const std::wstring &srcDir, const std::wstring &name,
     return true;
 }
 
+/* ------------------------------------------------------------------ */
+/*  上次拉取记录                                                        */
+/* ------------------------------------------------------------------ */
+
+static std::wstring PullPath(LibLang lang)
+{
+    // 放数据目录根下，别混进下载目录（用户会打开那里翻压缩包/源码）
+    return LibCacheDir() + L"\\pulls_" + (lang == LibLang::Cpp ? L"cpp" : L"py") + L".txt";
+}
+
+std::vector<LibPullRecord> LibLoadPulls(LibLang lang)
+{
+    std::vector<LibPullRecord> out;
+    std::string data;
+    if (NetReadLocalFile(PullPath(lang), data) != 0 || data.empty())
+        return out;
+
+    const std::wstring text = Utf8ToWide(data);
+    size_t pos = 0;
+    while (pos < text.size() && out.size() < 40)
+    {
+        size_t eol = text.find(L'\n', pos);
+        if (eol == std::wstring::npos)
+            eol = text.size();
+        std::wstring line = text.substr(pos, eol - pos);
+        pos = eol + 1;
+        while (!line.empty() && (line.back() == L'\r' || line.back() == L' '))
+            line.pop_back();
+        if (line.empty())
+            continue;
+
+        std::vector<std::wstring> f;
+        size_t p = 0;
+        for (int i = 0; i < 3; ++i)
+        {
+            const size_t t = line.find(L'\t', p);
+            if (t == std::wstring::npos)
+                break;
+            f.push_back(line.substr(p, t - p));
+            p = t + 1;
+        }
+        if (f.size() < 3)
+            continue;
+        LibPullRecord r;
+        r.name = f[0];
+        r.version = f[1];
+        r.when = f[2];
+        r.note = line.substr(p);
+        if (!r.name.empty())
+            out.push_back(r);
+    }
+    return out;
+}
+
+void LibAppendPull(LibLang lang, const LibPullRecord &rec)
+{
+    std::vector<LibPullRecord> old = LibLoadPulls(lang);
+    std::wstring body;
+    body += rec.name + L"\t" + rec.version + L"\t" + rec.when + L"\t" + rec.note + L"\r\n";
+    int kept = 0;
+    for (const LibPullRecord &r : old)
+    {
+        if (kept >= 39)
+            break;
+        body += r.name + L"\t" + r.version + L"\t" + r.when + L"\t" + r.note + L"\r\n";
+        ++kept;
+    }
+    WriteAll(PullPath(lang), WideToUtf8(body));
+}
+
 bool LibLoadList(LibLang lang, const std::wstring &base, std::vector<LibEntry> &out, std::wstring &err,
                  bool forceRefresh)
 {

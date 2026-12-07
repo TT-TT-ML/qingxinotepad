@@ -53,3 +53,16 @@ std::wstring LibArtifactDir();
 // 纯头文件库直接拷到 include\。outDir 回传成品目录，err 回传失败原因。
 bool LibBuildArtifacts(const std::wstring &srcDir, const std::wstring &name,
                        const std::wstring &version, std::wstring &outDir, std::wstring &err);
+
+// 上次拉取记录：名字、版本、时间（MM-DD HH:MM）、结果说明（成品目录或失败原因）。
+struct LibPullRecord
+{
+    std::wstring name;
+    std::wstring version;
+    std::wstring when;
+    std::wstring note;
+};
+
+// 按语言读写 libs\<lang>\pulls.txt，最新的在前，最多留 40 条。
+std::vector<LibPullRecord> LibLoadPulls(LibLang lang);
+void LibAppendPull(LibLang lang, const LibPullRecord &rec);
