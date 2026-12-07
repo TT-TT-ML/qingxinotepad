@@ -5,7 +5,7 @@
 #   pwsh -File build_and_pack.ps1 -Version 1.2.1  # 出新版本
 #   pwsh -File build_and_pack.ps1 -SkipBuild      # 不重新编译，只重打包
 param(
-    [string]$Version = "1.6.8",
+    [string]$Version = "1.6.9",
     [switch]$SkipBuild,
     [string]$BuildDir = "build"   # 主程序正在运行时可用备用构建目录（如 build_v）
 )

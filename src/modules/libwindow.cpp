@@ -701,10 +701,20 @@ void OnProgress(void *raw, unsigned long long got, unsigned long long total)
 
 void StartDownload(HWND target, LibLang lang, LibEntry entry);
 
+std::atomic<int> g_busyTasks{0};
+
+// 线程里不管从哪条路返回都要把计数减回去
+struct BusyGuard
+{
+    BusyGuard() { g_busyTasks.fetch_add(1); }
+    ~BusyGuard() { g_busyTasks.fetch_sub(1); }
+};
+
 void StartDownload(HWND target, LibLang lang, LibEntry entry)
 {
     auto alive = g_alive;
     std::thread([target, lang, entry, alive]() {
+        BusyGuard busy;
         const std::wstring base = BaseOf(lang);
         PostStatus(target, L"正在解析 " + entry.name + L" 的下载地址…");
 
@@ -1240,6 +1250,116 @@ void EnsureClasses()
 }
 
 } // namespace
+
+int LibBusyTaskCount()
+{
+    return g_busyTasks.load();
+}
+
+/* ------------------------------------------------------------------ */
+/*  关程序时还有下载任务没结束：三选一                                  */
+/* ------------------------------------------------------------------ */
+
+namespace
+{
+
+const wchar_t *kCloseDlgClass = L"QingxiCloseTaskDlg";
+int g_closeChoice = 0;
+
+LRESULT CALLBACK CloseDlgProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
+{
+    switch (msg)
+    {
+    case WM_CREATE:
+    {
+        HFONT font = reinterpret_cast<HFONT>(GetStockObject(DEFAULT_GUI_FONT));
+        HWND t1 = CreateWindowExW(0, L"STATIC", L"有下载任务未完成请选择操作：", WS_CHILD | WS_VISIBLE,
+                                  16, 18, 486, 22, hwnd, nullptr, nullptr, nullptr);
+        HWND t2 = CreateWindowExW(0, L"STATIC",
+                                  L"直接关闭会丢掉没下完的文件；后台继续会在任务结束后自动退出。",
+                                  WS_CHILD | WS_VISIBLE, 16, 44, 486, 20, hwnd, nullptr, nullptr,
+                                  nullptr);
+        HWND b1 = CreateWindowExW(0, L"BUTTON", L"取消关闭", WS_CHILD | WS_VISIBLE | BS_DEFPUSHBUTTON,
+                                  59, 82, 110, 30, hwnd, reinterpret_cast<HMENU>(1), nullptr, nullptr);
+        HWND b2 = CreateWindowExW(0, L"BUTTON", L"直接关闭", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
+                                  177, 82, 110, 30, hwnd, reinterpret_cast<HMENU>(2), nullptr, nullptr);
+        HWND b3 = CreateWindowExW(0, L"BUTTON", L"后台继续直到结束",
+                                  WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON, 295, 82, 166, 30, hwnd,
+                                  reinterpret_cast<HMENU>(3), nullptr, nullptr);
+        for (HWND c : {t1, t2, b1, b2, b3})
+            SendMessageW(c, WM_SETFONT, reinterpret_cast<WPARAM>(font), TRUE);
+        SetFocus(b1);
+        return 0;
+    }
+    case WM_COMMAND:
+    {
+        const int id = LOWORD(wParam);
+        if (id >= 1 && id <= 3)
+        {
+            g_closeChoice = id == 1 ? 0 : (id == 2 ? 1 : 2);
+            PostMessageW(hwnd, WM_CLOSE, 0, 0);
+        }
+        return 0;
+    }
+    case WM_KEYDOWN:
+        if (wParam == VK_ESCAPE)
+            PostMessageW(hwnd, WM_CLOSE, 0, 0);
+        return 0;
+    case WM_CLOSE:
+        DestroyWindow(hwnd);
+        return 0;
+    }
+    return DefWindowProcW(hwnd, msg, wParam, lParam);
+}
+
+} // namespace
+
+int LibAskCloseChoice(HWND owner)
+{
+    static bool registered = false;
+    if (!registered)
+    {
+        registered = true;
+        WNDCLASSEXW wc = {};
+        wc.cbSize = sizeof(wc);
+        wc.lpfnWndProc = CloseDlgProc;
+        wc.hInstance = GetModuleHandleW(nullptr);
+        wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
+        wc.hbrBackground = reinterpret_cast<HBRUSH>(COLOR_BTNFACE + 1);
+        wc.lpszClassName = kCloseDlgClass;
+        RegisterClassExW(&wc);
+    }
+
+    g_closeChoice = 0;
+    RECT ro = {0, 0, 0, 0};
+    if (owner)
+        GetWindowRect(owner, &ro);
+    const int w = 520, h = 168;
+    const int x = ro.left + ((ro.right - ro.left) - w) / 2;
+    const int y = ro.top + ((ro.bottom - ro.top) - h) / 2;
+    HWND dlg = CreateWindowExW(WS_EX_DLGMODALFRAME, kCloseDlgClass, L"关闭晴溪notepad",
+                               WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_CLIPCHILDREN, x, y, w, h,
+                               owner, nullptr, GetModuleHandleW(nullptr), nullptr);
+    if (!dlg)
+        return 0;
+
+    if (owner)
+        EnableWindow(owner, FALSE);
+    ShowWindow(dlg, SW_SHOW);
+    SetForegroundWindow(dlg);
+    MSG msg;
+    while (IsWindow(dlg) && GetMessageW(&msg, nullptr, 0, 0) > 0)
+    {
+        if (!IsDialogMessageW(dlg, &msg))
+        {
+            TranslateMessage(&msg);
+            DispatchMessageW(&msg);
+        }
+    }
+    if (owner)
+        EnableWindow(owner, TRUE);
+    return g_closeChoice;
+}
 
 void ShowLibraryWindow(HWND parent)
 {

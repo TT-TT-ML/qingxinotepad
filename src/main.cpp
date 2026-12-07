@@ -36,10 +36,41 @@
 // 已经有一个窗口在跑时，把命令行里的文件转发过去，在同一个窗口开新分页打开。
 static const wchar_t *kMainClass = L"NotepadClass";
 static const ULONG_PTR kCopyDataOpenFile = 0x5149;
+// “后台继续直到结束”模式下，轮询任务计数的定时器
+static const UINT_PTR kTimerExitWhenIdle = 0x5141;
+
+// 后台继续时把本进程所有顶层窗口都收起来（开发库窗口是独立顶层窗口，不会跟着主窗口一起藏）
+static BOOL CALLBACK HideOwnWindowProc(HWND hwnd, LPARAM param)
+{
+    DWORD pid = 0;
+    GetWindowThreadProcessId(hwnd, &pid);
+    if (pid == static_cast<DWORD>(param) && IsWindowVisible(hwnd))
+        ShowWindow(hwnd, SW_HIDE);
+    return TRUE;
+}
+
+static HWND g_findMainResult = nullptr;
+
+// 找"能接收文件"的那个晴溪实例：跳过正处于"后台继续"模式的隐藏实例
+static BOOL CALLBACK FindForegroundMainProc(HWND hwnd, LPARAM)
+{
+    wchar_t cls[64] = {};
+    GetClassNameW(hwnd, cls, 64);
+    if (lstrcmpW(cls, kMainClass) != 0)
+        return TRUE;
+    wchar_t title[64] = {};
+    GetWindowTextW(hwnd, title, 64);
+    if (lstrcmpW(title, L"QingxiNotepadBackground") == 0)
+        return TRUE;
+    g_findMainResult = hwnd;
+    return FALSE;
+}
 
 static bool ForwardFilesToRunningInstance(const std::vector<std::wstring> &paths)
 {
-    HWND existing = FindWindowW(kMainClass, nullptr);
+    g_findMainResult = nullptr;
+    EnumWindows(FindForegroundMainProc, 0);
+    HWND existing = g_findMainResult;
     if (!existing)
         return false;
     for (const std::wstring &p : paths)
@@ -592,6 +623,21 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
         // Background compile finished (posted from the compile worker thread).
         CompileNotifyDone(hwnd, wParam);
         return 0;
+    case WM_TIMER:
+        // 后台继续模式：任务都结束了就自己退出
+        if (wParam == kTimerExitWhenIdle)
+        {
+            if (LibBusyTaskCount() == 0)
+            {
+                KillTimer(hwnd, kTimerExitWhenIdle);
+                // 露一下窗口，万一有没保存的文档，保存提示要有地方显示
+                ShowWindow(hwnd, SW_SHOWNORMAL);
+                SetForegroundWindow(hwnd);
+                PostMessageW(hwnd, WM_CLOSE, 0, 0);
+            }
+            return 0;
+        }
+        break;
     case WM_NOTIFY:
     {
         NMHDR* pnmh = reinterpret_cast<NMHDR*>(lParam);
@@ -630,6 +676,23 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
     case WM_CLOSE:
         if (g_state.closing)
             return 0;
+        // 还有下载/构建任务在跑：问一下是等它跑完还是直接关
+        if (LibBusyTaskCount() > 0)
+        {
+            const int choice = LibAskCloseChoice(hwnd);
+            if (choice == 0)
+                return 0; // 取消关闭
+            if (choice == 2)
+            {
+                // 后台继续：藏起来，等任务计数归零再由 WM_TIMER 退出
+                EnumWindows(HideOwnWindowProc,
+                            static_cast<LPARAM>(GetCurrentProcessId()));
+                // 改个标题，免得再开一个晴溪时被单实例转发到这个看不见的窗口
+                SetWindowTextW(hwnd, L"QingxiNotepadBackground");
+                SetTimer(hwnd, kTimerExitWhenIdle, 500, nullptr);
+                return 0;
+            }
+        }
         g_state.closing = true;
         if (TabsConfirmExit())
             DestroyWindow(hwnd);

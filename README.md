@@ -1,4 +1,4 @@
-# 晴溪notepad · Qingxi Notepad 1.6.8
+# 晴溪notepad · Qingxi Notepad 1.6.9
 
 轻量、原生的 Windows 文本 / 代码编辑器，用 C++17 + Win32 API 手写，**界面全部自绘**，不依赖 RichEdit / Qt / .NET，单文件 exe 无第三方运行时。
 
@@ -10,13 +10,13 @@ A lightweight native Windows text & code editor written in C++17 with the Win32 
 
 | 渠道 | 地址 |
 | --- | --- |
-| 官方下载中心 | <https://ttqx.cc.cd/d/> → 「晴溪notepad文本编辑器 / 1.6.8」 |
-| 安装版直链 | <https://ttqx.cc.cd/d/get/%E6%99%B4%E6%BA%AAnotepad%E6%96%87%E6%9C%AC%E7%BC%96%E8%BE%91%E5%99%A8/1.6.8/qingxinotepad_install.exe> |
-| 绿色版直链 | <https://ttqx.cc.cd/d/get/%E6%99%B4%E6%BA%AAnotepad%E6%96%87%E6%9C%AC%E7%BC%96%E8%BE%91%E5%99%A8/1.6.8/qingxinotepad-portable-1.6.8.zip> |
+| 官方下载中心 | <https://ttqx.cc.cd/d/> → 「晴溪notepad文本编辑器 / 1.6.9」 |
+| 安装版直链 | <https://ttqx.cc.cd/d/get/%E6%99%B4%E6%BA%AAnotepad%E6%96%87%E6%9C%AC%E7%BC%96%E8%BE%91%E5%99%A8/1.6.9/qingxinotepad_install.exe> |
+| 绿色版直链 | <https://ttqx.cc.cd/d/get/%E6%99%B4%E6%BA%AAnotepad%E6%96%87%E6%9C%AC%E7%BC%96%E8%BE%91%E5%99%A8/1.6.9/qingxinotepad-portable-1.6.9.zip> |
 | 源码 | 本仓库（`main` 分支） |
 
 - **安装版**：单个 `qingxinotepad_install.exe`，安装时可选要注册的文件关联扩展名。
-- **绿色版**：`qingxinotepad-portable-1.6.8.zip` 解压后直接运行 `qingxinotepad.exe`，配置写在 exe 同目录的 `qingxinotepad.ini`，不往系统里写任何东西。
+- **绿色版**：`qingxinotepad-portable-1.6.9.zip` 解压后直接运行 `qingxinotepad.exe`，配置写在 exe 同目录的 `qingxinotepad.ini`，不往系统里写任何东西。
 
 ## 功能
 
@@ -198,6 +198,11 @@ build_and_pack.ps1
 
 ## 版本历史
 
+### 1.6.9
+- **关程序时如果还有下载/构建任务在跑，不再一声不响把任务干掉**：弹「有下载任务未完成请选择操作：」，三个按钮——**取消关闭**（什么都不做，继续用）、**直接关闭**（进程立即退出，没下完的文件留在原处，下次重拉）、**后台继续直到结束**（窗口藏起来，任务照跑，全部结束后程序自己退出；退出前如果还有没保存的文档，会照常弹保存提示）。
+- 计数口径就是「开发库下载」里的任务：解析地址 → 下载 → 解压 → cmake 构建，从点下「下载」到出结果算一个，一个库算一个，同时拉多个就按个数累计。
+- 判断时机在按关闭按钮的那一刻（`Alt+F4`、右上角 × 都算），任务已经跑完则照旧直接关闭，不会多问一句。
+
 ### 1.6.8
 - **开发库记住上次拉取的东西，打开先给你看，不再是空白一片**：每次下载/构建完写一条记录（库名、版本、时间、结果），关掉再开「开发库下载」时，列表最上面立刻就是这些记录，第二行写着「上次拉取 · 12-07 20:15 · json-3.12.0」/「仅解压」之类。网络列表回来后再并到完整列表里，同名的不会重复占两行。
 - 记录按语言分开存：`数据目录\pulls_cpp.txt`、`pulls_py.txt`，每行一条、UTF-8，最多保留 40 条。
@@ -230,7 +235,7 @@ build_and_pack.ps1
 - **修「开发库」里条目能列出来、下载却 404**：vcpkg 端口的下载地址不再靠猜。旧逻辑把 portfile 里的 `${…}` 一律替换成裸版本号，`curl` 这种用 `string(REPLACE "." "_" curl_version "curl-${VERSION}")` 拼 tag 的端口就会拼成 `refs/tags/8.23.0.tar.gz`（不存在），现在先按 portfile 里的 `string(REPLACE …)` / `set(…)` 逐行求值出真实变量，再拼 `refs/tags/curl-8_23_0.tar.gz`；求值不出来的端口直接报错说明，而不是给一个注定 404 的地址。
 - **下载文件名不再重复仓库名**：`curl/curl` 这类 `owner/repo` 同名仓库以前会存成 `curl-curl-curl-8_23_0.tar.gz`，现在只保留一份。
 - **取 portfile / PyPI 元数据加镜像兜底**：`raw.githubusercontent.com` 直连经常中断，现在依次尝试所选镜像、官方直连、`gh-proxy.com`、`ghfast.top`，避免「列表能刷出来、点下载提示网络错误」。
-- 实测 `curl 8.23.0`、`openssl 3.6.0`、`zlib 1.3.1`、`libpng 1.6.87`、`fmt 11.2.0` 解析出的源码包地址全部返回 HTTP 200。
+- 实测 `curl 8.23.0`、`openssl 3.6.0`、`zlib 1.3.1`、`libpng 1.6.97`、`fmt 11.2.0` 解析出的源码包地址全部返回 HTTP 200。
 
 ### 1.6.2
 - **单实例 + 同窗新分页**：已经有一个晴溪在跑时，再双击文件（或命令行带文件打开）不再起第二个进程，而是激活原窗口并在里面**新开一个分页**加载该文件；一次传多个文件会开多个分页。
