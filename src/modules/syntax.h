@@ -33,12 +33,15 @@ enum class TokType
 };
 
 // Block state inherited across line boundaries.
+// LBS_RawString 及以上的值表示「未闭合的 C++ 原始字符串」，具体值 = 结束
+// 标记（)delim"）在 tokenizer 内部登记表中的槽号，见 syntax.cpp。
 enum LineBlockState : unsigned char
 {
     LBS_None = 0,
     LBS_BlockComment,
     LBS_TripleDouble,
-    LBS_TripleSingle
+    LBS_TripleSingle,
+    LBS_RawString       // + slot index
 };
 
 struct LanguageDef

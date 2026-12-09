@@ -115,11 +115,12 @@ struct AppState
     bool findForward = true;    // 查找方向：true=向下，false=向上
     bool wordWrap = true;   // 自动换行：一行显示不下就折到下一行（不插入换行符）
     bool codeCheck = true;  // 代码检查：未知函数 / 缺 #include 标红并弹提示（「编译」菜单可开关）
+    bool noCodeCheck = false; // 禁止代码检查：勾选后强制关闭检查，且「代码检查」开关置灰失效
     int zoomLevel = ZOOM_DEFAULT;
     bool showStatusBar = true;
     Theme theme = Theme::System;
     int fontSize = 16;
-    std::wstring fontName = L"Consolas";
+    std::wstring fontName = L"Cascadia Mono";
     int fontWeight = FW_NORMAL;
     bool fontItalic = false;
     bool fontUnderline = false;
@@ -132,8 +133,8 @@ struct AppState
     std::wstring customIconPath;
     int windowX = CW_USEDEFAULT;
     int windowY = CW_USEDEFAULT;
-    int windowWidth = 1200;
-    int windowHeight = 760;
+    int windowWidth = 680;
+    int windowHeight = 1280;
     std::map<std::wstring, std::wstring> compilerCmds; // language id -> compiler command
 };
 

@@ -16,6 +16,7 @@
 #include <string.h>
 #include <algorithm>
 #include <set>
+#include <string_view>
 #include <vector>
 
 /* ------------------------------------------------------------------ */
@@ -74,6 +75,11 @@ struct EditorState
     std::vector<size_t> lineStarts;
     bool lineIdxDirty = true;
 
+    // 最长行的显示列数缓存。以前每次按键都在 UpdateScrollbars 里全量扫一遍
+    // 所有行，文件一大就明显卡顿；现在只在“最长的行被改动”时才标脏重算。
+    int maxLineLen = 0;
+    bool maxLineLenDirty = true;
+
     // Soft-wrap layout table.  Word wrap breaks at spaces, so a wrapped row
     // no longer starts at a multiple of the row capacity — the row origins
     // have to be recorded explicitly and shared by painting and hit testing.
@@ -83,6 +89,15 @@ struct EditorState
     bool wrapDirty = true;
 
     bool dragging = false;
+
+    // 拖动选中的文字改位置：按下时落点还在选区里就是"可能拖动"，
+    // 移动超过阈值才真的进入拖动，抬起时把文字挪到插入点。
+    bool dragSelect = false;  // 按在选区上，等待判定
+    bool dragMove = false;    // 已经进入拖动
+    POINT dragFrom = {0, 0};
+    size_t dragClickAt = 0;   // 按下位置（没拖动时当普通点击用）
+    size_t dropPos = 0;       // 当前悬停的插入点
+    bool dropShown = false;
 
     // code completion
     HWND popup = nullptr;
@@ -101,6 +116,8 @@ struct EditorState
     std::vector<std::wstring> diagMsgs;
     std::vector<std::wstring> lastPoppedDiags;
     bool diagPopupArmed = false;
+    // 语义扫描（整篇符号 + 诊断）是全文级的开销，打字时改成延迟到停手后再跑。
+    bool semDirty = false;
 
     // current file path, used to resolve local #include "..." headers
     std::wstring filePath;
@@ -183,6 +200,55 @@ static void InvalidateLineIndex(EditorState *st)
     st->lineIdxDirty = true;
 }
 
+/*  增量维护行首索引。
+    以前每次编辑只是把索引标脏，下一次 LineCount()/LineOfOffset() 就会把
+    整篇文本重新扫一遍求行首；再叠加折行表、行状态、语义扫描，一次按键
+    就是好几趟全文遍历，文件一大立刻卡。这里按编辑区间直接算出受影响
+    的行，只在结构真的变化时才值得整表重建。
+
+    必须在 st->text 尚未修改、但 repl 已知时调用（内部用旧坐标计算）。
+    返回：受影响的第一行行号（新坐标下与旧坐标相同，因为编辑点之前不变），
+          以及被替换掉的旧行数。                                          */
+struct LineSpliceInfo
+{
+    int firstLine = 0;   // 第一处受影响的行号
+    size_t oldLines = 1; // 该行号开始被替换掉的旧行数
+    size_t newLines = 1; // 替换进去的新行数
+};
+
+static LineSpliceInfo SpliceLineIndex(EditorState *st, size_t start, size_t end, const std::wstring &repl)
+{
+    LineSpliceInfo info;
+    if (st->lineIdxDirty)
+        BuildLineIndex(st); // 索引本来就失效，直接留脏，交给下一次重建
+    std::vector<size_t> &v = st->lineStarts;
+    if (v.empty())
+    {
+        v.push_back(0);
+    }
+    // 编辑点所在行
+    size_t i0 = static_cast<size_t>(std::upper_bound(v.begin(), v.end(), start) - v.begin()) - 1;
+    size_t i1 = static_cast<size_t>(std::upper_bound(v.begin(), v.end(), end) - v.begin()) - 1;
+    if (i1 < i0)
+        i1 = i0;
+    if (i1 + 1 >= v.size())
+        i1 = v.size() - 1;
+    // repl 里新产生的行首（新坐标：start 之前的内容没动）
+    std::vector<size_t> ins;
+    for (size_t k = 0; k < repl.size(); ++k)
+        if (repl[k] == L'\n')
+            ins.push_back(start + k + 1);
+    const ptrdiff_t delta = static_cast<ptrdiff_t>(repl.size()) - static_cast<ptrdiff_t>(end - start);
+    for (size_t k = i1 + 1; k < v.size(); ++k)
+        v[k] = static_cast<size_t>(static_cast<ptrdiff_t>(v[k]) + delta);
+    v.erase(v.begin() + static_cast<ptrdiff_t>(i0 + 1), v.begin() + static_cast<ptrdiff_t>(i1 + 1));
+    v.insert(v.begin() + static_cast<ptrdiff_t>(i0 + 1), ins.begin(), ins.end());
+    info.firstLine = static_cast<int>(i0);
+    info.oldLines = i1 - i0 + 1;
+    info.newLines = ins.size() + 1;
+    return info;
+}
+
 static int LineCount(const EditorState *st)
 {
     EditorState *s = const_cast<EditorState *>(st);
@@ -218,6 +284,16 @@ static size_t LineContentLen(const EditorState *st, int line)
 static std::wstring LineContent(const EditorState *st, int line)
 {
     return st->text.substr(LineStart(st, line), LineContentLen(st, line));
+}
+
+/*  不分配内存的行视图：整篇扫描（折行布局、语义刷新、最长行统计）时逐行
+    std::wstring 会产生一行一次堆分配，几千行就是几千次 malloc，是卡顿的
+    主要来源之一。这里直接指回 st->text 内部的缓冲区。                    */
+static std::wstring_view LineSpan(const EditorState *st, int line)
+{
+    const size_t s = LineStart(st, line);
+    size_t len = LineContentLen(st, line);
+    return std::wstring_view(st->text.data() + s, len);
 }
 
 static int LineOfOffset(const EditorState *st, size_t pos)
@@ -313,7 +389,7 @@ static bool IsWordCodeUnit(wchar_t c)
 }
 
 // 前进一个字素簇（代理对 + 跟随的组合符整体算一个）
-static size_t NextGrapheme(const std::wstring &s, size_t i, size_t len)
+static size_t NextGrapheme(std::wstring_view s, size_t i, size_t len)
 {
     if (i >= len)
         return len;
@@ -340,7 +416,7 @@ static int CharCols(wchar_t c, wchar_t next)
 }
 
 // Display columns occupied by s[0..n).
-static int DispWidth(const std::wstring &s, size_t n)
+static int DispWidth(std::wstring_view s, size_t n)
 {
     int w = 0;
     for (size_t i = 0; i < n; ++i)
@@ -356,7 +432,7 @@ static int DispWidth(const std::wstring &s, size_t n)
 }
 
 // Index of the first char whose display column is >= dc.
-static size_t IndexForDisp(const std::wstring &s, int dc)
+static size_t IndexForDisp(std::wstring_view s, int dc)
 {
     if (dc <= 0)
         return 0;
@@ -377,7 +453,7 @@ static size_t IndexForDisp(const std::wstring &s, int dc)
 
 static int LineDispLen(const EditorState *st, int line)
 {
-    std::wstring content = LineContent(st, line);
+    std::wstring_view content = LineSpan(st, line);
     return DispWidth(content, content.size());
 }
 
@@ -390,12 +466,19 @@ static int DispColAtOffset(const EditorState *st, size_t pos)
     return DispWidth(content, (std::min)(col, content.size()));
 }
 
+// 最长行的显示列数。命中缓存时 O(1)；只有“原来最长的行被改短”或整篇换文本
+// 时才需要重扫一遍，打字过程中几乎不会触发。
 static int MaxLineLen(const EditorState *st)
 {
+    EditorState *s = const_cast<EditorState *>(st);
+    if (!s->maxLineLenDirty)
+        return s->maxLineLen;
     int n = LineCount(st);
     int mx = 0;
     for (int i = 0; i < n; ++i)
         mx = (std::max)(mx, LineDispLen(st, i));
+    s->maxLineLen = mx;
+    s->maxLineLenDirty = false;
     return mx;
 }
 
@@ -445,7 +528,7 @@ static int VisibleRows(HWND hwnd, const EditorState *st)
       URL / 压缩后的代码 / 无空格长串把光标逼到屏幕外。               */
 static const int kMaxWordChars = 15;
 
-static int WrapNextRow(const std::wstring &s, size_t start, size_t len, int fc)
+static int WrapNextRow(std::wstring_view s, size_t start, size_t len, int fc)
 {
     if (start >= len)
         return static_cast<int>(len);
@@ -487,7 +570,7 @@ static int WrapNextRow(const std::wstring &s, size_t start, size_t len, int fc)
 }
 
 // 每行的视觉行起始字符索引，末尾哨兵为字符串长度。
-static void WrapRowStarts(const std::wstring &s, int fc, std::vector<int> &out)
+static void WrapRowStarts(std::wstring_view s, int fc, std::vector<int> &out)
 {
     out.clear();
     out.push_back(0);
@@ -501,7 +584,7 @@ static void WrapRowStarts(const std::wstring &s, int fc, std::vector<int> &out)
         out.push_back(static_cast<int>(s.size()));
 }
 
-static int WrapRowCount(const std::wstring &s, int fc)
+static int WrapRowCount(std::wstring_view s, int fc)
 {
     int rows = 0;
     size_t p = 0;
@@ -534,13 +617,50 @@ static void EnsureWrap(HWND hwnd, EditorState *st)
     int acc = 0;
     for (int i = 0; i < n; ++i)
     {
-        std::wstring content = LineContent(st, i);
-        int rows = WrapRowCount(content, fc);
+        // 用不分配的视图逐行算，避免一行一次堆分配
+        int rows = WrapRowCount(LineSpan(st, i), fc);
         st->wrapRows[i] = rows;
         st->wrapPrefix[i] = acc;
         acc += rows;
     }
     st->wrapPrefix[n] = acc;
+    st->wrapFC = fc;
+    st->wrapDirty = false;
+}
+
+// 折行表的增量修补：只重算被编辑覆盖到的那几行，然后从该行起把前缀和
+// 重新累加一遍（纯整数加法，十万行也就零点几毫秒）。结构变化或表本身
+// 已经过期时退回整篇重建。
+static void PatchWrapRows(EditorState *st, const LineSpliceInfo &sp, int fc)
+{
+    const int n = LineCount(st);
+    if (!st->wrap)
+    {
+        st->wrapRows.clear();
+        st->wrapPrefix.clear();
+        st->wrapFC = 0;
+        st->wrapDirty = false;
+        return;
+    }
+    if (sp.oldLines != sp.newLines || st->wrapDirty || st->wrapFC != fc ||
+        static_cast<int>(st->wrapRows.size()) != n ||
+        static_cast<int>(st->wrapPrefix.size()) != n + 1)
+    {
+        st->wrapDirty = true;
+        return;
+    }
+    int from = sp.firstLine;
+    if (from < 0)
+        from = 0;
+    if (from >= n)
+        return;
+    int to = from + static_cast<int>(sp.newLines);
+    if (to > n)
+        to = n;
+    for (int i = from; i < to; ++i)
+        st->wrapRows[i] = WrapRowCount(LineSpan(st, i), fc);
+    for (int i = from; i < n; ++i)
+        st->wrapPrefix[i + 1] = st->wrapPrefix[i] + st->wrapRows[i];
     st->wrapFC = fc;
     st->wrapDirty = false;
 }
@@ -685,6 +805,84 @@ static size_t OffsetAt(HWND hwnd, const EditorState *st, int visRow, int dispCol
     return LineStart(st, line) + idx;
 }
 
+// 鼠标点击落点对应的插入位置：按鼠标落在所点字符的哪一侧决定。
+//   靠左半边 → 插到该字符之前；靠右半边（含正中）→ 插到该字符之后。
+// 点在行号槽里停在行首；点在行尾空白或超出该行末尾时停在行尾。
+// 全角字符（占 2 列）按它真实的 2 倍像素宽度算一半，不会偏。
+static size_t ClickCaretOffset(HWND hwnd, EditorState *st, int x, int y)
+{
+    const int charW = (std::max)(1, st->charW);
+    int row = st->topRow + y / (std::max)(1, st->lineH);
+    int disp = (x - st->gutterW) / charW;
+    if (disp < 0)
+        disp = 0;
+    size_t pos = OffsetAt(hwnd, st, row, disp);
+
+    // 行号槽：停行首，不做左右判定
+    if (x < st->gutterW)
+        return pos;
+    // 已是行尾（含文本末尾）：不往前挪
+    if (pos >= st->text.size() || st->text[pos] == L'\n')
+        return pos;
+
+    const wchar_t c = st->text[pos];
+    const wchar_t nx = (pos + 1 < st->text.size()) ? st->text[pos + 1] : 0;
+    const int cols = CharCols(c, nx);
+    if (cols <= 0) // 零宽字符（组合符）：直接走到它后面
+        return NextGrapheme(st->text, pos, st->text.size());
+
+    // 该字符左边缘在窗口里的 x
+    int startPx = st->gutterW;
+    int atRowEnd = 0;
+    if (!st->wrap)
+    {
+        int line = row;
+        if (line >= LineCount(st))
+            line = LineCount(st) - 1;
+        if (line < 0)
+            line = 0;
+        std::wstring content = LineContent(st, line);
+        size_t idx = pos - LineStart(st, line);
+        if (idx > content.size())
+            idx = content.size();
+        startPx = st->gutterW + (DispWidth(content, idx) - st->leftChar) * charW;
+    }
+    else
+    {
+        int line = LineOfRow(hwnd, st, row);
+        int n = LineCount(st);
+        if (line >= n)
+            line = (std::max)(0, n - 1);
+        EditorState *s = const_cast<EditorState *>(st);
+        EnsureWrap(hwnd, s);
+        std::wstring content = LineContent(st, line);
+        std::vector<int> starts;
+        WrapRowStarts(content, FitChars(hwnd, st), starts);
+        int within = row - s->wrapPrefix[line];
+        int last = static_cast<int>(starts.size()) - 2;
+        if (within > last)
+            within = last;
+        if (within < 0)
+            within = 0;
+        const int baseDc = DispWidth(content, starts[within]);
+        const int rowEnd = starts[within + 1];
+        size_t idx = pos - LineStart(st, line);
+        if (idx > content.size())
+            idx = content.size();
+        // 已夹到视觉行末尾：说明点在换行后的空白区，停在行尾
+        if (idx >= static_cast<size_t>(rowEnd))
+            atRowEnd = 1;
+        startPx = st->gutterW + (DispWidth(content, idx) - baseDc) * charW;
+    }
+    if (atRowEnd)
+        return pos;
+
+    const int wPx = cols * charW;
+    if (x < startPx + wPx / 2)
+        return pos;                                            // 左半边 → 字符前
+    return NextGrapheme(st->text, pos, st->text.size());       // 右半边 → 字符后
+}
+
 static void RecomputeGutter(EditorState *st)
 {
     int n = LineCount(st);
@@ -717,15 +915,23 @@ static void RecomputeMetrics(HWND hwnd, EditorState *st)
     RecomputeGutter(st);
 }
 
-static void RecomputeLineStates(EditorState *st, int fromLine)
+static void RecomputeLineStates(EditorState *st, int fromLine, int lastAffected = -1)
 {
     if (fromLine < 0)
         fromLine = 0;
     int n = LineCount(st);
+    // 行数没变时，一旦某一行的结束状态和原来存的一致，就说明它后面所有
+    // 行都不会再变，可以立刻停手（以前每次按键都把编辑点之后的所有行重
+    // 新分词一遍，长文件里这就是主要卡顿来源）。
+    // 注意：只有 lastAffected 之后的行才能停手。编辑可能横跨几行（替换里
+    // 带换行、或删掉换行），这些行的内容都变了，即使结束状态碰巧和旧值
+    // 相同也必须重算，否则后面几行会留着过期的状态。
+    bool allowEarlyExit = (lastAffected >= 0);
     if (static_cast<int>(st->lineState.size()) != n + 1)
     {
         st->lineState.assign(n + 1, 0);
         fromLine = 0;
+        allowEarlyExit = false; // 状态表刚重置，必须从头算
     }
     std::vector<LineToken> tok;
     for (int i = fromLine; i < n; ++i)
@@ -734,6 +940,9 @@ static void RecomputeLineStates(EditorState *st, int fromLine)
         unsigned char out;
         std::wstring content = LineContent(st, i);
         TokenizeLine(st->lang, content, in, out, tok);
+        if (allowEarlyExit && i > lastAffected &&
+            i + 1 < static_cast<int>(st->lineState.size()) && out == st->lineState[i + 1])
+            break;
         st->lineState[i + 1] = out;
     }
     if (LineCount(st) != st->lastLineCount)
@@ -862,6 +1071,7 @@ static void HideCompletion(HWND hwnd, EditorState *st)
 // missing includes).
 static void RefreshSemantic(HWND hwnd, EditorState *st)
 {
+    st->semDirty = false;
     st->diagLines.clear();
     st->diagMsgs.clear();
     st->userSyms.clear();
@@ -928,19 +1138,44 @@ static void DoInsert(HWND hwnd, EditorState *st, size_t start, size_t end, const
         st->redo.clear();
     }
 
-    InvalidateLineIndex(st);
+    // 编辑前先取“被改的那一行有多宽”，用来判断最长行缓存是否要标脏
+    const int editedLineOldLen = st->wrap ? 0 : LineDispLen(st, LineOfOffset(st, start));
+    const int fcBefore = st->wrap ? FitChars(hwnd, st) : 0;
+    const bool wrapWasClean = st->wrap && !st->wrapDirty && st->wrapFC == fcBefore &&
+                              static_cast<int>(st->wrapRows.size()) == LineCount(st);
+
+    LineSpliceInfo splice = SpliceLineIndex(st, start, end, repl);
     st->text.replace(start, end - start, repl);
     st->caret = start + repl.size();
     st->anchor = st->caret;
     st->hasSel = false;
+
+    // 最长行缓存：新行更长就立刻更新；只有“原来最长的行被改短”才需要重扫
+    if (!st->wrap)
+    {
+        const int newLen = LineDispLen(st, splice.firstLine);
+        if (newLen > st->maxLineLen)
+            st->maxLineLen = newLen;
+        if (editedLineOldLen >= st->maxLineLen && newLen < st->maxLineLen)
+            st->maxLineLenDirty = true;
+    }
+
+    // 折行表：结构没变就只重算受影响的那几行（以前每次按键都整篇重排）
+    PatchWrapRows(st, splice, fcBefore);
+    (void)wrapWasClean;
 
     // Keep the completion candidate set fresh so identifiers typed in this
     // session appear as suggestions immediately (Dev-C++-style live completion).
     st->candidatesDirty = true;
 
     int changedLine = LineOfOffset(st, start);
-    RecomputeLineStates(st, changedLine);
-    RefreshSemantic(hwnd, st);
+    // 受影响的行一直算到替换文本的最后一行，之后才允许提前停手
+    const int lastAffected = changedLine + static_cast<int>(splice.newLines) - 1;
+    RecomputeLineStates(st, changedLine, lastAffected);
+    // 语义扫描（全文符号 + 诊断）推迟到停手后再做：每次按键都扫一遍整篇
+    // 文档是输入卡顿的头号原因。
+    st->semDirty = true;
+    SetTimer(hwnd, 3, 260, nullptr);
     NotifyChange(hwnd);
     InvalidateRect(hwnd, nullptr, FALSE);
 }
@@ -1724,7 +1959,12 @@ static void TriggerCompletion(HWND hwnd, EditorState *st, bool force)
     st->compWordStart = ws;
 
     if (st->candidatesDirty || st->text.size() > st->lastBuildLen + 512)
+    {
+        // 候选表依赖整篇符号表；有未落地的语义扫描就先补上（触发补全才做）。
+        if (st->semDirty)
+            RefreshSemantic(hwnd, st);
         BuildCandidates(st);
+    }
 
     std::wstring prefix = st->text.substr(ws, st->caret - ws);
 
@@ -1927,6 +2167,9 @@ void CE_SetText(HWND hwnd, const std::wstring &text)
             norm += c;
     st->text = norm;
     InvalidateLineIndex(st);
+    st->lineState.clear();      // 整篇换文本，块状态必须从第 0 行重算
+    st->maxLineLenDirty = true;
+    st->wrapDirty = true;
     st->caret = 0;
     st->anchor = 0;
     st->hasSel = false;
@@ -2510,7 +2753,7 @@ LRESULT CALLBACK CodeEditorWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
             }
         }
 
-        if (st->focus && st->caretVisible)
+        if (st->focus && st->caretVisible && !st->dragMove)
         {
             int row = RowOfOffset(hwnd, st, st->caret);
             if (row >= st->topRow && row < st->topRow + vis)
@@ -2525,6 +2768,29 @@ LRESULT CALLBACK CodeEditorWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
                 RECT cr = {x, y, x + 2, y + st->lineH};
                 FillRect(dc, &cr, cb);
                 DeleteObject(cb);
+            }
+        }
+
+        // 拖动文字时，在松开鼠标会落到的位置画一个零宽标记（不占字符位，
+        // 只是在两个字之间竖一条虚线），告诉用户会插到哪里。
+        if (st->dragMove && st->dropShown)
+        {
+            const int row = RowOfOffset(hwnd, st, st->dropPos);
+            if (row >= st->topRow && row < st->topRow + vis)
+            {
+                const int col = DispColAtOffset(st, st->dropPos);
+                int baseDc = 0;
+                if (st->wrap)
+                    baseDc = LineColOfRow(hwnd, st, row).second;
+                const int x = st->gutterW + (col - st->leftChar - baseDc) * st->charW;
+                const int y = (row - st->topRow) * st->lineH;
+                HBRUSH mb = CreateSolidBrush(ColCaret());
+                for (int seg = 0; seg + 2 <= st->lineH; seg += 5)
+                {
+                    RECT mr = {x, y + 1 + seg, x + 2, y + 3 + seg};
+                    FillRect(dc, &mr, mb);
+                }
+                DeleteObject(mb);
             }
         }
 
@@ -2576,6 +2842,13 @@ LRESULT CALLBACK CodeEditorWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
             st->caretVisible = !st->caretVisible;
             InvalidateCaret(hwnd, st);
         }
+        if (wParam == 3 && st)
+        {
+            // 打字防抖：停手 260ms 后才跑整篇语义扫描
+            KillTimer(hwnd, 3);
+            if (st->semDirty)
+                RefreshSemantic(hwnd, st);
+        }
         if (wParam == 2 && st)
         {
             KillTimer(hwnd, 2);
@@ -2602,8 +2875,16 @@ LRESULT CALLBACK CodeEditorWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
         return 0;
     }
     case WM_SETCURSOR:
+    {
+        EditorState *st = GetState(hwnd);
+        if (st && st->dragMove)
+        {
+            SetCursor(LoadCursorW(nullptr, IDC_SIZEALL));
+            return TRUE;
+        }
         SetCursor(LoadCursorW(nullptr, IDC_IBEAM));
         return TRUE;
+    }
 
     case WM_IME_COMPOSITION:
     {
@@ -2658,7 +2939,9 @@ LRESULT CALLBACK CodeEditorWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
         if (c == L' ' && !st->hasSel && ExpandSyntaxBlock(hwnd, st))
             return 0;
 
-        if (PairEnabled(st))
+        // 有选区时一律"用输入的字替换掉选中的文字"（括号、引号也不例外），
+        // 不再把选区包进一对括号里。
+        if (PairEnabled(st) && !st->hasSel)
         {
             if (c == L'{' && StructBraceContext(st) && CanAutoPair(st, L'}'))
             {
@@ -2938,15 +3221,31 @@ LRESULT CALLBACK CodeEditorWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
             break;
         HideCompletion(hwnd, st);
         SetFocus(hwnd);
-        SetCapture(hwnd);
-        st->dragging = true;
         int x = GET_X_LPARAM(lParam);
         int y = GET_Y_LPARAM(lParam);
-        int row = st->topRow + y / (std::max)(1, st->lineH);
-        int disp = (x - st->gutterW) / (std::max)(1, st->charW);
-        if (disp < 0)
-            disp = 0;
-        size_t pos = OffsetAt(hwnd, st, row, disp);
+        size_t pos = ClickCaretOffset(hwnd, st, x, y);
+
+        // 按在已有选区里面：先不破坏选区，等鼠标动起来再决定是"拖动移动文字"
+        // 还是"只想把光标挪到这里"。
+        if (st->hasSel)
+        {
+            const size_t a = (std::min)(st->anchor, st->caret);
+            const size_t b = (std::max)(st->anchor, st->caret);
+            if (pos >= a && pos <= b)
+            {
+                st->dragSelect = true;
+                st->dragMove = false;
+                st->dropShown = false;
+                st->dragFrom.x = x;
+                st->dragFrom.y = y;
+                st->dragClickAt = pos;
+                SetCapture(hwnd);
+                return 0;
+            }
+        }
+
+        SetCapture(hwnd);
+        st->dragging = true;
         st->anchor = pos;
         st->caret = pos;
         st->hasSel = false;
@@ -2960,15 +3259,37 @@ LRESULT CALLBACK CodeEditorWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
         EditorState *st = GetState(hwnd);
         if (!st)
             break;
+        const int x = GET_X_LPARAM(lParam);
+        const int y = GET_Y_LPARAM(lParam);
+
+        if (st->dragSelect && (wParam & MK_LBUTTON))
+        {
+            if (!st->dragMove)
+            {
+                const int dx = x - st->dragFrom.x;
+                const int dy = y - st->dragFrom.y;
+                if (dx * dx + dy * dy >= 25) // 5px 阈值，防手抖把选中给拖没了
+                {
+                    st->dragMove = true;
+                    SetCursor(LoadCursorW(nullptr, IDC_SIZEALL));
+                }
+            }
+            if (st->dragMove)
+            {
+                size_t pos = ClickCaretOffset(hwnd, st, x, y);
+                if (!st->dropShown || pos != st->dropPos)
+                {
+                    st->dropPos = pos;
+                    st->dropShown = true;
+                    InvalidateRect(hwnd, nullptr, FALSE);
+                }
+            }
+            return 0;
+        }
+
         if (st->dragging && (wParam & MK_LBUTTON))
         {
-            int x = GET_X_LPARAM(lParam);
-            int y = GET_Y_LPARAM(lParam);
-            int row = st->topRow + y / (std::max)(1, st->lineH);
-            int disp = (x - st->gutterW) / (std::max)(1, st->charW);
-            if (disp < 0)
-                disp = 0;
-            size_t pos = OffsetAt(hwnd, st, row, disp);
+            size_t pos = ClickCaretOffset(hwnd, st, x, y);
             if (pos != st->caret)
             {
                 st->caret = pos;
@@ -2985,6 +3306,45 @@ LRESULT CALLBACK CodeEditorWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
         EditorState *st = GetState(hwnd);
         if (st)
         {
+            if (st->dragSelect)
+            {
+                const bool moved = st->dragMove;
+                const size_t drop = st->dropPos;
+                st->dragSelect = false;
+                st->dragMove = false;
+                st->dropShown = false;
+                st->dragging = false;
+                ReleaseCapture();
+                if (moved)
+                {
+                    // 把选中的那段文字挪到松开鼠标的位置
+                    const size_t a = (std::min)(st->anchor, st->caret);
+                    const size_t b = (std::max)(st->anchor, st->caret);
+                    if (a < b && !(drop >= a && drop <= b))
+                    {
+                        std::wstring movedText = st->text.substr(a, b - a);
+                        DoInsert(hwnd, st, a, b, L"");
+                        const size_t insPos = (drop > b) ? drop - (b - a) : drop;
+                        DoInsert(hwnd, st, insPos, insPos, movedText);
+                        st->anchor = insPos;
+                        st->caret = insPos + movedText.size();
+                        st->hasSel = (st->anchor != st->caret);
+                        EnsureCaretVisible(hwnd, st);
+                        NotifySelChange(hwnd);
+                    }
+                }
+                else
+                {
+                    // 没拖动：当普通点击，光标落到按下的位置
+                    st->anchor = st->dragClickAt;
+                    st->caret = st->dragClickAt;
+                    st->hasSel = false;
+                    EnsureCaretVisible(hwnd, st);
+                    NotifySelChange(hwnd);
+                }
+                InvalidateRect(hwnd, nullptr, FALSE);
+                return 0;
+            }
             st->dragging = false;
             ReleaseCapture();
         }

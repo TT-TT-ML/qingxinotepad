@@ -7,7 +7,9 @@
 #include "core/storage.h"
 #include "core/types.h"
 #include "commands.h"
+#include "menu.h"
 #include "resource.h"
+#include "textfit.h"
 #include <windows.h>
 #include <string>
 #include <map>
@@ -72,6 +74,14 @@ static std::wstring DefaultCommandFor(const std::wstring &id)
         {L"make", L"make -f \"{file}\""},
         {L"docker", L"docker build -f \"{file}\" ."},
         {L"proto", L"protoc --cpp_out=\"{dir}\" \"{file}\""},
+        {L"zig", L"zig build-exe \"{file}\" -femit-bin=\"{out}\""},
+        {L"nim", L"nim c -o:\"{out}\" \"{file}\""},
+        {L"julia", L"julia \"{file}\""},
+        {L"elixir", L"elixir \"{file}\""},
+        {L"ocaml", L"ocaml \"{file}\""},
+        {L"fsharp", L"dotnet fsi \"{file}\""},
+        {L"asm", L"nasm -f win64 \"{file}\" -o \"{out}.obj\""},
+        {L"glsl", L"glslangValidator \"{file}\""},
     };
     auto it = defs.find(id);
     return (it != defs.end()) ? it->second : std::wstring();
@@ -181,6 +191,31 @@ struct CompileJob
     HANDLE hOut;          // handle of the output file (inherited by child)
 };
 
+// 显示用截断：命令由用户在「编译设置」里任意填写，直接拼进对话框会撑爆窗口，
+// 所以长文本只留前 N 个字符再加省略标记。
+static std::wstring ClampForDisplay(const std::wstring &text, size_t maxLen = 2000)
+{
+    if (text.size() <= maxLen)
+        return text;
+    return text.substr(0, maxLen) + L"…（命令过长，已截断显示）";
+}
+
+// 唯一的临时输出文件名：进程 ID + 递增计数 + 毫秒时间，配 CREATE_NEW 原子创建，
+// 既不会撞上别人预置的同名文件（避免跟随重解析点），也不会让多开实例互相覆盖。
+static std::wstring MakeUniqueTempPath()
+{
+    wchar_t tmpPath[MAX_PATH] = {0};
+    GetTempPathW(MAX_PATH, tmpPath);
+    static volatile LONG counter = 0;
+    const LONG seq = InterlockedIncrement(&counter);
+    const unsigned long long now = GetTickCount64();
+    std::wstring leaf = L"qingxinotepad_build_" +
+                        std::to_wstring(GetCurrentProcessId()) + L"_" +
+                        std::to_wstring(now) + L"_" +
+                        std::to_wstring(seq) + L".tmp";
+    return std::wstring(tmpPath) + leaf;
+}
+
 static DWORD WINAPI CompileWorker(LPVOID param)
 {
     CompileJob *job = static_cast<CompileJob *>(param);
@@ -201,8 +236,8 @@ static DWORD WINAPI CompileWorker(LPVOID param)
     if (!ok)
     {
         DWORD err = GetLastError();
-        wchar_t msg[512] = {0};
-        wsprintfW(msg, L"无法启动编译器命令。\n错误码: %lu\n\n命令:\n%ls", err, job->cmd.c_str());
+        std::wstring msg = L"无法启动编译器命令。\n错误码: " + std::to_wstring(err) +
+                           L"\n\n命令:\n" + ClampForDisplay(job->cmd);
         res->output = msg;
         res->success = false;
         CloseHandle(job->hOut);
@@ -229,9 +264,16 @@ static DWORD WINAPI CompileWorker(LPVOID param)
     if (hIn != INVALID_HANDLE_VALUE)
     {
         DWORD sz = GetFileSize(hIn, nullptr);
+        if (sz == INVALID_FILE_SIZE)
+            sz = 0;
+        // 编译输出也要有上限：失控的编译器可能吐出几个 G 的日志
+        if (sz > 32u * 1024u * 1024u)
+            sz = 32u * 1024u * 1024u;
         data.resize(sz);
         DWORD rd = 0;
-        ReadFile(hIn, data.data(), sz, &rd, nullptr);
+        if (sz > 0)
+            ReadFile(hIn, data.data(), sz, &rd, nullptr);
+        data.resize(rd);
         CloseHandle(hIn);
     }
     DeleteFileW(job->outFile.c_str());
@@ -298,17 +340,16 @@ void BuildCompileLang(const std::wstring &id)
     cmd = ReplaceAll(cmd, L"{name}", name);
     cmd = ReplaceAll(cmd, L"{out}", out);
 
-    // 3. Redirect output to a temp file (created on the UI thread, written
-    //    and closed by the worker).
-    wchar_t tmpPath[MAX_PATH] = {0};
-    GetTempPathW(MAX_PATH, tmpPath);
-    std::wstring outFile = std::wstring(tmpPath) + L"qingxinotepad_build.tmp";
+    // 3. Redirect output to a temp file with a unique name, created atomically
+    //    (CREATE_NEW) so a pre-planted file or reparse point at a fixed path
+    //    cannot be followed/truncated, and parallel instances never share one.
     SECURITY_ATTRIBUTES sa = {};
     sa.nLength = sizeof(sa);
     sa.bInheritHandle = TRUE;
     sa.lpSecurityDescriptor = nullptr;
+    std::wstring outFile = MakeUniqueTempPath();
     HANDLE hOut = CreateFileW(outFile.c_str(), GENERIC_WRITE, FILE_SHARE_READ, &sa,
-                              CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+                              CREATE_NEW, FILE_ATTRIBUTE_TEMPORARY, nullptr);
     if (hOut == INVALID_HANDLE_VALUE)
     {
         ShowCompileResult(g_hwndMain, L"无法创建临时输出文件。", false);
@@ -332,9 +373,8 @@ void BuildCompileLang(const std::wstring &id)
         CloseHandle(hOut);
         DeleteFileW(outFile.c_str());
         delete job;
-        wchar_t msg[512] = {0};
-        wsprintfW(msg, L"无法创建编译线程。\n错误码: %lu", err);
-        ShowCompileResult(g_hwndMain, msg, false);
+        ShowCompileResult(g_hwndMain,
+                          L"无法创建编译线程。\n错误码: " + std::to_wstring(err), false);
         g_ignoreCheck = false;
         InterlockedExchange(&g_compileBusy, 0);
         return;
@@ -362,9 +402,67 @@ void BuildCompile()
     BuildCompileLang(id);
 }
 
+// 解释型语言：没有「编译产物」，直接交给解释器跑。
+bool CompilerRunsDirectly(const std::wstring &id)
+{
+    static const wchar_t *kDirect[] = {L"py",  L"js",   L"ts",  L"php", L"lua", L"sh",
+                                       L"ruby", L"perl", L"r",   L"julia", L"dart", L"elixir",
+                                       L"ocaml", L"ps",  L"scala", L"groovy", L"fsharp"};
+    for (const wchar_t *one : kDirect)
+        if (id == one)
+            return true;
+    return false;
+}
+
+// 运行并打开：保存文件，然后把「解释器 + 源文件」直接丢进命令行窗口。
+// 不走编译流程，也不弹结果对话框 —— 输出实时刷在命令行里。
+static void RunCurrentFileDirect(HWND hwndMain)
+{
+    if (g_state.filePath.empty())
+    {
+        FileSaveAs();
+        if (g_state.filePath.empty())
+            return;
+    }
+    if (g_state.modified)
+    {
+        FileSave();
+        if (g_state.modified)
+            return;
+    }
+
+    const LanguageDef *L = LanguageFromPath(g_state.filePath);
+    const std::wstring id = (L && L->id) ? std::wstring(L->id) : L"text";
+    std::wstring cmd = CompilerCommandFor(id);
+    if (cmd.empty())
+    {
+        MessageBoxW(hwndMain, L"该语言尚未配置运行命令。\n请通过菜单 编译 → 编译器命令设置… 进行设置。",
+                    L"运行", MB_ICONINFORMATION | MB_OK);
+        return;
+    }
+
+    std::wstring dir, name;
+    SplitPath(g_state.filePath, dir, name);
+    const std::wstring out = dir + name + L".exe";
+    cmd = ReplaceAll(cmd, L"{file}", g_state.filePath);
+    cmd = ReplaceAll(cmd, L"{dir}", dir);
+    cmd = ReplaceAll(cmd, L"{name}", name);
+    cmd = ReplaceAll(cmd, L"{out}", out);
+    ConsoleRunLine(cmd);
+}
+
 // 编译并运行：正常编译一次，成功后在命令行窗口里执行编译产物。
 void BuildCompileRun()
 {
+    // 解释型语言没有产物可跑，直接"运行并打开"
+    const LanguageDef *cur = LanguageFromPath(g_state.filePath);
+    const std::wstring curId = (cur && cur->id) ? std::wstring(cur->id) : L"text";
+    if (CompilerRunsDirectly(curId))
+    {
+        RunCurrentFileDirect(g_hwndMain);
+        return;
+    }
+
     // 已有编译在跑就不排队，避免两个产物抢同一个输出文件
     if (InterlockedCompareExchange(&g_compileBusy, 0, 0) != 0)
         return;
@@ -389,6 +487,13 @@ void BuildCompileForce()
 // 「编译」菜单里的代码检查开关：拨一下全局关 / 开，并记住选择。
 void BuildToggleCodeCheck()
 {
+    // 已经「禁止代码检查」时这个开关失效，不能绕过禁止
+    if (g_state.noCodeCheck)
+    {
+        MessageBoxW(g_hwndMain, L"已勾选「禁止代码检查」，请先取消它再打开代码检查。",
+                    L"代码检查", MB_OK | MB_ICONINFORMATION);
+        return;
+    }
     g_state.codeCheck = !g_state.codeCheck;
     StorageSetDword(COMP_KEY, L"CodeCheck", g_state.codeCheck ? 1u : 0u);
     HMENU hMenu = GetMenu(g_hwndMain);
@@ -398,6 +503,21 @@ void BuildToggleCodeCheck()
                       MF_BYCOMMAND | (g_state.codeCheck ? MF_CHECKED : MF_UNCHECKED));
         DrawMenuBar(g_hwndMain);
     }
+    CE_SetCodeCheck(g_hwndEditor);
+}
+
+// 「编译」菜单里的「禁止代码检查」：勾上就强制关闭检查，并让上面的开关置灰；
+// 取消勾选后检查开关恢复可用（是否真的开启仍由那个开关决定）。
+void BuildToggleNoCodeCheck()
+{
+    g_state.noCodeCheck = !g_state.noCodeCheck;
+    if (g_state.noCodeCheck)
+    {
+        g_state.codeCheck = false;
+        CE_SuppressPendingCheck(g_hwndEditor);
+    }
+    StorageSetDword(COMP_KEY, L"NoCodeCheck", g_state.noCodeCheck ? 1u : 0u);
+    RebuildBuildMenu();
     CE_SetCodeCheck(g_hwndEditor);
 }
 
@@ -484,18 +604,73 @@ LRESULT CALLBACK CompilerDlgProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPar
     {
     case WM_CREATE:
     {
+        HFONT hFont = UiFont();
+        const std::wstring hintText = L"占位符: {file}=文件完整路径   {dir}=所在目录   {name}=文件名(不含扩展名)   {out}=输出程序路径";
+        const std::wstring defText = L"恢复默认";
+        const std::wstring okText = L"确定";
+        const std::wstring cancelText = L"取消";
+        const int defW = FitButtonWidth(hFont, defText, 30, 90);
+        const int okW = FitButtonWidth(hFont, okText, 30, 70);
+        const int cancelW = FitButtonWidth(hFont, cancelText, 30, 70);
+        // 全部尺寸按实测字体高度排布，再按非客户区反推窗口大小，
+        // 否则高 DPI 下固定 175 像素会把底部按钮切掉
+        int fontH = 16;
+        {
+            HDC dc = GetDC(hwnd);
+            if (dc)
+            {
+                HGDIOBJ old = SelectObject(dc, hFont);
+                TEXTMETRICW tm = {};
+                if (GetTextMetricsW(dc, &tm))
+                    fontH = tm.tmHeight + tm.tmExternalLeading;
+                SelectObject(dc, old);
+                ReleaseDC(hwnd, dc);
+            }
+        }
+        const int padY = 14;
+        const int gap = 8;
+        const int ctlH = fontH + 8;
+        const int btnH = fontH + 12;
+
+        int hintW = FitLabelWidth(hFont, hintText, 24);
+        if (hintW < 520)
+            hintW = 520;
+        const int contentW = hintW + 28;
+        const int btnRowW = defW + 20 + okW + 12 + cancelW;
+        int dlgW = contentW;
+        if (dlgW < 640)
+            dlgW = 640;
+        if (dlgW < btnRowW + 28)
+            dlgW = btnRowW + 28;
+        const int editW = dlgW - 28;
+
+        const int yCombo = padY;
+        const int yEdit = yCombo + ctlH + gap;
+        const int yHint = yEdit + ctlH + gap;
+        const int yBtn = yHint + fontH + 4 + gap + 4;
+        const int clientH = yBtn + btnH + padY;
+
+        RECT rc = {0, 0, dlgW, clientH};
+        const DWORD style = static_cast<DWORD>(GetWindowLongPtrW(hwnd, GWL_STYLE));
+        const DWORD exStyle = static_cast<DWORD>(GetWindowLongPtrW(hwnd, GWL_EXSTYLE));
+        AdjustWindowRectEx(&rc, style, FALSE, exStyle);
+        SetWindowPos(hwnd, nullptr, 0, 0, rc.right - rc.left, rc.bottom - rc.top,
+                     SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+
         g_compCombo = CreateWindowExW(0, L"COMBOBOX", L"", WS_CHILD | WS_VISIBLE | CBS_DROPDOWNLIST | WS_VSCROLL,
-                                      14, 18, 380, 300, hwnd, reinterpret_cast<HMENU>(IDC_COMP_COMBO), nullptr, nullptr);
+                                      14, yCombo, editW, 300, hwnd, reinterpret_cast<HMENU>(IDC_COMP_COMBO), nullptr, nullptr);
         g_compEdit = CreateWindowExW(0, L"EDIT", L"", WS_CHILD | WS_VISIBLE | WS_BORDER | ES_AUTOHSCROLL,
-                                     14, 52, 380, 22, hwnd, reinterpret_cast<HMENU>(IDC_COMP_EDIT), nullptr, nullptr);
-        CreateWindowExW(0, L"STATIC", L"占位符: {file}=文件完整路径   {dir}=所在目录   {name}=文件名(不含扩展名)   {out}=输出程序路径",
-                        WS_CHILD | WS_VISIBLE, 14, 82, 520, 16, hwnd, nullptr, nullptr, nullptr);
-        CreateWindowExW(0, L"BUTTON", L"恢复默认", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
-                        14, 112, 90, 26, hwnd, reinterpret_cast<HMENU>(IDC_COMP_DEFAULT), nullptr, nullptr);
-        CreateWindowExW(0, L"BUTTON", L"确定", WS_CHILD | WS_VISIBLE | BS_DEFPUSHBUTTON,
-                        460, 112, 70, 26, hwnd, reinterpret_cast<HMENU>(IDOK), nullptr, nullptr);
-        CreateWindowExW(0, L"BUTTON", L"取消", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
-                        540, 112, 70, 26, hwnd, reinterpret_cast<HMENU>(IDCANCEL), nullptr, nullptr);
+                                     14, yEdit, editW, ctlH, hwnd, reinterpret_cast<HMENU>(IDC_COMP_EDIT), nullptr, nullptr);
+        HWND hHint = CreateWindowExW(0, L"STATIC", hintText.c_str(),
+                                     WS_CHILD | WS_VISIBLE | SS_LEFTNOWORDWRAP, 14, yHint, hintW, fontH + 4, hwnd, nullptr, nullptr, nullptr);
+        HWND hDef = CreateWindowExW(0, L"BUTTON", defText.c_str(), WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
+                                    14, yBtn, defW, btnH, hwnd, reinterpret_cast<HMENU>(IDC_COMP_DEFAULT), nullptr, nullptr);
+        HWND hOk = CreateWindowExW(0, L"BUTTON", okText.c_str(), WS_CHILD | WS_VISIBLE | BS_DEFPUSHBUTTON,
+                                   dlgW - 14 - cancelW - 12 - okW, yBtn, okW, btnH, hwnd, reinterpret_cast<HMENU>(IDOK), nullptr, nullptr);
+        HWND hCancel = CreateWindowExW(0, L"BUTTON", cancelText.c_str(), WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
+                                       dlgW - 14 - cancelW, yBtn, cancelW, btnH, hwnd, reinterpret_cast<HMENU>(IDCANCEL), nullptr, nullptr);
+        for (HWND h : {g_compCombo, g_compEdit, hHint, hDef, hOk, hCancel})
+            SendMessageW(h, WM_SETFONT, reinterpret_cast<WPARAM>(hFont), TRUE);
 
         // Fill the language list and select the current file's language.
         g_compIds.clear();

@@ -6,6 +6,7 @@
 #include "theme.h"
 #include "settings.h"
 #include "tabs.h"
+#include "textfit.h"
 #include "lang/lang.h"
 #include <commdlg.h>
 #include <richedit.h>
@@ -356,19 +357,25 @@ static void ReadFindOptions(HWND hDlg)
 static void CreateFindOptionControls(HWND hDlg, int y, bool withDirection)
 {
     const auto &lang = GetLangStrings();
+    HFONT font = UiFont();
+    const int caseW = FitButtonWidth(font, lang.dialogMatchCase, 30, 150);
     CreateWindowExW(0, L"BUTTON", lang.dialogMatchCase.c_str(),
-                    WS_CHILD | WS_VISIBLE | BS_AUTOCHECKBOX, 10, y, 150, 20,
+                    WS_CHILD | WS_VISIBLE | BS_AUTOCHECKBOX, 10, y, caseW, 20,
                     hDlg, reinterpret_cast<HMENU>(1003), nullptr, nullptr);
     SendMessageW(GetDlgItem(hDlg, 1003), BM_SETCHECK,
                  g_state.findMatchCase ? BST_CHECKED : BST_UNCHECKED, 0);
     if (!withDirection)
         return;
+    const int dirW = FitLabelWidth(font, lang.dialogDirection, 20);
     CreateWindowExW(0, L"STATIC", lang.dialogDirection.c_str(), WS_CHILD | WS_VISIBLE,
-                    10, y + 26, 50, 18, hDlg, nullptr, nullptr, nullptr);
+                    10, y + 26, dirW, 18, hDlg, nullptr, nullptr, nullptr);
+    const int downX = 10 + dirW + 8;
+    const int downW = FitButtonWidth(font, lang.dialogDown, 26, 80);
     CreateWindowExW(0, L"BUTTON", lang.dialogDown.c_str(), WS_CHILD | WS_VISIBLE | BS_AUTORADIOBUTTON,
-                    70, y + 24, 80, 20, hDlg, reinterpret_cast<HMENU>(1004), nullptr, nullptr);
+                    downX, y + 24, downW, 20, hDlg, reinterpret_cast<HMENU>(1004), nullptr, nullptr);
+    const int upW = FitButtonWidth(font, lang.dialogUp, 26, 80);
     CreateWindowExW(0, L"BUTTON", lang.dialogUp.c_str(), WS_CHILD | WS_VISIBLE | BS_AUTORADIOBUTTON,
-                    160, y + 24, 80, 20, hDlg, reinterpret_cast<HMENU>(1005), nullptr, nullptr);
+                    downX + downW + 8, y + 24, upW, 20, hDlg, reinterpret_cast<HMENU>(1005), nullptr, nullptr);
     SendMessageW(GetDlgItem(hDlg, g_state.findForward ? 1004 : 1005), BM_SETCHECK, BST_CHECKED, 0);
 }
 
@@ -380,17 +387,28 @@ void EditFind()
         return;
     }
     const auto &lang = GetLangStrings();
+    HFONT hFont = UiFont();
+    const int lblW = FitLabelWidth(hFont, lang.dialogFindLabel, 10);
+    const int editX = 12 + lblW + 6;
+    const int editW = 230;
+    const int btnW = (std::max)(FitButtonWidth(hFont, lang.dialogFindNext, 26, 90),
+                               FitButtonWidth(hFont, lang.dialogClose, 26, 90));
+    const int btnX = editX + editW + 12;
+    const int caseW = FitButtonWidth(hFont, lang.dialogMatchCase, 30, 150);
+    const int dirW = FitLabelWidth(hFont, lang.dialogDirection, 8);
+    const int optsW = 10 + dirW + 8 + FitButtonWidth(hFont, lang.dialogDown, 26, 80) + 8 +
+                      FitButtonWidth(hFont, lang.dialogUp, 26, 80);
+    int dlgW = (std::max)(btnX + btnW + 14, (std::max)(10 + caseW + 14, optsW + 14));
     g_hwndFindDlg = CreateWindowExW(WS_EX_DLGMODALFRAME, L"#32770", lang.dialogFind.c_str(),
-                                    WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_VISIBLE, 100, 100, 420, 150,
+                                    WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_VISIBLE, 100, 100, dlgW, 150,
                                     g_hwndMain, nullptr, GetModuleHandleW(nullptr), nullptr);
     if (g_hwndFindDlg)
     {
-        HFONT hFont = reinterpret_cast<HFONT>(GetStockObject(DEFAULT_GUI_FONT));
-        CreateWindowExW(0, L"STATIC", lang.dialogFindLabel.c_str(), WS_CHILD | WS_VISIBLE, 10, 12, 45, 16, g_hwndFindDlg, nullptr, nullptr, nullptr);
-        CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", g_state.findText.c_str(), WS_CHILD | WS_VISIBLE | ES_AUTOHSCROLL, 60, 10, 230, 20, g_hwndFindDlg, reinterpret_cast<HMENU>(1001), nullptr, nullptr);
-        CreateWindowExW(0, L"BUTTON", lang.dialogFindNext.c_str(), WS_CHILD | WS_VISIBLE | BS_DEFPUSHBUTTON, 300, 10, 100, 22, g_hwndFindDlg, reinterpret_cast<HMENU>(1), nullptr, nullptr);
-        CreateWindowExW(0, L"BUTTON", lang.dialogClose.c_str(), WS_CHILD | WS_VISIBLE, 300, 38, 100, 22, g_hwndFindDlg, reinterpret_cast<HMENU>(2), nullptr, nullptr);
-        CreateFindOptionControls(g_hwndFindDlg, 44, true);
+        CreateWindowExW(0, L"STATIC", lang.dialogFindLabel.c_str(), WS_CHILD | WS_VISIBLE, 12, 12, lblW, 16, g_hwndFindDlg, nullptr, nullptr, nullptr);
+        CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", g_state.findText.c_str(), WS_CHILD | WS_VISIBLE | ES_AUTOHSCROLL, editX, 10, editW, 22, g_hwndFindDlg, reinterpret_cast<HMENU>(1001), nullptr, nullptr);
+        CreateWindowExW(0, L"BUTTON", lang.dialogFindNext.c_str(), WS_CHILD | WS_VISIBLE | BS_DEFPUSHBUTTON, btnX, 10, btnW, 22, g_hwndFindDlg, reinterpret_cast<HMENU>(1), nullptr, nullptr);
+        CreateWindowExW(0, L"BUTTON", lang.dialogClose.c_str(), WS_CHILD | WS_VISIBLE, btnX, 38, btnW, 22, g_hwndFindDlg, reinterpret_cast<HMENU>(2), nullptr, nullptr);
+        CreateFindOptionControls(g_hwndFindDlg, 46, true);
         for (HWND h = GetWindow(g_hwndFindDlg, GW_CHILD); h; h = GetWindow(h, GW_HWNDNEXT))
             SendMessageW(h, WM_SETFONT, reinterpret_cast<WPARAM>(hFont), TRUE);
         SetWindowLongPtrW(g_hwndFindDlg, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(FindDlgProc));
@@ -420,20 +438,31 @@ void EditReplace()
         return;
     }
     const auto &lang = GetLangStrings();
+    HFONT hFont = UiFont();
+    const int lblW = (std::max)(FitLabelWidth(hFont, lang.dialogFindLabel, 10),
+                               FitLabelWidth(hFont, lang.dialogReplaceLabel, 10));
+    const int editX = 12 + lblW + 6;
+    const int editW = 230;
+    const int btnW = (std::max)((std::max)(FitButtonWidth(hFont, lang.dialogFindNext, 26, 90),
+                                          FitButtonWidth(hFont, lang.dialogReplace, 26, 90)),
+                               (std::max)(FitButtonWidth(hFont, lang.dialogReplaceAll, 26, 90),
+                                          FitButtonWidth(hFont, lang.dialogClose, 26, 90)));
+    const int btnX = editX + editW + 12;
+    const int caseW = FitButtonWidth(hFont, lang.dialogMatchCase, 30, 150);
+    const int dlgW = (std::max)(btnX + btnW + 14, 10 + caseW + 14);
     g_hwndFindDlg = CreateWindowExW(WS_EX_DLGMODALFRAME, L"#32770", lang.dialogFindReplace.c_str(),
-                                    WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_VISIBLE, 100, 100, 420, 172,
+                                    WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_VISIBLE, 100, 100, dlgW, 176,
                                     g_hwndMain, nullptr, GetModuleHandleW(nullptr), nullptr);
     if (g_hwndFindDlg)
     {
-        HFONT hFont = reinterpret_cast<HFONT>(GetStockObject(DEFAULT_GUI_FONT));
-        CreateWindowExW(0, L"STATIC", lang.dialogFindLabel.c_str(), WS_CHILD | WS_VISIBLE, 10, 12, 45, 16, g_hwndFindDlg, nullptr, nullptr, nullptr);
-        CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", g_state.findText.c_str(), WS_CHILD | WS_VISIBLE | ES_AUTOHSCROLL, 60, 10, 230, 20, g_hwndFindDlg, reinterpret_cast<HMENU>(1001), nullptr, nullptr);
-        CreateWindowExW(0, L"STATIC", lang.dialogReplaceLabel.c_str(), WS_CHILD | WS_VISIBLE, 10, 40, 50, 16, g_hwndFindDlg, nullptr, nullptr, nullptr);
-        CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", g_state.replaceText.c_str(), WS_CHILD | WS_VISIBLE | ES_AUTOHSCROLL, 60, 38, 230, 20, g_hwndFindDlg, reinterpret_cast<HMENU>(1002), nullptr, nullptr);
-        CreateWindowExW(0, L"BUTTON", lang.dialogFindNext.c_str(), WS_CHILD | WS_VISIBLE | BS_DEFPUSHBUTTON, 300, 10, 100, 22, g_hwndFindDlg, reinterpret_cast<HMENU>(1), nullptr, nullptr);
-        CreateWindowExW(0, L"BUTTON", lang.dialogReplace.c_str(), WS_CHILD | WS_VISIBLE, 300, 38, 100, 22, g_hwndFindDlg, reinterpret_cast<HMENU>(3), nullptr, nullptr);
-        CreateWindowExW(0, L"BUTTON", lang.dialogReplaceAll.c_str(), WS_CHILD | WS_VISIBLE, 300, 66, 100, 22, g_hwndFindDlg, reinterpret_cast<HMENU>(4), nullptr, nullptr);
-        CreateWindowExW(0, L"BUTTON", lang.dialogClose.c_str(), WS_CHILD | WS_VISIBLE, 300, 94, 100, 22, g_hwndFindDlg, reinterpret_cast<HMENU>(2), nullptr, nullptr);
+        CreateWindowExW(0, L"STATIC", lang.dialogFindLabel.c_str(), WS_CHILD | WS_VISIBLE, 12, 12, lblW, 16, g_hwndFindDlg, nullptr, nullptr, nullptr);
+        CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", g_state.findText.c_str(), WS_CHILD | WS_VISIBLE | ES_AUTOHSCROLL, editX, 10, editW, 22, g_hwndFindDlg, reinterpret_cast<HMENU>(1001), nullptr, nullptr);
+        CreateWindowExW(0, L"STATIC", lang.dialogReplaceLabel.c_str(), WS_CHILD | WS_VISIBLE, 12, 40, lblW, 16, g_hwndFindDlg, nullptr, nullptr, nullptr);
+        CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", g_state.replaceText.c_str(), WS_CHILD | WS_VISIBLE | ES_AUTOHSCROLL, editX, 38, editW, 22, g_hwndFindDlg, reinterpret_cast<HMENU>(1002), nullptr, nullptr);
+        CreateWindowExW(0, L"BUTTON", lang.dialogFindNext.c_str(), WS_CHILD | WS_VISIBLE | BS_DEFPUSHBUTTON, btnX, 10, btnW, 22, g_hwndFindDlg, reinterpret_cast<HMENU>(1), nullptr, nullptr);
+        CreateWindowExW(0, L"BUTTON", lang.dialogReplace.c_str(), WS_CHILD | WS_VISIBLE, btnX, 38, btnW, 22, g_hwndFindDlg, reinterpret_cast<HMENU>(3), nullptr, nullptr);
+        CreateWindowExW(0, L"BUTTON", lang.dialogReplaceAll.c_str(), WS_CHILD | WS_VISIBLE, btnX, 66, btnW, 22, g_hwndFindDlg, reinterpret_cast<HMENU>(4), nullptr, nullptr);
+        CreateWindowExW(0, L"BUTTON", lang.dialogClose.c_str(), WS_CHILD | WS_VISIBLE, btnX, 94, btnW, 22, g_hwndFindDlg, reinterpret_cast<HMENU>(2), nullptr, nullptr);
         CreateFindOptionControls(g_hwndFindDlg, 70, false);
         for (HWND h = GetWindow(g_hwndFindDlg, GW_CHILD); h; h = GetWindow(h, GW_HWNDNEXT))
             SendMessageW(h, WM_SETFONT, reinterpret_cast<WPARAM>(hFont), TRUE);
@@ -506,13 +535,19 @@ INT_PTR CALLBACK GotoDlgProc(HWND hDlg, UINT msg, WPARAM wParam, LPARAM lParam)
 void EditGoto()
 {
     const auto &lang = GetLangStrings();
+    HFONT hFont = UiFont();
+    const int lblW = FitLabelWidth(hFont, lang.dialogLineNumber, 10);
+    const int okW = FitButtonWidth(hFont, lang.dialogOK, 30, 80);
+    const int cancelW = FitButtonWidth(hFont, lang.dialogCancel, 30, 80);
+    const int editW = (std::max)(210, lblW);
+    const int btnRowW = okW + 12 + cancelW;
+    const int dlgW = (std::max)(editW + 32, btnRowW + 32);
     HWND hDlg = CreateWindowExW(WS_EX_DLGMODALFRAME, L"#32770", lang.dialogGoTo.c_str(),
-                                WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_VISIBLE, 100, 100, 250, 140,
+                                WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_VISIBLE, 100, 100, dlgW, 156,
                                 g_hwndMain, nullptr, GetModuleHandleW(nullptr), nullptr);
     if (hDlg)
     {
-        HFONT hFont = reinterpret_cast<HFONT>(GetStockObject(DEFAULT_GUI_FONT));
-        CreateWindowExW(0, L"STATIC", lang.dialogLineNumber.c_str(), WS_CHILD | WS_VISIBLE, 15, 15, 100, 16, hDlg, nullptr, nullptr, nullptr);
+        CreateWindowExW(0, L"STATIC", lang.dialogLineNumber.c_str(), WS_CHILD | WS_VISIBLE, 15, 15, lblW, 16, hDlg, nullptr, nullptr, nullptr);
 
         DWORD start = 0;
         SendMessageW(g_hwndEditor, EM_GETSEL, reinterpret_cast<WPARAM>(&start), 0);
@@ -520,11 +555,13 @@ void EditGoto()
         wchar_t buf[32];
         wsprintfW(buf, L"%d", curLine);
 
-        HWND hEdit = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", buf, WS_CHILD | WS_VISIBLE | ES_NUMBER | ES_AUTOHSCROLL, 15, 35, 210, 22, hDlg, reinterpret_cast<HMENU>(1001), nullptr, nullptr);
+        HWND hEdit = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", buf, WS_CHILD | WS_VISIBLE | ES_NUMBER | ES_AUTOHSCROLL, 15, 35, editW, 22, hDlg, reinterpret_cast<HMENU>(1001), nullptr, nullptr);
         SendMessageW(hEdit, EM_SETSEL, 0, -1);
 
-        CreateWindowExW(0, L"BUTTON", lang.dialogOK.c_str(), WS_CHILD | WS_VISIBLE | BS_DEFPUSHBUTTON, 60, 70, 80, 25, hDlg, reinterpret_cast<HMENU>(IDOK), nullptr, nullptr);
-        CreateWindowExW(0, L"BUTTON", lang.dialogCancel.c_str(), WS_CHILD | WS_VISIBLE, 145, 70, 80, 25, hDlg, reinterpret_cast<HMENU>(IDCANCEL), nullptr, nullptr);
+        const int btnY = 70;
+        const int btnX = (dlgW - btnRowW) / 2;
+        CreateWindowExW(0, L"BUTTON", lang.dialogOK.c_str(), WS_CHILD | WS_VISIBLE | BS_DEFPUSHBUTTON, btnX, btnY, okW, 25, hDlg, reinterpret_cast<HMENU>(IDOK), nullptr, nullptr);
+        CreateWindowExW(0, L"BUTTON", lang.dialogCancel.c_str(), WS_CHILD | WS_VISIBLE, btnX + okW + 12, btnY, cancelW, 25, hDlg, reinterpret_cast<HMENU>(IDCANCEL), nullptr, nullptr);
 
         for (HWND h = GetWindow(hDlg, GW_CHILD); h; h = GetWindow(h, GW_HWNDNEXT))
             SendMessageW(h, WM_SETFONT, reinterpret_cast<WPARAM>(hFont), TRUE);
@@ -580,16 +617,24 @@ void ViewTransparency()
     int pct = g_state.windowOpacity * 100 / 255;
     wchar_t buf[32];
     wsprintfW(buf, L"%d", pct);
+    HFONT hFont = UiFont();
+    const int lblW = FitLabelWidth(hFont, lang.dialogOpacityLabel, 10);
+    const int okW = FitButtonWidth(hFont, lang.dialogOK, 30, 70);
+    const int cancelW = FitButtonWidth(hFont, lang.dialogCancel, 30, 70);
+    const int editX = 12 + lblW + 6;
+    const int btnRowW = okW + 12 + cancelW;
+    const int dlgW = (std::max)(editX + 60 + 16, btnRowW + 40);
     HWND hDlg = CreateWindowExW(WS_EX_DLGMODALFRAME, L"#32770", lang.dialogTransparency.c_str(),
-                                WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_VISIBLE, 300, 300, 280, 110,
+                                WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_VISIBLE, 300, 300, dlgW, 140,
                                 g_hwndMain, nullptr, GetModuleHandleW(nullptr), nullptr);
     if (hDlg)
     {
-        HFONT hFont = reinterpret_cast<HFONT>(GetStockObject(DEFAULT_GUI_FONT));
-        CreateWindowExW(0, L"STATIC", lang.dialogOpacityLabel.c_str(), WS_CHILD | WS_VISIBLE, 10, 18, 110, 20, hDlg, nullptr, nullptr, nullptr);
-        HWND hEdit = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", buf, WS_CHILD | WS_VISIBLE | ES_NUMBER, 125, 15, 60, 22, hDlg, reinterpret_cast<HMENU>(1001), nullptr, nullptr);
-        CreateWindowExW(0, L"BUTTON", lang.dialogOK.c_str(), WS_CHILD | WS_VISIBLE | BS_DEFPUSHBUTTON, 50, 50, 70, 26, hDlg, reinterpret_cast<HMENU>(IDOK), nullptr, nullptr);
-        CreateWindowExW(0, L"BUTTON", lang.dialogCancel.c_str(), WS_CHILD | WS_VISIBLE, 130, 50, 70, 26, hDlg, reinterpret_cast<HMENU>(IDCANCEL), nullptr, nullptr);
+        CreateWindowExW(0, L"STATIC", lang.dialogOpacityLabel.c_str(), WS_CHILD | WS_VISIBLE, 12, 18, lblW, 20, hDlg, nullptr, nullptr, nullptr);
+        HWND hEdit = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", buf, WS_CHILD | WS_VISIBLE | ES_NUMBER, editX, 15, 60, 22, hDlg, reinterpret_cast<HMENU>(1001), nullptr, nullptr);
+        const int btnY = 52;
+        const int btnX = (dlgW - btnRowW) / 2;
+        CreateWindowExW(0, L"BUTTON", lang.dialogOK.c_str(), WS_CHILD | WS_VISIBLE | BS_DEFPUSHBUTTON, btnX, btnY, okW, 26, hDlg, reinterpret_cast<HMENU>(IDOK), nullptr, nullptr);
+        CreateWindowExW(0, L"BUTTON", lang.dialogCancel.c_str(), WS_CHILD | WS_VISIBLE, btnX + okW + 12, btnY, cancelW, 26, hDlg, reinterpret_cast<HMENU>(IDCANCEL), nullptr, nullptr);
         for (HWND h = GetWindow(hDlg, GW_CHILD); h; h = GetWindow(h, GW_HWNDNEXT))
             SendMessageW(h, WM_SETFONT, reinterpret_cast<WPARAM>(hFont), TRUE);
         g_transparencyEdit = hEdit;

@@ -6,6 +6,7 @@
 #include "file.h"
 #include "menu_skin.h"
 #include "syntax.h"
+#include "compiler.h"
 
 // 语言菜单的唯一真相来源：加语言只改这张表 + 对应 .h + RC 菜单项
 struct LangMenuItem
@@ -234,20 +235,43 @@ void RebuildBuildMenu()
     AppendMenuW(hBuild, MF_STRING, IDM_BUILD_COMPILE, lang.menuCompile.c_str());
 
     // 2a) Compile and run the result inside the console window (F8).
-    AppendMenuW(hBuild, MF_STRING, IDM_BUILD_RUN, lang.menuCompileRun.c_str());
+    //     解释型语言没有编译产物，菜单改成「运行并打开」（直接开命令行跑）。
+    {
+        std::wstring runLabel = lang.menuCompileRun;
+        const wchar_t *lid = EditorLanguageId();
+        const LangID uiLang = GetCurrentLanguage();
+        const bool cn = (uiLang == LangID::ZH_CN || uiLang == LangID::ZH_TW);
+        if (lid && CompilerRunsDirectly(lid) && cn)
+            runLabel = L"运行并打开(&R)";
+        AppendMenuW(hBuild, MF_STRING, IDM_BUILD_RUN, runLabel.c_str());
+    }
 
     // 2b) Ignore checks, force compile.
     AppendMenuW(hBuild, MF_STRING, IDM_BUILD_FORCE, lang.menuForceCompile.c_str());
 
     // 2c) Code checking on/off (checked = the editor flags unknown functions
-    // and missing #include).
-    AppendMenuW(hBuild, MF_STRING | (g_state.codeCheck ? MF_CHECKED : MF_UNCHECKED),
-                IDM_BUILD_CODECHECK, lang.menuCodeCheck.c_str());
+    // and missing #include). 一旦「禁止代码检查」勾上，这一项置灰且不勾。
+    {
+        UINT flags = MF_STRING;
+        if (g_state.noCodeCheck)
+            flags |= MF_GRAYED;
+        else if (g_state.codeCheck)
+            flags |= MF_CHECKED;
+        AppendMenuW(hBuild, flags, IDM_BUILD_CODECHECK, lang.menuCodeCheck.c_str());
+    }
+
+    // 2d) Forbid code checking entirely: forces the switch above off.
+    AppendMenuW(hBuild,
+                MF_STRING | (g_state.noCodeCheck ? MF_CHECKED : MF_UNCHECKED),
+                IDM_BUILD_NOCODECHECK, lang.menuNoCodeCheck.c_str());
 
     AppendMenuW(hBuild, MF_SEPARATOR, 0, nullptr);
 
-    // 3) Compile settings...
-    AppendMenuW(hBuild, MF_STRING, IDM_BUILD_SETTINGS, lang.menuCompileSettings.c_str());
+    // 3) Compiler environments: download / delete / custom per-language toolchains.
+    {
+        const std::wstring label = lang.menuToolchain.empty() ? L"Compilers…" : lang.menuToolchain;
+        AppendMenuW(hBuild, MF_STRING, IDM_BUILD_TOOLCHAIN, label.c_str());
+    }
 
     // 3b) Library browser (C++ / Python packages).
     AppendMenuW(hBuild, MF_STRING, IDM_BUILD_LIBS, lang.menuLibDownload.c_str());

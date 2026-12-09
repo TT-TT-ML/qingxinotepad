@@ -1,17 +1,19 @@
 # 一键：编译 Release → 生成单文件安装包 → 更新绿色版 zip
+# 只构建本机架构（MSVC x64）的 Windows 安装包；多架构/交叉编译请用 build_matrix.ps1 -Only
 # 用法：
-#   pwsh -File build_and_pack.ps1                 # 默认 1.3.1
+#   pwsh -File build_and_pack.ps1                 # 默认 1.4.7
 #   pwsh -File build_and_pack.ps1 -Version 1.2.1  # 出新版本
 #   pwsh -File build_and_pack.ps1 -SkipBuild      # 不重新编译，只重打包
 param(
-    [string]$Version = "1.4.5",
-    [switch]$SkipBuild
+    [string]$Version = "1.7.0",
+    [switch]$SkipBuild,
+    [string]$BuildDir = "build"   # 主程序正在运行时可用备用构建目录（如 build_v）
 )
 
 $ErrorActionPreference = "Stop"
 
 $root      = Split-Path -Parent $MyInvocation.MyCommand.Path
-$buildDir  = Join-Path $root "build"
+$buildDir  = Join-Path $root $BuildDir
 $appExe    = Join-Path $buildDir "Release\qingxinotepad.exe"
 $dist      = Join-Path $root "dist"
 $srcDir    = Join-Path $dist "install_src"
@@ -33,8 +35,10 @@ function Step($text) { Write-Host ("==> " + $text) }
 
 # 1. 编译
 if (-not $SkipBuild) {
-    Step "停止正在运行的 qingxinotepad"
-    Get-Process -Name qingxinotepad -ErrorAction SilentlyContinue | Stop-Process -Force
+    if ($BuildDir -eq "build") {
+        Step "停止正在运行的 qingxinotepad"
+        Get-Process -Name qingxinotepad -ErrorAction SilentlyContinue | Stop-Process -Force
+    }
 
     if (-not (Test-Path -LiteralPath (Join-Path $buildDir "CMakeCache.txt"))) {
         Step "首次配置 CMake"

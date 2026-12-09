@@ -1,4 +1,4 @@
-# 晴溪notepad · Qingxi Notepad 1.4.5
+# 晴溪notepad · Qingxi Notepad 1.7.0
 
 轻量、原生的 Windows 文本 / 代码编辑器，用 C++17 + Win32 API 手写，**界面全部自绘**，不依赖 RichEdit / Qt / .NET，单文件 exe 无第三方运行时。
 
@@ -10,13 +10,13 @@ A lightweight native Windows text & code editor written in C++17 with the Win32 
 
 | 渠道 | 地址 |
 | --- | --- |
-| 官方下载中心 | <https://ttqx.cc.cd/d/> → 「晴溪notepad文本编辑器 / 1.4.5」 |
-| 安装版直链 | <https://ttqx.cc.cd/d/get/%E6%99%B4%E6%BA%AAnotepad%E6%96%87%E6%9C%AC%E7%BC%96%E8%BE%91%E5%99%A8/1.4.5/qingxinotepad_install.exe> |
-| 绿色版直链 | <https://ttqx.cc.cd/d/get/%E6%99%B4%E6%BA%AAnotepad%E6%96%87%E6%9C%AC%E7%BC%96%E8%BE%91%E5%99%A8/1.4.5/qingxinotepad-portable-1.4.5.zip> |
+| 官方下载中心 | <https://ttqx.cc.cd/d/> → 「晴溪notepad文本编辑器 / 1.7.0」 |
+| 安装版直链 | <https://ttqx.cc.cd/d/get/%E6%99%B4%E6%BA%AAnotepad%E6%96%87%E6%9C%AC%E7%BC%96%E8%BE%91%E5%99%A8/1.7.0/qingxinotepad_install.exe> |
+| 绿色版直链 | <https://ttqx.cc.cd/d/get/%E6%99%B4%E6%BA%AAnotepad%E6%96%87%E6%9C%AC%E7%BC%96%E8%BE%91%E5%99%A8/1.7.0/qingxinotepad-portable-1.7.0.zip> |
 | 源码 | 本仓库（`main` 分支） |
 
 - **安装版**：单个 `qingxinotepad_install.exe`，安装时可选要注册的文件关联扩展名。
-- **绿色版**：`qingxinotepad-portable-1.4.5.zip` 解压后直接运行 `qingxinotepad.exe`，配置写在 exe 同目录的 `qingxinotepad.ini`，不往系统里写任何东西。
+- **绿色版**：`qingxinotepad-portable-1.7.0.zip` 解压后直接运行 `qingxinotepad.exe`，配置写在 exe 同目录的 `qingxinotepad.ini`，不往系统里写任何东西。
 
 ## 功能
 
@@ -27,6 +27,7 @@ A lightweight native Windows text & code editor written in C++17 with the Win32 
 - 中文 / 阿拉伯文等宽字符按 2 列布局，混合排版与 RTL 菜单可用。
 - 按 `Down` 在折行块内直接跳到**下一逻辑行**（折行行属于同一行，不再逐视觉行爬）。
 - 自动换行是可选开关，在**格式 → 自动换行**（`Alt+W`）里勾选，状态记在注册表 `Software\LegacyNotepad\WordWrap`。
+- **符号键盘（`Ctrl+U`）**：内置 Unicode 全表 38415 个可见符号，10×5 网格、每格 30×30，按**编号或名称**搜索，悬停看全名，单击插入。
 
 **代码能力**
 - 语法高亮：C/C++、Python、JavaScript、HTML/CSS 等，含括号配对标记。
@@ -131,10 +132,19 @@ pwsh -File build_matrix.ps1 -Version 1.4.4
 
 主程序是纯 Win32 自绘应用，Linux 上通过 **Wine** 运行；启动器、安装脚本与桌面项都是原生 Linux 文件，包在 Windows 上就能构建（`packaging\linux\pack_linux.ps1`）。
 
+每个架构出两种包（内容相同，只有启动器不同）：
+
+| 包 | 启动器 | 体积 |
+| --- | --- | --- |
+| `qingxinotepad-linux-<arch>-1.4.6.tar.gz` | POSIX shell（任何有 `/bin/sh` 的系统都能跑） | ~396–519 KB |
+| `qingxinotepad-linux-<arch>-1.4.6-musl.tar.gz` | 静态 ELF（zig 交叉编译，无 glibc/`/bin/sh` 依赖） | ~423–540 KB |
+
+`<arch>` 取 `x86_64` / `arm64` / `i686`，包内主程序分别是 MinGW-x64、原生 ARM64（clang 交叉）、MSVC x86 的 Windows 可执行文件：
+
 ```
-qingxinotepad-linux-x86_64-1.4.5.tar.gz
-├── qingxi-notepad              # POSIX shell 启动器（选 wine、固定 WINEPREFIX、透传参数）
-├── qingxinotepad.exe           # MinGW-x64 主程序（Wine 加载）
+qingxinotepad-linux-<arch>-1.4.6[-musl].tar.gz
+├── qingxi-notepad              # 启动器（shell 或静态 ELF）
+├── qingxinotepad.exe           # 对应架构的主程序（Wine 加载）
 ├── qingxi-notepad.desktop      # 桌面项（MimeType=text/plain）
 ├── install.sh                  # ./install.sh（系统）或 ./install.sh --user（~/.local）
 ├── LICENSE / README.md
@@ -142,13 +152,23 @@ qingxinotepad-linux-x86_64-1.4.5.tar.gz
 
 | 需求 | 说明 |
 | --- | --- |
-| Wine | `apt install wine64` / `pacman -S wine` / `dnf install wine`；也可 `QINGXI_WINE=/path/to/wine` 指定 |
-| 首次运行 | 自动 `wineboot --init` 到 `~/.local/share/qingxi-notepad/wine`，不污染默认 prefix |
+| Wine | **7.0 或更新**（6.0.3 下主程序会 page fault，见下方实测）；`apt install wine64` / `pacman -S wine` / `dnf install wine`，也可 `QINGXI_WINE=/path/to/wine` 指定 |
+| WINEPREFIX | 依次尝试 `$XDG_DATA_HOME/qingxi-notepad/wine`、`~/.local/share/qingxi-notepad/wine`、`~/.qingxi-notepad/wine`，取第一个可写的（某些系统 `~/.local/share` 属 root） |
+| 首次运行 | 自动 `wineboot --init`（约 30 秒），不污染默认 prefix |
 | 免弹窗 | 启动器已设 `WINEDLLOVERRIDES=mscoree,mshtml=`，不需要 Mono/Gecko |
+| ARM64 | 用原生 ARM64 exe，在 ARM64 Linux 的 Wine 上直接加载，不经 x86 转译 |
 
-已验证（云主机 Ubuntu 22.04，无 Wine 环境）：解包后 `sh -n` 语法通过；启动器在缺 exe / 缺 Wine 两种情况下分别给出 `找不到 qingxinotepad.exe`（退出码 1）与安装指引（退出码 127）。**未在带 Wine 的桌面上跑过 GUI**，这是目前唯一未验证的环节。
+**云主机实测（Ubuntu 22.04，x86_64，Wine 6.0.3，Xvfb 虚拟显示）**
 
-关于"在 Windows 上交叉编译 Linux 原生程序"：本机 clang（`F:\Qt\Tools\llvm-mingw2217_64\bin\clang.exe`）能生成 `elf64-x86-64` 目标文件，但链接缺 Linux sysroot（`Scrt1.o`、`crti.o`、`libc`），需要 glibc/musl 的 sysroot 才能出可执行文件；zig 分发包下载被限速到 ~8 KB/s，未完成。真要出**原生 Linux 版**，前置条件是把 `HWND/GDI/WM_*` 抽成 platform 层并写 X11 后端，不是加个编译器就能解决。
+启动器侧全部通过：解包与权限位正确（`qingxi-notepad`、`install.sh` 为 755）；`sh -n` 通过；缺 exe → `找不到 qingxinotepad.exe`（退出码 1）；缺 Wine → 安装指引（退出码 127）；有 Wine 时逐级创建 prefix 到 `~/.qingxi-notepad/wine` 并生成 `system.reg`/`user.reg`/`drive_c`/`dosdevices`，随后转入 Wine。
+
+**主程序在 Wine 6.0.3 下会崩溃，这是当前已知限制**：主程序启动后稳定复现 `wine: Unhandled page fault on read access to 00006C6C64746EFF`，加 `-portable`、`/console`、`--help`、`explorer /desktop=` 虚拟桌面都一样，崩溃地址完全一致（稳定复现，非随机）。已做对照：
+- 同一 Wine 下 `notepad`、`winver`、`winecfg` 都能正常起（超时保持常驻），说明 Wine 环境本身可用，问题在我们程序侧。
+- **MSVC x64 与 MinGW x64 两个版本崩溃地址完全相同**，所以与编译器无关，是代码路径撞上 Wine 6 缺失的功能（或本程序在旧 Wine 上的真实缺陷）。
+
+因此**建议使用 Wine 7.0 及以上**（`apt install wine64` 默认源版本通常已 ≥ 7；Ubuntu 22.04 自带的是 6.0.3，需从 winehq 源装新版）。本仓库尚无在 Wine ≥ 7 下的图形界面验证记录，README 如实保留该结论；如果 Wine 新版同样崩溃，那就是程序缺陷，需要按 Wine 报的地址反查启动路径里的 API。
+
+交叉编译能力（本机实测）：`clang --target=x86_64-linux-gnu -c` 能出 `elf64-x86-64` 目标文件，但链接缺 Linux sysroot（`Scrt1.o`、`crti.o`、`libc`）；改用 **zig 0.14.1**（`zig cc --target=<arch>-linux-musl -static`）可完整链接出 x86_64 / aarch64 / i386 的静态 ELF，已在 `F:\zig\zig.exe`，是 `-Flavor musl` 的依赖。真要出**原生 Linux 版**（不用 Wine），前置条件仍未变：把 `HWND/GDI/WM_*` 抽成 platform 层并写 X11 后端。
 
 ## 目录结构
 
@@ -171,6 +191,9 @@ src/
     settings / file / ui / commands / editor
     libwindow / libcatalog / libsource / netlib  # 库窗口与下载
     presets     # 预置库函数/关键字表
+    textfit     # 按实测文字宽度排布控件（高 DPI 安全）
+    symbolpad   # Ctrl+U 符号键盘（Unicode 全表网格 + 编号/名称搜索）
+  data/         # unicode_symbols.txt：内嵌的紧凑符号表（编号<TAB>名称）
   main.cpp      # 窗口类、消息循环、模块装配
   notepad.rc    # 菜单、加速键、图标
 CMakeLists.txt
@@ -179,10 +202,127 @@ build_and_pack.ps1
 
 ## 版本历史
 
+### 1.7.0
+- **新增 `Ctrl+U` 符号键盘**：弹出一个小面板，把 Unicode 全表 38415 个可见符号按 **10 列 × 5 行、每格 30×30** 排成网格，格子内上半画字形、下半画 4 位十六进制编号，多出来的竖着滚。搜索框支持**编号或名称**：`2192`、`U+2192`、`0x2192` 直接按编号命中，`ARROW`、`HEART` 按名称子串命中；空查询列出 0020 起的全部。悬停或方向键移动时，状态栏和气泡显示完整名称（如 `U+2192   RIGHTWARDS ARROW`）。单击插入到光标处，回车插入、Esc 关闭，方向键 / PageUp / PageDown 移动并自动滚动。
+- **字形逐字符回退**：`Segoe UI Symbol` → `Microsoft YaHei UI` → `Segoe UI Emoji` 依次找，代理对（emoji）也支持。因为 GDI 拿不到彩色 emoji 的字形索引，判断能否显示改为「实画一遍再扫像素」，所以 emoji 以单色图形呈现而不是空白；三套字体都画不出来的才显示灰色 `?`，不假装有。
+- **符号表从 Unicode 官方拉取**：`https://www.unicode.org/Public/UCD/latest/ucd/UnicodeData.txt` → 去掉控制字符、私有区、组合/格式类等不可见项，压成 `编号<TAB>名称` 的紧凑表以 RCDATA 内嵌进 exe，运行期不联网。
+- **「编译设置」菜单项终于接线了**：`编译 → 编译设置…`（40094）以前是死代码，点了没反应；现在打开「编译器命令设置」，可以逐语言查看/修改编译命令行、`恢复默认`、`确定` 写回。对话框尺寸改成**按实测字体高度反推**（含非客户区），高 DPI 下底部按钮和占位符提示不再被切掉。
+
+### 1.6.9
+- **关程序时如果还有下载/构建任务在跑，不再一声不响把任务干掉**：弹「有下载任务未完成请选择操作：」，三个按钮——**取消关闭**（什么都不做，继续用）、**直接关闭**（进程立即退出，没下完的文件留在原处，下次重拉）、**后台继续直到结束**（窗口藏起来，任务照跑，全部结束后程序自己退出；退出前如果还有没保存的文档，会照常弹保存提示）。
+- 计数口径就是「开发库下载」里的任务：解析地址 → 下载 → 解压 → cmake 构建，从点下「下载」到出结果算一个，一个库算一个，同时拉多个就按个数累计。
+- 判断时机在按关闭按钮的那一刻（`Alt+F4`、右上角 × 都算），任务已经跑完则照旧直接关闭，不会多问一句。
+
+### 1.6.8
+- **开发库记住上次拉取的东西，打开先给你看，不再是空白一片**：每次下载/构建完写一条记录（库名、版本、时间、结果），关掉再开「开发库下载」时，列表最上面立刻就是这些记录，第二行写着「上次拉取 · 12-07 20:15 · json-3.12.0」/「仅解压」之类。网络列表回来后再并到完整列表里，同名的不会重复占两行。
+- 记录按语言分开存：`数据目录\pulls_cpp.txt`、`pulls_py.txt`，每行一条、UTF-8，最多保留 40 条。
+- 记录里的条目可以直接选中再点「下载」重拉；状态栏提示「上次拉取记录 N 条，正在刷新完整列表…」。
+
+### 1.6.7
+- **C++ 库下完自动构建，头文件和 `.lib` / `.a` 装到 `bin\bin_lib\`**：解压后如果目录里有 `CMakeLists.txt`，自动用 cmake 配置 → 编译 → 安装到 `<程序目录>\bin\bin_lib\<库名-版本>\{include,lib,bin}`，装完直接把这个目录整个拷进开发工程即可。纯头文件库（没有 `.c/.cpp`）不构建，直接把头文件收到 `include\`。程序目录（比如 Program Files）写不动时自动退到数据目录下的同名结构。
+- cmake 自动在 PATH、`Program Files\CMake`、`%LOCALAPPDATA%\Programs\CMake`、「编译环境」下载的目录里找，找不到会明说。
+- 构建日志落在 `数据目录\build\<库名-版本>.log`；失败时状态栏给出退出码和日志尾部，源码仍保留在 `libs\cpp\<库名-版本>\` 里，可以手动处理。
+- 同一库重复下载会先清空旧的解压目录和成品目录，不会新旧文件混在一起。
+
+### 1.6.6
+- **开发库下载完自动解压、压缩包自动删除**：以前点「下载」只是把 `tar.gz` / `zip` 丢进 `libs\cpp`（或 `libs\py`），既不解压也不告诉你解到哪，等于下了个寂寞。现在下载完立刻用系统 `tar.exe` 解开到 `libs\<cpp|py>\<库名-版本>\`，包里只套了一层顶层目录（GitHub 的 `<repo>-<tag>/`）会自动提到第一层，`include` / `src` 就在目录下；解压成功后删掉压缩包。
+- 支持 `zip` / `tar.gz` / `tgz` / `tar.xz` / `txz` / `tar.bz2` / `tar`；`.7z` 之类的格式会明确提示解不了并保留原包。
+- 同一库重复下载会先清空旧的解压目录再解，不会新旧文件混在一起。
+- Python 的 `.whl` 不解压（解开也没用），状态栏提示「`pip install` 后才能真正 import」。
+
+### 1.6.5
+- **修「运行并打开」报 `'C:\Program' 不是内部或外部命令`**：命令行窗口内部是用 `cmd.exe /C` 起进程的，而 cmd 在命令以引号开头时会把首尾引号剥掉，`"C:\Program Files\…\python.exe" "1.py"` 送到 cmd 手里就只剩 `C:\Program`，于是必然报错。现在只要命令以引号开头，就用 `cmd.exe /S /C ""…""` 的形式包一层，cmd 剥掉外层后原样保留带空格的路径。装到 `C:\Program Files\…` 下的编译器、路径里带空格的项目都能正常跑。
+- 1.6.4 的五项（编译环境选包内 exe / 指定编译器 / 解释型语言运行并打开 / 选区输入替换 / 拖动移动文字）同在此版。
+
+### 1.6.4
+- **「编译环境」可以挑包里的具体 exe**：下载完成的编译器目录里往往有几十个可执行文件（`python.exe` / `pythonw.exe`、`clang.exe` / `clang++.exe`、`gcc.exe` / `g++.exe` …），自动探测只会挑第一个。新增「选包内 exe…」，打开的就是该包目录，自己点哪个就用哪个。
+- **新增「指定编译器…」**：手输或浏览任意位置的编译器（自己装的 MSYS2、绿色版、网络路径都行），可以带额外参数，确认后立刻写成该语言的编译命令。
+- **「编译并运行」对解释型语言改为「运行并打开」**：Python / JavaScript / TypeScript / PHP / Lua / Ruby / Perl / Julia / Dart / Shell / PowerShell 这类没有编译产物的语言，菜单项变成「运行并打开」，按 F8 直接打开命令行窗口把解释器命令跑起来，输出实时刷在窗口里，不再等「编译」走完再弹结果框。
+- **选中文字后输入直接替换**：以前选中一段再敲 `(`、`[`、`{`、引号会把整段包进括号里，现在和普通字符一样，用输入的字替换掉选中的内容。
+- **选中文字可以直接拖动改位置**：按住选区拖到别处松手，文字就挪到那里（拖动中显示一个不占字符位的竖虚线插入标记，光标变成移动样式）；拖回选区内或原处等于没动。
+
+### 1.6.3
+- **修「开发库」里条目能列出来、下载却 404**：vcpkg 端口的下载地址不再靠猜。旧逻辑把 portfile 里的 `${…}` 一律替换成裸版本号，`curl` 这种用 `string(REPLACE "." "_" curl_version "curl-${VERSION}")` 拼 tag 的端口就会拼成 `refs/tags/8.23.0.tar.gz`（不存在），现在先按 portfile 里的 `string(REPLACE …)` / `set(…)` 逐行求值出真实变量，再拼 `refs/tags/curl-8_23_0.tar.gz`；求值不出来的端口直接报错说明，而不是给一个注定 404 的地址。
+- **下载文件名不再重复仓库名**：`curl/curl` 这类 `owner/repo` 同名仓库以前会存成 `curl-curl-curl-8_23_0.tar.gz`，现在只保留一份。
+- **取 portfile / PyPI 元数据加镜像兜底**：`raw.githubusercontent.com` 直连经常中断，现在依次尝试所选镜像、官方直连、`gh-proxy.com`、`ghfast.top`，避免「列表能刷出来、点下载提示网络错误」。
+- 实测 `curl 8.23.0`、`openssl 3.6.0`、`zlib 1.3.1`、`libpng 1.6.97`、`fmt 11.2.0` 解析出的源码包地址全部返回 HTTP 200。
+
+### 1.6.2
+- **单实例 + 同窗新分页**：已经有一个晴溪在跑时，再双击文件（或命令行带文件打开）不再起第二个进程，而是激活原窗口并在里面**新开一个分页**加载该文件；一次传多个文件会开多个分页。
+- **抗锯齿字体**：编辑器默认字体换成 **Cascadia Mono**（系统没装则回落 Consolas），字体创建改为 `OUT_TT_ONLY_PRECIS` + `CLEARTYPE_QUALITY`，拒绝宋体那类小字号走点阵字形，中文/符号边缘都是平滑的。
+- **默认窗口 680×1280（竖版）**：首次启动按竖版布局给尺寸，超出屏幕时自动压到工作区高度；老用户只迁移一次，之后尊重自己拉过的尺寸。
+- **编译器下载多镜像 + 测速 + 进度条**：同一条下载预设多个源（GitHub 走 ghproxy.net / gh-proxy.com / ghfast.top；Node 走 npmmirror / 阿里云 / 清华；Rust 走 rsproxy / 中科大；Go 走阿里云 / 中科大；Python 走清华 / npmmirror / 华为云；npm 走 npmmirror），先各拉一小段**测速挑最快的**，中途失败自动换下一个源，包大小对不上也换源重下。
+- **下载有真进度条**：对话框底部加了进度条，按 `Content-Length` 算真实百分比（`已下载 MB / 总 MB`），解压、完成也会走到 100%；总长度未知时退回滚动条动画。
+- **C 盘装不下就自动提权**：编译器目录写不进去（`C:\Program Files\…` 这种）时，点「拉取最新版」会自动弹 UAC 申请管理员权限，用一个隐藏的后台进程完成下载解压，结果回填列表；取消了会明确提示，可以去「更改…」换目录。
+
+### 1.6.1
+- **菜单里删掉旧的「编译设置」**：它和「编译环境…」功能重复，现在统一走「编译环境…」一个入口（要手改命令就在那里「自定义…」指定 exe）。
+- **C/C++ 支持 MSVC**：自动用 `vswhere` 找到本机 Visual Studio 的 MSVC 工具集并列进列表，选中「设为该语言的编译器」后生成的命令会自动先 `call vcvars64.bat` 再调 `cl.exe`，不必自己开「x64 本机工具命令行」。
+- **新增下载源（都取最新稳定版）**：C# / VB / F# → .NET SDK；Rust；Nim；Julia；Haskell → GHC；Ruby → RubyInstaller；Perl → Strawberry Perl；Lua → LuaBinaries；汇编 → NASM。
+- 至此内置源覆盖 **C、C++、Objective-C、C#、F#、VB.NET、Python、JavaScript、Go、Rust、Zig、Nim、Julia、Haskell、Java、Kotlin、PHP、Ruby、Perl、Lua、Dart、汇编**；其余语言继续用「自定义…」指任意编译器。
+
+### 1.6.0
+- **新增「编译环境」管理器**（编译 → 编译环境…）：一条龙下载、切换、删除各语言编译器，装完自动写进对应语言的编译命令。
+- **落盘结构固定**为 `cp/<语言>/<开发公司>/<版本>/`，例如 `cp/cpp/MinGW-w64/15.2.0/`、`cp/cpp/LLVM/20250715/`，同一语言可以并存多个厂商、多个版本。根目录默认是程序目录下的 `cp`，可在对话框里改到别的盘。
+- **内置下载源（都取各发行方的最新稳定版）**：C/C++ → MinGW-w64、LLVM/Clang；Objective-C → LLVM/Clang；Python；JavaScript → Node.js；Go；Zig；Java → Adoptium Temurin JDK；Kotlin → JetBrains 官方编译器；PHP；Dart。
+- 下载在后台线程进行，界面实时显示「查询版本 / 下载百分比 / 解压」进度；压缩包先落在 `cp/.download`，装完即删，不占系统盘。
+- **自动配置**：装好会扫描目录里真正的编译器可执行文件（`g++.exe`、`clang++.exe`、`python.exe`、`node.exe`、`go.exe`、`zig.exe`、`javac.exe`、`kotlinc.bat`、`php.exe`、`dart.exe`），按语言生成带绝对路径的编译命令，点「设为该语言的编译器」即可直接用 F7 编译。
+- **删除**：选中已安装的编译器一键整目录删除；如果当前命令正指向它，会自动回落到默认命令，不留死路径。
+- **自定义**：可以把任意已有的编译器 exe（自家装的 MSVC、公司内网的工具链、`C:\msys64\ucrt64\bin\g++.exe` 之类）指定给某个语言，不必走下载。
+- 新增语言高亮：**Zig、Nim、Julia、Elixir、OCaml、F#、Assembly（NASM）、GLSL**，并补上对应的默认编译命令。
+
+### 1.5.3
+- **打字不再发卡**：以前敲一个键会顺带做 4～5 趟全文级重算（行号索引、行高亮状态、全文符号扫描、最长行宽、软换行表），文件一大就明显掉帧；这一版把它们全部改成「只算受影响的那几行」。
+- **行号索引增量维护**：插入 / 删除只在本行附近拼接索引，后面的行首偏移整体平移，不再每次按键重建整张索引表。
+- **行高亮状态提前停手**：从改动那一行开始重算，一旦某行的结束状态和原来一致就立即停止——它后面的行不可能再变。编辑横跨多行时，命中范围内的每一行仍会老实重算，不会留下过期的配色。
+- **全文符号扫描改为延迟触发**：打字期间不再每个键都扫全文，停手约 260 ms 后才补做一次诊断 / 符号表；期间需要补全候选时会先同步补算，保证候选仍然新鲜。
+- **软换行表只补改动的行**：行数没变时只重算受影响行的折行数，行号前缀用整数累加更新，不再整篇重排。
+- **最长行宽度带缓存**：只有新行更长、或原来最长的行被改短时才重新统计，横向滚动条宽度依然准确。
+- **行视图零分配**：排版 / 绘制路径上的行内容改用 `std::wstring_view` 直接指向缓冲区，不再为每一行临时分配一个 `std::wstring`。
+
+### 1.5.2
+- **C++ 原始字符串 R"(...)" 可以正常高亮了**：以前 `R"( ... )"` 里的内容一旦出现 `"` 或 `//`，后半段就被当成普通代码/注释乱涂色；现在按原始字符串规则整段染色，内部不解析转义，`"`、`\`、`//`、`/*` 都原样属于字符串。
+- **支持自定义分隔符**：`R"xx( ... )xx"` 这类写法会一直找到配对的 `)xx"` 才结束，中间出现的 `)"` 不会误闭合。
+- **支持跨行**：未闭合的原始字符串会像块注释一样延续到后续行，直到遇到结束标记；每个视觉行的状态都单独记录，所以同一文件里多个不同 delim 的原始字符串互不干扰。
+- 前缀写法 `u8R"( ... )"` / `uR"( ... )"` / `UR"( ... )"` / `LR"( ... )"` 同样识别。
+- 只在 C / C++ / Objective-C 中启用；`fooR"(x)"` 这种紧贴标识符的写法、行注释或块注释里的 `R"(` 都不会被误判（Python 等语言完全不受影响）。
+
+### 1.5.1
+- **点击定位改成「靠哪边近」自动判定**：鼠标点在某个字符上时，落在该字符**左半边**就把光标插到它**前面**，落在**右半边**就插到它**后面**（正中算右边）。这是经典编辑器的半个字符宽判定，比 1.5.0 的一律落到字符后更跟手。
+- 判定按字符的真实像素宽度算：全角汉字 / 假名（占 2 列）按 2 倍宽度取一半，点在左半边仍是「前面」，不会因为宽字符而偏到后面去；半角字符按标准半列判定。
+- 行号槽里点击仍停行首；行尾空白 / 超出该行末尾仍停行尾；软换行折出来的每个视觉行各自按自己的字符边界判定；文本末尾不越界。
+- 双击选词仍走原始 `OffsetAt`，单词边界判定不变。
+- 命令行输入行同步成同一语义（左半边 → 前，右半边 → 后）。
+- 关于框版本号统一 1.5.1（15 种语言）。
+
+### 1.5.0
+- **点击定位改到字符之后**：以前鼠标点在某字符上，光标插到该字符**前面**；现在落在该字符**后面**（新增 `ClickCaretOffset`，点击与拖动选区同一规则）。点在行尾空白处仍停在行尾，点在行号槽里仍停在行首，双击选词的判定不受影响。
+- 命令行输入行同样是「点在字符上 → 光标到该字符之后」。
+
+### 1.4.9
+- **命令行窗口支持 `./` 开头的命令**：以前输入 `./a.exe`、`./run.bat`、`dir ./` 会报 `'.' 不是内部或外部命令` —— 因为命令是丢给 `cmd.exe /C` 执行的，而 cmd 不认 POSIX 风格的相对路径前缀。现在执行前会把**命令词开头**的 `./` 归一成 `.\`（新增 `NormalizePosixPaths`），`a/b/c.txt` 这类参数中间的斜杠保持原样；`cd ./sub`、带引号的 `"./my prog.exe"` 也能用。
+- 关于框版本号统一 1.4.9（15 种语言）。
+
+### 1.4.8
+安全与稳定性修复（对应静态审查的 3 项发现）：
+- **编译失败日志不再用固定栈缓冲区**：`CompileWorker` 里的 `wchar_t msg[512]` + `wsprintfW` 换成 `std::wstring` 拼接，错误码用 `std::to_wstring`；用户可编辑的编译命令按 2000 字符截断后再显示（`ClampForDisplay`），超长命令不会再越界写栈。创建线程失败的提示同理。
+- **临时输出文件改为唯一名 + `CREATE_NEW` 原子创建**：原来固定 `%TEMP%\qingxinotepad_build.tmp` + `CREATE_ALWAYS`，可能跟随预置的符号链接/重解析点被截断，多实例也会互相覆盖。现在文件名带进程 ID、`GetTickCount64()` 与递增序号（`MakeUniqueTempPath`），用 `CREATE_NEW | FILE_ATTRIBUTE_TEMPORARY` 打开，读完立即 `DeleteFileW`；同时把编译输出读回的上限压到 32 MB，失控的编译器吐再多日志也不会把内存吃光。
+- **打开文件加 128 MB 上限**：`LoadFile` 改用 `GetFileSizeEx`（能识别 >4 GiB 并判断失败），超过上限直接弹「文件超过 128 MB 上限，已取消打开。」，分配失败按“打不开”处理。符号扫描的 `ReadTextFile` 同样改用 `GetFileSizeEx`，超过 64 MB 或大小查询失败一律返回 false —— 修掉了原来 `GetFileSize` 失败时按 `0xFFFFFFFF` 分配近 4 GiB 的问题，`ReadFile` 的返回值也不再被忽略。
+- 新增提示文案 `msgFileTooLarge`，15 种语言同步；关于框版本号统一 1.4.8。
+
+### 1.4.7
+- 「编译」菜单新增 **「禁止代码检查」**：勾选后强制关闭代码检查（未知函数 / 缺 `#include` 的标红与弹窗），上方的「代码检查」开关同时置灰、无法绕过；取消勾选即恢复可用。选择记在注册表 `Software\LegacyNotepad` 的 `NoCodeCheck`，下次启动保持。
+- 关于框版本号统一显示 1.4.7（15 种语言）。
+- **构建策略调整**：从本版起默认只构建本机架构（MSVC x64）的 Windows 安装包，`build_matrix.ps1` 默认 `-Only msvc-x64`；多架构/交叉编译改为显式 `-Only msvc-x86,mingw-x64,arm64` 时才执行。
+
+### 1.4.6
+- **Linux 三架构包**：`qingxinotepad-linux-x86_64-1.4.6.tar.gz`、`-arm64`、`-i686`，均由 `packaging\linux\pack_linux.ps1` 在 Windows 上构建；每个包内含对应架构的 Windows 主程序与 POSIX shell 启动器。
+- arm64 包用的是原生 **ARM64 Windows** 主程序（clang 交叉产物），在 ARM64 Linux 上由 Wine 直接加载，无需 x86 转译；i686 包用 MSVC x86 主程序。
+
 ### 1.4.5
 - **四目标构建矩阵**：`build_matrix.ps1` 一条命令产出 msvc-x64 / msvc-x86（32 位）/ mingw-x64（GCC 静态）/ arm64（llvm-mingw clang 22 交叉，Windows on ARM），四者均 0 告警。
 - **告警清零**：修掉 clang/GCC 暴露的 12 处既有告警（`syntax.cpp` 未用数组、`libwindow.cpp` 未用常量与函数、`codeeditor.cpp` 逻辑括号、`symbols.cpp` set-but-unused），MSVC `/W4 /WX` 与 GCC/Clang `-Wall -Wextra` 同时干净。
-- 绿色包分架构：`qingxinotepad-portable-1.4.5.zip`（x64）、`-mingw-x64`、`-win32-x86`、`-arm64`。
+- 绿色包分架构：`qingxinotepad-portable-1.4.6.zip`（x64）、`-mingw-x64`、`-win32-x86`、`-arm64`。
 
 ### 1.4.4
 - **跨平台构建矩阵**：`build_matrix.ps1` 一次产出 MSVC x64 与 MinGW-w64 x64 两个构建；MinGW 版为静态链接的免安装包，不依赖 VC++ 运行库。

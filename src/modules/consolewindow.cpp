@@ -4,6 +4,7 @@
 #include "core/storage.h"
 #include "theme.h"
 #include "lang/lang.h"
+#include "textfit.h"
 
 #include <windows.h>
 #include <windowsx.h>
@@ -779,46 +780,63 @@ namespace
     // 建一个和「转到」对话框同款的 #32770 面板，控件全部手建
     void ShowSettingsDialog(HWND owner)
     {
-        HWND hDlg = CreateWindowExW(WS_EX_DLGMODALFRAME, L"#32770",
-                                    Tr(L"命令行设置", L"Console settings").c_str(),
-                                    WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_VISIBLE,
-                                    100, 100, 320, 230,
-                                    owner, nullptr, GetModuleHandleW(nullptr), nullptr);
-        if (!hDlg)
-            return;
-
-        HFONT hFont = reinterpret_cast<HFONT>(GetStockObject(DEFAULT_GUI_FONT));
-        struct Item { const wchar_t *cls; const std::wstring &text; DWORD style; int x, y, w, h; int id; };
+        HFONT hFont = UiFont();
         const std::wstring lblRows = Tr(L"行数", L"Rows");
         const std::wstring lblCols = Tr(L"列数", L"Columns");
         const std::wstring lblFont = Tr(L"字号（像素）", L"Font size (px)");
         const std::wstring lblColor = Tr(L"启用 ANSI 彩色输出", L"ANSI colored output");
         const std::wstring hint = Tr(L"行 3-60、列 20-300、字号 10-32", L"Rows 3-60, columns 20-300, font 10-32");
 
+        // 标签宽度按最长的那个量，右边控件的 x 跟着走
+        int lblW = (std::max)(FitLabelWidth(hFont, lblRows, 8),
+                              (std::max)(FitLabelWidth(hFont, lblCols, 8), FitLabelWidth(hFont, lblFont, 8)));
+        if (lblW < 92)
+            lblW = 92;
+        const int editX = 18 + lblW + 8;
+        const int editW = 70;
+        const int colorW = FitButtonWidth(hFont, lblColor, 30, 180);
+        const int hintW = FitLabelWidth(hFont, hint, 16);
+        const int okW = FitButtonWidth(hFont, Tr(L"确定", L"OK"), 30, 88);
+        const int cancelW = FitButtonWidth(hFont, Tr(L"取消", L"Cancel"), 30, 88);
+        const int btnRowW = okW + 16 + cancelW;
+        int dlgW = (std::max)(editX + editW + 18, (std::max)(18 + colorW + 18, 18 + hintW + 18));
+        if (dlgW < btnRowW + 40)
+            dlgW = btnRowW + 40;
+
+        HWND hDlg = CreateWindowExW(WS_EX_DLGMODALFRAME, L"#32770",
+                                    Tr(L"命令行设置", L"Console settings").c_str(),
+                                    WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_VISIBLE,
+                                    100, 100, dlgW + 16, 262,
+                                    owner, nullptr, GetModuleHandleW(nullptr), nullptr);
+        if (!hDlg)
+            return;
+
+        struct Item { const wchar_t *cls; const std::wstring *text; DWORD style; int x, y, w, h; int id; };
         Item items[] = {
-            {L"STATIC", lblRows, WS_CHILD | WS_VISIBLE, 18, 20, 92, 16, 0},
-            {L"EDIT", lblRows, WS_CHILD | WS_VISIBLE | ES_NUMBER | ES_AUTOHSCROLL, 118, 17, 70, 22, 1001},
-            {L"STATIC", lblCols, WS_CHILD | WS_VISIBLE, 18, 52, 92, 16, 0},
-            {L"EDIT", lblCols, WS_CHILD | WS_VISIBLE | ES_NUMBER | ES_AUTOHSCROLL, 118, 49, 70, 22, 1002},
-            {L"STATIC", lblFont, WS_CHILD | WS_VISIBLE, 18, 84, 92, 16, 0},
-            {L"EDIT", lblFont, WS_CHILD | WS_VISIBLE | ES_NUMBER | ES_AUTOHSCROLL, 118, 81, 70, 22, 1003},
-            {L"BUTTON", lblColor, WS_CHILD | WS_VISIBLE | BS_AUTOCHECKBOX, 18, 116, 260, 22, 1004},
-            {L"STATIC", hint, WS_CHILD | WS_VISIBLE, 18, 142, 280, 16, 0},
+            {L"STATIC", &lblRows, WS_CHILD | WS_VISIBLE, 18, 20, lblW, 16, 0},
+            {L"EDIT", &lblRows, WS_CHILD | WS_VISIBLE | ES_NUMBER | ES_AUTOHSCROLL, editX, 17, editW, 22, 1001},
+            {L"STATIC", &lblCols, WS_CHILD | WS_VISIBLE, 18, 52, lblW, 16, 0},
+            {L"EDIT", &lblCols, WS_CHILD | WS_VISIBLE | ES_NUMBER | ES_AUTOHSCROLL, editX, 49, editW, 22, 1002},
+            {L"STATIC", &lblFont, WS_CHILD | WS_VISIBLE, 18, 84, lblW, 16, 0},
+            {L"EDIT", &lblFont, WS_CHILD | WS_VISIBLE | ES_NUMBER | ES_AUTOHSCROLL, editX, 81, editW, 22, 1003},
+            {L"BUTTON", &lblColor, WS_CHILD | WS_VISIBLE | BS_AUTOCHECKBOX, 18, 116, colorW, 22, 1004},
+            {L"STATIC", &hint, WS_CHILD | WS_VISIBLE, 18, 144, hintW, 16, 0},
         };
         for (const Item &it : items)
         {
             const DWORD ex = (it.cls[0] == L'E') ? WS_EX_CLIENTEDGE : 0;
-            HWND h = CreateWindowExW(ex, it.cls, it.text.c_str(), it.style,
+            HWND h = CreateWindowExW(ex, it.cls, it.text->c_str(), it.style,
                                      it.x, it.y, it.w, it.h, hDlg,
                                      reinterpret_cast<HMENU>(static_cast<INT_PTR>(it.id)), nullptr, nullptr);
             if (h)
                 SendMessageW(h, WM_SETFONT, reinterpret_cast<WPARAM>(hFont), TRUE);
         }
+        const int btnX = (dlgW - btnRowW) / 2;
         CreateWindowExW(0, L"BUTTON", Tr(L"确定", L"OK").c_str(),
-                        WS_CHILD | WS_VISIBLE | BS_DEFPUSHBUTTON, 62, 176, 88, 26, hDlg,
+                        WS_CHILD | WS_VISIBLE | BS_DEFPUSHBUTTON, btnX, 178, okW, 26, hDlg,
                         reinterpret_cast<HMENU>(IDOK), nullptr, nullptr);
         CreateWindowExW(0, L"BUTTON", Tr(L"取消", L"Cancel").c_str(),
-                        WS_CHILD | WS_VISIBLE, 168, 176, 88, 26, hDlg,
+                        WS_CHILD | WS_VISIBLE, btnX + okW + 16, 178, cancelW, 26, hDlg,
                         reinterpret_cast<HMENU>(IDCANCEL), nullptr, nullptr);
         for (HWND h = GetWindow(hDlg, GW_CHILD); h; h = GetWindow(h, GW_HWNDNEXT))
             SendMessageW(h, WM_SETFONT, reinterpret_cast<WPARAM>(hFont), TRUE);
@@ -1421,11 +1439,42 @@ namespace
         }
     }
 
+    // cmd.exe 不认 POSIX 风格的 "./"：`cmd /C ./a.exe` 会报「'.' 不是内部或外部命令」。
+    // 这里在每个命令词开头把 "./" 换成 ".\"，其余原样保留（"a/b" 这类参数里的斜杠不动）。
+    std::wstring NormalizePosixPaths(const std::wstring &cmd)
+    {
+        std::wstring out;
+        out.reserve(cmd.size() + 8);
+        for (size_t i = 0; i < cmd.size(); ++i)
+        {
+            const wchar_t c = cmd[i];
+            const bool atTokenStart = out.empty() || iswspace(out.back()) ||
+                                      out.back() == L'"' || out.back() == L'(' ||
+                                      out.back() == L'\'';
+            if (c == L'.' && i + 1 < cmd.size() && cmd[i + 1] == L'/' && atTokenStart)
+            {
+                out += L".\\";
+                ++i; // 跳过那个 '/'
+                continue;
+            }
+            out += c;
+        }
+        return out;
+    }
+
     void RunCommandAsync(const std::wstring &command, const std::wstring &dir)
     {
         RunJob *job = new RunJob();
         job->hwnd = g_con.hwnd;
-        job->cmdline = L"cmd.exe /C " + command;
+        // cmd /C 有个坑：命令行以引号开头时它会把首尾引号剥掉，
+        // "C:\Program Files\x\python.exe" "a.py" 就变成 C:\Program ... 找不到命令。
+        // 用 /S 并把整条命令再包一层引号，剥掉外层后原样的带引号命令还留着。
+        const std::wstring cmd = NormalizePosixPaths(command);
+        const size_t firstqc = cmd.find_first_not_of(L' ');
+        if (firstqc != std::wstring::npos && cmd[firstqc] == L'"')
+            job->cmdline = L"cmd.exe /S /C \"" + cmd + L"\"";
+        else
+            job->cmdline = L"cmd.exe /C " + cmd;
         job->dir = dir;
         job->job = CreateJobObjectW(nullptr, nullptr);
         job->outRead = nullptr;
@@ -2114,9 +2163,17 @@ namespace
                 if (!g_con.findMode)
                 {
                     const int promptLen = static_cast<int>(g_con.cwd.size()) + 1;
-                    int idx = (x - g_con.padX) / (g_con.cellW ? g_con.cellW : 8) - promptLen;
-                    idx = ClampInt(idx, 0, static_cast<int>(g_con.input.size()));
-                    g_con.caret = idx;
+                    const int cellW = g_con.cellW ? g_con.cellW : 8;
+                    const int cell = (x - g_con.padX) / cellW - promptLen;
+                    int idx = ClampInt(cell, 0, static_cast<int>(g_con.input.size()));
+                    // 和编辑器一致：点在某个字符的左半边→插到它前面，右半边→插到它后面
+                    if (idx >= 0 && idx < static_cast<int>(g_con.input.size()))
+                    {
+                        const int leftPx = g_con.padX + (promptLen + idx) * cellW;
+                        if (x >= leftPx + cellW / 2)
+                            ++idx;
+                    }
+                    g_con.caret = ClampInt(idx, 0, static_cast<int>(g_con.input.size()));
                     RedrawConsole();
                 }
                 return 0;
@@ -2617,17 +2674,32 @@ void ConsoleShowSettings(HWND owner)
     ShowSettingsDialog(g_con.hwnd ? g_con.hwnd : owner);
 }
 
-void ConsoleRunBuiltExe(const std::wstring &exePath)
+// 在命令行窗口里执行一条命令：窗口没开就先开，工作目录切到 dir。
+static void RunningAppend(const std::wstring &cmdLine, const std::wstring &dir)
 {
     ConsoleShow(g_hwndMain);
     if (!ConsoleIsOpen())
         return;
-    std::wstring dir = DirOfFile(exePath);
     if (!dir.empty())
         g_con.cwd = dir;
-    const std::wstring quoted = L"\"" + exePath + L"\"";
-    SplitAppend(g_con.cwd + L">" + quoted + L"\r\n");
+    SplitAppend(g_con.cwd + L">" + cmdLine + L"\r\n");
     g_con.running = true;
-    RunCommandAsync(quoted, g_con.cwd);
+    RunCommandAsync(cmdLine, g_con.cwd);
     RedrawConsole();
+}
+
+void ConsoleRunBuiltExe(const std::wstring &exePath)
+{
+    const std::wstring quoted = L"\"" + exePath + L"\"";
+    RunningAppend(quoted, DirOfFile(exePath));
+}
+
+// 「运行并打开」：python / node / php 这类不用编译的语言，把解释器命令
+// 原样丢进命令行窗口跑，输出实时刷在命令行里，和手敲一条命令等价。
+void ConsoleRunLine(const std::wstring &cmdLine)
+{
+    std::wstring dir;
+    if (!g_state.filePath.empty())
+        dir = DirOfFile(g_state.filePath);
+    RunningAppend(cmdLine, dir);
 }

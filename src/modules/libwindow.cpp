@@ -11,6 +11,7 @@
 #include "libsource.h"
 #include "netlib.h"
 #include "theme.h"
+#include "textfit.h"
 
 #include <windows.h>
 #include <algorithm>
@@ -79,6 +80,8 @@ struct LibState
 
     LibLang lang = LibLang::Cpp;
     std::vector<LibEntry> items[2];
+    // 完整列表（网络来的）；items 是"上次拉取记录 + 完整列表"的展示版
+    std::vector<LibEntry> base[2];
     bool loaded[2] = {false, false};
     std::vector<long> latencies[2];
     std::vector<size_t> view;
@@ -160,6 +163,50 @@ void SetStatus(LibState *st, const std::wstring &text)
     st->status = text;
     if (st->hwnd)
         InvalidateRect(st->hwnd, nullptr, FALSE);
+}
+
+std::wstring NowStamp()
+{
+    SYSTEMTIME t = {};
+    GetLocalTime(&t);
+    wchar_t buf[32] = {};
+    swprintf_s(buf, L"%02d-%02d %02d:%02d", t.wMonth, t.wDay, t.wHour, t.wMinute);
+    return std::wstring(buf);
+}
+
+// 把"上次拉取记录"顶在列表最前面，网络列表还没回来时也不会空白一片。
+void ApplyRecent(LibState *st, int langIdx)
+{
+    std::vector<LibEntry> all;
+    const std::vector<LibPullRecord> recs = LibLoadPulls(static_cast<LibLang>(langIdx));
+    std::vector<std::wstring> seen;
+    for (const LibPullRecord &r : recs)
+    {
+        bool dup = false;
+        for (const std::wstring &s : seen)
+            if (s == r.name)
+            {
+                dup = true;
+                break;
+            }
+        if (!dup)
+            for (const LibEntry &b : st->base[langIdx])
+                if (b.name == r.name)
+                {
+                    dup = true;
+                    break;
+                }
+        if (dup)
+            continue;
+        seen.push_back(r.name);
+        LibEntry e;
+        e.name = r.name;
+        e.version = r.version;
+        e.summary = L"上次拉取 · " + r.when + (r.note.empty() ? std::wstring() : L" · " + r.note);
+        all.push_back(e);
+    }
+    all.insert(all.end(), st->base[langIdx].begin(), st->base[langIdx].end());
+    st->items[langIdx] = std::move(all);
 }
 
 void PostStatus(HWND target, const std::wstring &text)
@@ -655,10 +702,20 @@ void OnProgress(void *raw, unsigned long long got, unsigned long long total)
 
 void StartDownload(HWND target, LibLang lang, LibEntry entry);
 
+std::atomic<int> g_busyTasks{0};
+
+// 线程里不管从哪条路返回都要把计数减回去
+struct BusyGuard
+{
+    BusyGuard() { g_busyTasks.fetch_add(1); }
+    ~BusyGuard() { g_busyTasks.fetch_sub(1); }
+};
+
 void StartDownload(HWND target, LibLang lang, LibEntry entry)
 {
     auto alive = g_alive;
     std::thread([target, lang, entry, alive]() {
+        BusyGuard busy;
         const std::wstring base = BaseOf(lang);
         PostStatus(target, L"正在解析 " + entry.name + L" 的下载地址…");
 
@@ -710,6 +767,7 @@ void StartDownload(HWND target, LibLang lang, LibEntry entry)
             LogLib(L"download fail: " + tryUrl + L" -> " + derr);
         }
         std::wstring msg;
+        std::wstring pullNote;
         if (ok)
         {
             WIN32_FILE_ATTRIBUTE_DATA fad = {};
@@ -718,12 +776,71 @@ void StartDownload(HWND target, LibLang lang, LibEntry entry)
                 static_cast<unsigned long long>(fad.nFileSizeHigh) << 32 | fad.nFileSizeLow;
             msg = L"下载完成：" + fileName + L"（" + FormatSize(size) + L"）";
             LogLib(L"download ok: " + usedUrl);
+
+            // 下完就解开，压缩包留在盘上只会让人以为"能直接用了"。
+            const bool wheel = fileName.size() > 4 &&
+                               _wcsicmp(fileName.c_str() + fileName.size() - 4, L".whl") == 0;
+            if (wheel)
+            {
+                msg = L"已下载：" + fileName + L"（.whl 不用解压，pip install 后才能 import）";
+                pullNote = L"whl 已下载";
+            }
+            else
+            {
+                const std::wstring ver = entry.version.empty() ? L"latest" : entry.version;
+                const std::wstring leaf = LibSafeName(entry.name + L"-" + ver);
+                const std::wstring dest = dir + L"\\" + leaf;
+                PostStatus(target, L"正在解压 " + fileName + L"…");
+                std::wstring xerr;
+                if (LibExtractArchive(path, dest, xerr))
+                {
+                    DeleteFileW(path.c_str());
+                    msg = L"下载并解压完成：" + leaf;
+                    pullNote = (lang == LibLang::Cpp) ? L"仅解压" : L"已解压";
+                    LogLib(L"extract ok: " + dest);
+
+                    if (lang == LibLang::Cpp)
+                    {
+                        PostStatus(target, L"正在构建 " + entry.name + L"…（编译时间可能较长）");
+                        std::wstring boutDir, berr;
+                        if (LibBuildArtifacts(dest, entry.name, entry.version, boutDir, berr))
+                        {
+                            msg = L"已构建：" + boutDir;
+                            pullNote = LibSafeName(entry.name + L"-" +
+                                                   (entry.version.empty() ? std::wstring(L"latest")
+                                                                          : entry.version));
+                            LogLib(L"build ok: " + boutDir);
+                        }
+                        else
+                        {
+                            msg = L"已解压，但没构建成功：" + berr;
+                            pullNote = L"仅解压";
+                            LogLib(L"build fail: " + berr);
+                        }
+                    }
+                }
+                else
+                {
+                    msg = L"下载完成但解压失败：" + xerr;
+                    LogLib(L"extract fail: " + xerr);
+                }
+            }
         }
         else
         {
             msg = L"下载失败：" + derr;
         }
         auto *p = new std::wstring(msg);
+        if (ok)
+        {
+            // 记一笔"上次拉取"，下次开窗口先把它顶在列表最上面
+            LibPullRecord rec;
+            rec.name = entry.name;
+            rec.version = entry.version;
+            rec.when = NowStamp();
+            rec.note = pullNote;
+            LibAppendPull(lang, rec);
+        }
         if (!PostMessageW(target, kMsgDone, ok ? 1 : 0, reinterpret_cast<LPARAM>(p)))
             delete p;
     }).detach();
@@ -827,6 +944,13 @@ LRESULT CALLBACK LibProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
             SendMessageW(child, WM_SETFONT, reinterpret_cast<WPARAM>(st->uiFont), TRUE);
 
         LayoutChildren(hwnd, st);
+        // 先拿上次拉取的记录把列表填上，别让用户对着空白等网络
+        ApplyRecent(st, 0);
+        ApplyRecent(st, 1);
+        RebuildView(st);
+        if (!st->items[0].empty())
+            st->status = L"上次拉取记录 " + std::to_wstring(st->items[0].size()) +
+                         L" 条，正在刷新完整列表…";
         return 0;
     }
     case WM_SIZE:
@@ -893,7 +1017,7 @@ LRESULT CALLBACK LibProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
             if (!st->loaded[0])
                 StartListJob(hwnd, LibLang::Cpp, false, LibSelectedSource(LibLang::Cpp) < 0);
             else
-                SetStatus(st, L"已载入 " + std::to_wstring(st->items[0].size()) + L" 个 vcpkg 端口");
+                SetStatus(st, L"已载入 " + std::to_wstring((st->base[0].empty() ? st->items[0].size() : st->base[0].size())) + L" 个 vcpkg 端口");
             InvalidateRect(hwnd, nullptr, FALSE);
             return 0;
         }
@@ -908,7 +1032,7 @@ LRESULT CALLBACK LibProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
             if (!st->loaded[1])
                 StartListJob(hwnd, LibLang::Python, false, LibSelectedSource(LibLang::Python) < 0);
             else
-                SetStatus(st, L"已载入 " + std::to_wstring(st->items[1].size()) + L" 个 PyPI 包");
+                SetStatus(st, L"已载入 " + std::to_wstring((st->base[1].empty() ? st->items[1].size() : st->base[1].size())) + L" 个 PyPI 包");
             InvalidateRect(hwnd, nullptr, FALSE);
             return 0;
         }
@@ -953,13 +1077,14 @@ LRESULT CALLBACK LibProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
         const int langIdx = static_cast<int>(wParam);
         // The worker filled the cache; reload it from disk-backed API is costly,
         // so ask the loader once more only when the memory copy is empty.
-        if (st->items[langIdx].empty())
+        if (st->base[langIdx].empty())
         {
             std::vector<LibEntry> list;
             std::wstring err;
             if (LibLoadList(static_cast<LibLang>(langIdx), BaseOf(static_cast<LibLang>(langIdx)), list, err, false))
-                st->items[langIdx] = std::move(list);
+                st->base[langIdx] = std::move(list);
         }
+        ApplyRecent(st, langIdx);
         st->loaded[langIdx] = true;
         RefreshSourceText(st);
         if (static_cast<int>(st->lang) == langIdx)
@@ -989,6 +1114,25 @@ LRESULT CALLBACK LibProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
             st->downloading = -1;
             if (text)
                 st->status = *text;
+            if (wParam == 1)
+            {
+                // 记录已经落盘；把当前列表刷新一遍，并保持选中状态
+                const int langIdx = static_cast<int>(st->lang);
+                std::wstring keep;
+                if (st->sel >= 0 && st->sel < static_cast<int>(st->view.size()))
+                    keep = ItemsOf(st)[st->view[static_cast<size_t>(st->sel)]].name;
+                ApplyRecent(st, langIdx);
+                RebuildView(st);
+                for (size_t i = 0; i < st->view.size(); ++i)
+                {
+                    if (!keep.empty() &&
+                        ItemsOf(st)[st->view[i]].name == keep)
+                    {
+                        st->sel = static_cast<int>(i);
+                        break;
+                    }
+                }
+            }
             InvalidateRect(hwnd, nullptr, FALSE);
         }
         return 0;
@@ -1107,6 +1251,144 @@ void EnsureClasses()
 }
 
 } // namespace
+
+int LibBusyTaskCount()
+{
+    return g_busyTasks.load();
+}
+
+/* ------------------------------------------------------------------ */
+/*  关程序时还有下载任务没结束：三选一                                  */
+/* ------------------------------------------------------------------ */
+
+namespace
+{
+
+const wchar_t *kCloseDlgClass = L"QingxiCloseTaskDlg";
+int g_closeChoice = 0;
+
+// 由 LibAskCloseChoice 量好再传进来，WM_CREATE 只按数摆控件，保证任何字体/DPI 下都不截断
+struct CloseDlgLayout
+{
+    int textW;
+    int b1W;
+    int b2W;
+    int b3W;
+    int gap;
+};
+
+LRESULT CALLBACK CloseDlgProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
+{
+    switch (msg)
+    {
+    case WM_CREATE:
+    {
+        const CREATESTRUCTW *cs = reinterpret_cast<const CREATESTRUCTW *>(lParam);
+        const CloseDlgLayout *L = static_cast<const CloseDlgLayout *>(cs->lpCreateParams);
+        HFONT font = UiFont();
+        HWND t1 = CreateWindowExW(0, L"STATIC", L"有下载任务未完成请选择操作：", WS_CHILD | WS_VISIBLE,
+                                  16, 18, L->textW, 22, hwnd, nullptr, nullptr, nullptr);
+        HWND t2 = CreateWindowExW(0, L"STATIC",
+                                  L"直接关闭会丢掉没下完的文件；后台继续会在任务结束后自动退出。",
+                                  WS_CHILD | WS_VISIBLE, 16, 44, L->textW, 20, hwnd, nullptr, nullptr,
+                                  nullptr);
+        int x = 16;
+        HWND b1 = CreateWindowExW(0, L"BUTTON", L"取消关闭", WS_CHILD | WS_VISIBLE | BS_DEFPUSHBUTTON,
+                                  x, 82, L->b1W, 30, hwnd, reinterpret_cast<HMENU>(1), nullptr, nullptr);
+        x += L->b1W + L->gap;
+        HWND b2 = CreateWindowExW(0, L"BUTTON", L"直接关闭", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
+                                  x, 82, L->b2W, 30, hwnd, reinterpret_cast<HMENU>(2), nullptr, nullptr);
+        x += L->b2W + L->gap;
+        HWND b3 = CreateWindowExW(0, L"BUTTON", L"后台继续直到结束",
+                                  WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON, x, 82, L->b3W, 30, hwnd,
+                                  reinterpret_cast<HMENU>(3), nullptr, nullptr);
+        for (HWND c : {t1, t2, b1, b2, b3})
+            SendMessageW(c, WM_SETFONT, reinterpret_cast<WPARAM>(font), TRUE);
+        SetFocus(b1);
+        return 0;
+    }
+    case WM_COMMAND:
+    {
+        const int id = LOWORD(wParam);
+        if (id >= 1 && id <= 3)
+        {
+            g_closeChoice = id == 1 ? 0 : (id == 2 ? 1 : 2);
+            PostMessageW(hwnd, WM_CLOSE, 0, 0);
+        }
+        return 0;
+    }
+    case WM_KEYDOWN:
+        if (wParam == VK_ESCAPE)
+            PostMessageW(hwnd, WM_CLOSE, 0, 0);
+        return 0;
+    case WM_CLOSE:
+        DestroyWindow(hwnd);
+        return 0;
+    }
+    return DefWindowProcW(hwnd, msg, wParam, lParam);
+}
+
+} // namespace
+
+int LibAskCloseChoice(HWND owner)
+{
+    static bool registered = false;
+    if (!registered)
+    {
+        registered = true;
+        WNDCLASSEXW wc = {};
+        wc.cbSize = sizeof(wc);
+        wc.lpfnWndProc = CloseDlgProc;
+        wc.hInstance = GetModuleHandleW(nullptr);
+        wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
+        wc.hbrBackground = reinterpret_cast<HBRUSH>(COLOR_BTNFACE + 1);
+        wc.lpszClassName = kCloseDlgClass;
+        RegisterClassExW(&wc);
+    }
+
+    g_closeChoice = 0;
+    RECT ro = {0, 0, 0, 0};
+    if (owner)
+        GetWindowRect(owner, &ro);
+
+    HFONT font = UiFont();
+    CloseDlgLayout L = {};
+    L.textW = (std::max)(FitLabelWidth(font, L"有下载任务未完成请选择操作：", 8),
+                         FitLabelWidth(font, L"直接关闭会丢掉没下完的文件；后台继续会在任务结束后自动退出。", 8));
+    L.b1W = FitButtonWidth(font, L"取消关闭", 26, 110);
+    L.b2W = FitButtonWidth(font, L"直接关闭", 26, 110);
+    L.b3W = FitButtonWidth(font, L"后台继续直到结束", 26, 110);
+    L.gap = 12;
+    int contentW = 16 + L.textW + 16;
+    const int rowW = 16 + L.b1W + L.gap + L.b2W + L.gap + L.b3W + 16;
+    if (rowW > contentW)
+        contentW = rowW;
+    const int w = contentW + 16, h = 168;
+    const int x = ro.left + ((ro.right - ro.left) - w) / 2;
+    const int y = ro.top + ((ro.bottom - ro.top) - h) / 2;
+    HWND dlg = CreateWindowExW(WS_EX_DLGMODALFRAME, kCloseDlgClass, L"关闭晴溪notepad",
+                               WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_CLIPCHILDREN, x, y, w, h,
+                               owner, nullptr, GetModuleHandleW(nullptr), &L);
+    if (!dlg)
+        return 0;
+
+    if (owner)
+        EnableWindow(owner, FALSE);
+    ShowWindow(dlg, SW_SHOW);
+    SetForegroundWindow(dlg);
+    MSG msg;
+    while (IsWindow(dlg) && GetMessageW(&msg, nullptr, 0, 0) > 0)
+    {
+        if (!IsDialogMessageW(dlg, &msg))
+        {
+            TranslateMessage(&msg);
+            DispatchMessageW(&msg);
+        }
+    }
+    if (owner)
+        EnableWindow(owner, TRUE);
+    return g_closeChoice;
+}
 
 void ShowLibraryWindow(HWND parent)
 {

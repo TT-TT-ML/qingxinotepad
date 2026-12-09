@@ -37,3 +37,32 @@ std::wstring LibDownloadDir(LibLang lang);
 
 // Folder holding the fetched lists.
 std::wstring LibCacheDir();
+
+// 解压下载下来的库压缩包（zip / tar.gz / tar.xz / tgz …），解到 destDir。
+// 只处理系统 tar.exe 认识且库包常用的格式；遇到 .7z 之类返回 false 并给原因。
+bool LibExtractArchive(const std::wstring &archive, const std::wstring &destDir,
+                       std::wstring &err);
+
+// 把库名/版本整理成能当目录名的样子（去掉 \ / : * ? " < > | 和首尾点/空格）。
+std::wstring LibSafeName(const std::wstring &s);
+
+// 成品目录：<程序目录>\bin\bin_lib（程序目录写不动时退到数据目录同名结构）。
+std::wstring LibArtifactDir();
+
+// C++ 库自动构建：CMake 工程就配置 + 编译 + 安装到 bin\bin_lib\<库名-版本>\，
+// 纯头文件库直接拷到 include\。outDir 回传成品目录，err 回传失败原因。
+bool LibBuildArtifacts(const std::wstring &srcDir, const std::wstring &name,
+                       const std::wstring &version, std::wstring &outDir, std::wstring &err);
+
+// 上次拉取记录：名字、版本、时间（MM-DD HH:MM）、结果说明（成品目录或失败原因）。
+struct LibPullRecord
+{
+    std::wstring name;
+    std::wstring version;
+    std::wstring when;
+    std::wstring note;
+};
+
+// 按语言读写 libs\<lang>\pulls.txt，最新的在前，最多留 40 条。
+std::vector<LibPullRecord> LibLoadPulls(LibLang lang);
+void LibAppendPull(LibLang lang, const LibPullRecord &rec);
