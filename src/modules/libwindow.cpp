@@ -11,6 +11,7 @@
 #include "libsource.h"
 #include "netlib.h"
 #include "theme.h"
+#include "textfit.h"
 
 #include <windows.h>
 #include <algorithm>
@@ -1266,25 +1267,40 @@ namespace
 const wchar_t *kCloseDlgClass = L"QingxiCloseTaskDlg";
 int g_closeChoice = 0;
 
+// 由 LibAskCloseChoice 量好再传进来，WM_CREATE 只按数摆控件，保证任何字体/DPI 下都不截断
+struct CloseDlgLayout
+{
+    int textW;
+    int b1W;
+    int b2W;
+    int b3W;
+    int gap;
+};
+
 LRESULT CALLBACK CloseDlgProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
 {
     switch (msg)
     {
     case WM_CREATE:
     {
-        HFONT font = reinterpret_cast<HFONT>(GetStockObject(DEFAULT_GUI_FONT));
+        const CREATESTRUCTW *cs = reinterpret_cast<const CREATESTRUCTW *>(lParam);
+        const CloseDlgLayout *L = static_cast<const CloseDlgLayout *>(cs->lpCreateParams);
+        HFONT font = UiFont();
         HWND t1 = CreateWindowExW(0, L"STATIC", L"有下载任务未完成请选择操作：", WS_CHILD | WS_VISIBLE,
-                                  16, 18, 486, 22, hwnd, nullptr, nullptr, nullptr);
+                                  16, 18, L->textW, 22, hwnd, nullptr, nullptr, nullptr);
         HWND t2 = CreateWindowExW(0, L"STATIC",
                                   L"直接关闭会丢掉没下完的文件；后台继续会在任务结束后自动退出。",
-                                  WS_CHILD | WS_VISIBLE, 16, 44, 486, 20, hwnd, nullptr, nullptr,
+                                  WS_CHILD | WS_VISIBLE, 16, 44, L->textW, 20, hwnd, nullptr, nullptr,
                                   nullptr);
+        int x = 16;
         HWND b1 = CreateWindowExW(0, L"BUTTON", L"取消关闭", WS_CHILD | WS_VISIBLE | BS_DEFPUSHBUTTON,
-                                  59, 82, 110, 30, hwnd, reinterpret_cast<HMENU>(1), nullptr, nullptr);
+                                  x, 82, L->b1W, 30, hwnd, reinterpret_cast<HMENU>(1), nullptr, nullptr);
+        x += L->b1W + L->gap;
         HWND b2 = CreateWindowExW(0, L"BUTTON", L"直接关闭", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
-                                  177, 82, 110, 30, hwnd, reinterpret_cast<HMENU>(2), nullptr, nullptr);
+                                  x, 82, L->b2W, 30, hwnd, reinterpret_cast<HMENU>(2), nullptr, nullptr);
+        x += L->b2W + L->gap;
         HWND b3 = CreateWindowExW(0, L"BUTTON", L"后台继续直到结束",
-                                  WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON, 295, 82, 166, 30, hwnd,
+                                  WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON, x, 82, L->b3W, 30, hwnd,
                                   reinterpret_cast<HMENU>(3), nullptr, nullptr);
         for (HWND c : {t1, t2, b1, b2, b3})
             SendMessageW(c, WM_SETFONT, reinterpret_cast<WPARAM>(font), TRUE);
@@ -1334,12 +1350,25 @@ int LibAskCloseChoice(HWND owner)
     RECT ro = {0, 0, 0, 0};
     if (owner)
         GetWindowRect(owner, &ro);
-    const int w = 520, h = 168;
+
+    HFONT font = UiFont();
+    CloseDlgLayout L = {};
+    L.textW = (std::max)(FitLabelWidth(font, L"有下载任务未完成请选择操作：", 8),
+                         FitLabelWidth(font, L"直接关闭会丢掉没下完的文件；后台继续会在任务结束后自动退出。", 8));
+    L.b1W = FitButtonWidth(font, L"取消关闭", 26, 110);
+    L.b2W = FitButtonWidth(font, L"直接关闭", 26, 110);
+    L.b3W = FitButtonWidth(font, L"后台继续直到结束", 26, 110);
+    L.gap = 12;
+    int contentW = 16 + L.textW + 16;
+    const int rowW = 16 + L.b1W + L.gap + L.b2W + L.gap + L.b3W + 16;
+    if (rowW > contentW)
+        contentW = rowW;
+    const int w = contentW + 16, h = 168;
     const int x = ro.left + ((ro.right - ro.left) - w) / 2;
     const int y = ro.top + ((ro.bottom - ro.top) - h) / 2;
     HWND dlg = CreateWindowExW(WS_EX_DLGMODALFRAME, kCloseDlgClass, L"关闭晴溪notepad",
                                WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_CLIPCHILDREN, x, y, w, h,
-                               owner, nullptr, GetModuleHandleW(nullptr), nullptr);
+                               owner, nullptr, GetModuleHandleW(nullptr), &L);
     if (!dlg)
         return 0;
 

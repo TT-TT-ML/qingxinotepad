@@ -30,3 +30,4 @@ _console_test/
 build_v/
 build_check/
 .scratch/
+src/data/UnicodeData.txt

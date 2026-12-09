@@ -3,6 +3,8 @@
 #include "core/globals.h"
 #include "theme.h"
 #include "resource.h"
+#include "textfit.h"
+#include "lang/lang.h"
 #include <commdlg.h>
 #include <uxtheme.h>
 #include <algorithm>
@@ -317,11 +319,22 @@ static INT_PTR CALLBACK OpacityDlgProc(HWND hDlg, UINT msg, WPARAM wParam, LPARA
     case WM_INITDIALOG:
     {
         ApplyBackgroundDialogDarkMode(hDlg);
-        HFONT hFont = reinterpret_cast<HFONT>(GetStockObject(DEFAULT_GUI_FONT));
-        CreateWindowExW(0, L"STATIC", L"Opacity (0-100%):", WS_CHILD | WS_VISIBLE, 10, 15, 110, 20, hDlg, nullptr, nullptr, nullptr);
-        hEdit = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"", WS_CHILD | WS_VISIBLE | ES_NUMBER, 125, 12, 60, 22, hDlg, reinterpret_cast<HMENU>(1001), nullptr, nullptr);
-        CreateWindowExW(0, L"BUTTON", L"OK", WS_CHILD | WS_VISIBLE | BS_DEFPUSHBUTTON, 55, 50, 70, 26, hDlg, reinterpret_cast<HMENU>(IDOK), nullptr, nullptr);
-        CreateWindowExW(0, L"BUTTON", L"Cancel", WS_CHILD | WS_VISIBLE, 135, 50, 70, 26, hDlg, reinterpret_cast<HMENU>(IDCANCEL), nullptr, nullptr);
+        const auto &lang = GetLangStrings();
+        HFONT hFont = UiFont();
+        const int lblW = FitLabelWidth(hFont, lang.dialogOpacityLabel, 10);
+        const int okW = FitButtonWidth(hFont, lang.dialogOK, 30, 70);
+        const int cancelW = FitButtonWidth(hFont, lang.dialogCancel, 30, 70);
+        const int editX = 12 + lblW + 6;
+        const int btnRowW = okW + 12 + cancelW;
+        const int needW = (std::max)(editX + 60 + 16, btnRowW + 40);
+        if (needW + 16 > 270)
+            SetWindowPos(hDlg, nullptr, 0, 0, needW + 16, 142, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+        CreateWindowExW(0, L"STATIC", lang.dialogOpacityLabel.c_str(), WS_CHILD | WS_VISIBLE, 12, 15, lblW, 20, hDlg, nullptr, nullptr, nullptr);
+        hEdit = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"", WS_CHILD | WS_VISIBLE | ES_NUMBER, editX, 12, 60, 22, hDlg, reinterpret_cast<HMENU>(1001), nullptr, nullptr);
+        const int btnY = 50;
+        const int btnX = (needW - btnRowW) / 2;
+        CreateWindowExW(0, L"BUTTON", lang.dialogOK.c_str(), WS_CHILD | WS_VISIBLE | BS_DEFPUSHBUTTON, btnX, btnY, okW, 26, hDlg, reinterpret_cast<HMENU>(IDOK), nullptr, nullptr);
+        CreateWindowExW(0, L"BUTTON", lang.dialogCancel.c_str(), WS_CHILD | WS_VISIBLE, btnX + okW + 12, btnY, cancelW, 26, hDlg, reinterpret_cast<HMENU>(IDCANCEL), nullptr, nullptr);
         for (HWND h = GetWindow(hDlg, GW_CHILD); h; h = GetWindow(h, GW_HWNDNEXT))
             SendMessageW(h, WM_SETFONT, reinterpret_cast<WPARAM>(hFont), TRUE);
         int pct = g_state.background.opacity * 100 / 255;
@@ -383,8 +396,19 @@ static INT_PTR CALLBACK OpacityDlgProc(HWND hDlg, UINT msg, WPARAM wParam, LPARA
 
 void ViewBackgroundOpacity()
 {
-    HWND hDlg = CreateWindowExW(WS_EX_DLGMODALFRAME, L"#32770", L"Background Opacity",
-                                WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_VISIBLE, 300, 300, 270, 120,
+    const auto &lang = GetLangStrings();
+    // 标签形如「Deckkraft (10-100%):」，做窗口标题时砍掉括号部分和结尾冒号
+    std::wstring title = lang.dialogOpacityLabel;
+    const size_t br = title.find(L'(');
+    if (br != std::wstring::npos)
+        title = title.substr(0, br);
+    while (!title.empty() && (title.back() == L' ' || title.back() == L':' || title.back() == L'\uff1a' ||
+                              title.back() == L'\u3000'))
+        title.pop_back();
+    if (title.empty())
+        title = lang.appName;
+    HWND hDlg = CreateWindowExW(WS_EX_DLGMODALFRAME, L"#32770", title.c_str(),
+                                WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_VISIBLE, 300, 300, 270, 142,
                                 g_hwndMain, nullptr, GetModuleHandleW(nullptr), nullptr);
     if (!hDlg)
         return;

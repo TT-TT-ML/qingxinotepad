@@ -30,6 +30,7 @@
 #include "modules/libwindow.h"
 #include "modules/toolchainui.h"
 #include "modules/syntax.h"
+#include "modules/symbolpad.h"
 #include "lang/lang.h"
 
 // ---- 单实例 ------------------------------------------------------------
@@ -573,6 +574,9 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
             // 打开自绘命令行窗口，工作目录跟随当前显示的文件
             ConsoleShow(g_hwndMain);
             break;
+        case IDM_VIEW_SYMBOLPAD:
+            ShowSymbolPad(g_hwndMain);
+            break;
         case IDM_CONSOLE_CLEAR:
             ConsoleClear();
             break;
@@ -607,6 +611,10 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
         case IDM_BUILD_TOOLCHAIN:
             // 编译环境：拉取 / 删除 / 自定义各语言的编译器
             ShowToolchainWindow(g_hwndMain);
+            break;
+        case IDM_BUILD_SETTINGS:
+            // 编译设置：逐语言查看 / 修改编译命令行
+            BuildShowSettings();
             break;
         default:
             if (cmd >= IDM_BUILD_LANG_BASE && cmd < IDM_BUILD_LANG_BASE + LanguageCount())

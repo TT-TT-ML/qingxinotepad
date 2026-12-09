@@ -1,4 +1,4 @@
-# 晴溪notepad · Qingxi Notepad 1.6.9
+# 晴溪notepad · Qingxi Notepad 1.7.0
 
 轻量、原生的 Windows 文本 / 代码编辑器，用 C++17 + Win32 API 手写，**界面全部自绘**，不依赖 RichEdit / Qt / .NET，单文件 exe 无第三方运行时。
 
@@ -10,13 +10,13 @@ A lightweight native Windows text & code editor written in C++17 with the Win32 
 
 | 渠道 | 地址 |
 | --- | --- |
-| 官方下载中心 | <https://ttqx.cc.cd/d/> → 「晴溪notepad文本编辑器 / 1.6.9」 |
-| 安装版直链 | <https://ttqx.cc.cd/d/get/%E6%99%B4%E6%BA%AAnotepad%E6%96%87%E6%9C%AC%E7%BC%96%E8%BE%91%E5%99%A8/1.6.9/qingxinotepad_install.exe> |
-| 绿色版直链 | <https://ttqx.cc.cd/d/get/%E6%99%B4%E6%BA%AAnotepad%E6%96%87%E6%9C%AC%E7%BC%96%E8%BE%91%E5%99%A8/1.6.9/qingxinotepad-portable-1.6.9.zip> |
+| 官方下载中心 | <https://ttqx.cc.cd/d/> → 「晴溪notepad文本编辑器 / 1.7.0」 |
+| 安装版直链 | <https://ttqx.cc.cd/d/get/%E6%99%B4%E6%BA%AAnotepad%E6%96%87%E6%9C%AC%E7%BC%96%E8%BE%91%E5%99%A8/1.7.0/qingxinotepad_install.exe> |
+| 绿色版直链 | <https://ttqx.cc.cd/d/get/%E6%99%B4%E6%BA%AAnotepad%E6%96%87%E6%9C%AC%E7%BC%96%E8%BE%91%E5%99%A8/1.7.0/qingxinotepad-portable-1.7.0.zip> |
 | 源码 | 本仓库（`main` 分支） |
 
 - **安装版**：单个 `qingxinotepad_install.exe`，安装时可选要注册的文件关联扩展名。
-- **绿色版**：`qingxinotepad-portable-1.6.9.zip` 解压后直接运行 `qingxinotepad.exe`，配置写在 exe 同目录的 `qingxinotepad.ini`，不往系统里写任何东西。
+- **绿色版**：`qingxinotepad-portable-1.7.0.zip` 解压后直接运行 `qingxinotepad.exe`，配置写在 exe 同目录的 `qingxinotepad.ini`，不往系统里写任何东西。
 
 ## 功能
 
@@ -27,6 +27,7 @@ A lightweight native Windows text & code editor written in C++17 with the Win32 
 - 中文 / 阿拉伯文等宽字符按 2 列布局，混合排版与 RTL 菜单可用。
 - 按 `Down` 在折行块内直接跳到**下一逻辑行**（折行行属于同一行，不再逐视觉行爬）。
 - 自动换行是可选开关，在**格式 → 自动换行**（`Alt+W`）里勾选，状态记在注册表 `Software\LegacyNotepad\WordWrap`。
+- **符号键盘（`Ctrl+U`）**：内置 Unicode 全表 38415 个可见符号，10×5 网格、每格 30×30，按**编号或名称**搜索，悬停看全名，单击插入。
 
 **代码能力**
 - 语法高亮：C/C++、Python、JavaScript、HTML/CSS 等，含括号配对标记。
@@ -190,6 +191,9 @@ src/
     settings / file / ui / commands / editor
     libwindow / libcatalog / libsource / netlib  # 库窗口与下载
     presets     # 预置库函数/关键字表
+    textfit     # 按实测文字宽度排布控件（高 DPI 安全）
+    symbolpad   # Ctrl+U 符号键盘（Unicode 全表网格 + 编号/名称搜索）
+  data/         # unicode_symbols.txt：内嵌的紧凑符号表（编号<TAB>名称）
   main.cpp      # 窗口类、消息循环、模块装配
   notepad.rc    # 菜单、加速键、图标
 CMakeLists.txt
@@ -197,6 +201,12 @@ build_and_pack.ps1
 ```
 
 ## 版本历史
+
+### 1.7.0
+- **新增 `Ctrl+U` 符号键盘**：弹出一个小面板，把 Unicode 全表 38415 个可见符号按 **10 列 × 5 行、每格 30×30** 排成网格，格子内上半画字形、下半画 4 位十六进制编号，多出来的竖着滚。搜索框支持**编号或名称**：`2192`、`U+2192`、`0x2192` 直接按编号命中，`ARROW`、`HEART` 按名称子串命中；空查询列出 0020 起的全部。悬停或方向键移动时，状态栏和气泡显示完整名称（如 `U+2192   RIGHTWARDS ARROW`）。单击插入到光标处，回车插入、Esc 关闭，方向键 / PageUp / PageDown 移动并自动滚动。
+- **字形逐字符回退**：`Segoe UI Symbol` → `Microsoft YaHei UI` → `Segoe UI Emoji` 依次找，代理对（emoji）也支持。因为 GDI 拿不到彩色 emoji 的字形索引，判断能否显示改为「实画一遍再扫像素」，所以 emoji 以单色图形呈现而不是空白；三套字体都画不出来的才显示灰色 `?`，不假装有。
+- **符号表从 Unicode 官方拉取**：`https://www.unicode.org/Public/UCD/latest/ucd/UnicodeData.txt` → 去掉控制字符、私有区、组合/格式类等不可见项，压成 `编号<TAB>名称` 的紧凑表以 RCDATA 内嵌进 exe，运行期不联网。
+- **「编译设置」菜单项终于接线了**：`编译 → 编译设置…`（40094）以前是死代码，点了没反应；现在打开「编译器命令设置」，可以逐语言查看/修改编译命令行、`恢复默认`、`确定` 写回。对话框尺寸改成**按实测字体高度反推**（含非客户区），高 DPI 下底部按钮和占位符提示不再被切掉。
 
 ### 1.6.9
 - **关程序时如果还有下载/构建任务在跑，不再一声不响把任务干掉**：弹「有下载任务未完成请选择操作：」，三个按钮——**取消关闭**（什么都不做，继续用）、**直接关闭**（进程立即退出，没下完的文件留在原处，下次重拉）、**后台继续直到结束**（窗口藏起来，任务照跑，全部结束后程序自己退出；退出前如果还有没保存的文档，会照常弹保存提示）。

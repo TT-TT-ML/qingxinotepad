@@ -6,6 +6,7 @@
 #include "toolchainui.h"
 #include "toolchains.h"
 #include "compiler.h"
+#include "textfit.h"
 
 #include <windows.h>
 #include <shlobj.h>
@@ -499,18 +500,40 @@ static LRESULT CALLBACK PathPromptProc(HWND hwnd, UINT msg, WPARAM wParam, LPARA
         pp = static_cast<PathPrompt *>(cs->lpCreateParams);
         SetWindowLongPtrW(hwnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(pp));
         pp->dlg = hwnd;
-        CreateWindowExW(0, L"STATIC",
-                        L"编译器可执行文件（可以直接粘贴路径，也可以只写 exe 名让系统在 PATH 里找）",
-                        WS_CHILD | WS_VISIBLE, 14, 14, 470, 18, hwnd, nullptr, nullptr, nullptr);
+        HFONT hFont = UiFont();
+        const std::wstring hint = L"编译器可执行文件（可以直接粘贴路径，也可以只写 exe 名让系统在 PATH 里找）";
+        int hintW = FitLabelWidth(hFont, hint, 8);
+        if (hintW < 470)
+            hintW = 470;
+        const int contentW = hintW;
+        CreateWindowExW(0, L"STATIC", hint.c_str(),
+                        WS_CHILD | WS_VISIBLE, 14, 14, contentW, 18, hwnd, nullptr, nullptr, nullptr);
         pp->edit = CreateWindowExW(0, L"EDIT", pp->value.c_str(),
-                                   WS_CHILD | WS_VISIBLE | WS_BORDER | ES_AUTOHSCROLL, 14, 38, 470,
+                                   WS_CHILD | WS_VISIBLE | WS_BORDER | ES_AUTOHSCROLL, 14, 38, contentW,
                                    24, hwnd, reinterpret_cast<HMENU>(101), nullptr, nullptr);
-        CreateWindowExW(0, L"BUTTON", L"浏览…", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON, 14, 74, 80, 26,
+        const int browseW = FitButtonWidth(hFont, L"浏览…", 30, 80);
+        const int okW = FitButtonWidth(hFont, L"确定", 30, 70);
+        const int cancelW = FitButtonWidth(hFont, L"取消", 30, 70);
+        const int okX = 14 + contentW - cancelW - 8 - okW;
+        CreateWindowExW(0, L"BUTTON", L"浏览…", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON, 14, 74, browseW, 26,
                         hwnd, reinterpret_cast<HMENU>(102), nullptr, nullptr);
-        CreateWindowExW(0, L"BUTTON", L"确定", WS_CHILD | WS_VISIBLE | BS_DEFPUSHBUTTON, 414, 74, 70,
+        CreateWindowExW(0, L"BUTTON", L"确定", WS_CHILD | WS_VISIBLE | BS_DEFPUSHBUTTON, okX, 74, okW,
                         26, hwnd, reinterpret_cast<HMENU>(IDOK), nullptr, nullptr);
-        CreateWindowExW(0, L"BUTTON", L"取消", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON, 490, 74, 70, 26,
+        CreateWindowExW(0, L"BUTTON", L"取消", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON, 14 + contentW - cancelW, 74, cancelW, 26,
                         hwnd, reinterpret_cast<HMENU>(IDCANCEL), nullptr, nullptr);
+        if ((contentW + 28) + 16 > 590)
+        {
+            RECT rcWin = {};
+            GetWindowRect(hwnd, &rcWin);
+            SetWindowPos(hwnd, nullptr, 0, 0, contentW + 28 + 16, rcWin.bottom - rcWin.top,
+                         SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+        }
+        EnumChildWindows(hwnd, [](HWND h, LPARAM lp) -> BOOL
+                         {
+                             SendMessageW(h, WM_SETFONT, static_cast<WPARAM>(lp), TRUE);
+                             return TRUE;
+                         },
+                         reinterpret_cast<LPARAM>(hFont));
         SetFocus(pp->edit);
         return 0;
     }
@@ -730,56 +753,118 @@ static LRESULT CALLBACK TcDlgProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPa
     {
     case WM_CREATE:
     {
-        CreateWindowExW(0, L"STATIC", L"编译器根目录", WS_CHILD | WS_VISIBLE | SS_CENTERIMAGE,
-                        14, 16, 90, 20, hwnd, nullptr, nullptr, nullptr);
+        HFONT hFont = UiFont();
+        const std::wstring sRoot = L"编译器根目录";
+        const std::wstring sChange = L"更改…";
+        const std::wstring sOpen = L"打开";
+        const std::wstring sLang = L"语言";
+        const std::wstring sVendor = L"发行方";
+        const std::wstring sFetch = L"拉取最新版";
+        const std::wstring sApply = L"设为该语言的编译器";
+        const std::wstring sPick = L"选包内 exe…";
+        const std::wstring sSpec = L"指定编译器…";
+        const std::wstring sDel = L"删除";
+        const std::wstring sRef = L"刷新";
+        const std::wstring sClose = L"关闭";
+
+        const int rootLblW = FitLabelWidth(hFont, sRoot, 8);
+        const int changeW = FitButtonWidth(hFont, sChange, 26);
+        const int openW = FitButtonWidth(hFont, sOpen, 26);
+        const int langLblW = FitLabelWidth(hFont, sLang, 8);
+        const int vendorLblW = FitLabelWidth(hFont, sVendor, 8);
+        const int fetchW = FitButtonWidth(hFont, sFetch, 26);
+        const int applyW = FitButtonWidth(hFont, sApply, 26);
+        const int pickW = FitButtonWidth(hFont, sPick, 26);
+        const int specW = FitButtonWidth(hFont, sSpec, 26);
+        const int delW = FitButtonWidth(hFont, sDel, 26);
+        const int refW = FitButtonWidth(hFont, sRef, 26);
+        const int closeW = FitButtonWidth(hFont, sClose, 26);
+
+        const int barW = 14 + langLblW + 8 + 210 + 16 + vendorLblW + 8 + 200 + 8 + fetchW + 14;
+        const int btnRowW = 14 + applyW + 8 + pickW + 8 + specW + 8 + delW + 8 + refW + 8 + closeW + 14;
+        int contentW = 706;
+        if (barW > contentW)
+            contentW = barW;
+        if (btnRowW > contentW)
+            contentW = btnRowW;
+        // 行1 的编辑框吃掉剩余宽度，保证“更改…/打开”不被挤出窗口
+        int rootEditW = contentW - 14 - rootLblW - 8 - 8 - changeW - 8 - openW - 14;
+        if (rootEditW < 200)
+            rootEditW = 200;
+        const int langComboW = 210 + (contentW > 706 ? contentW - 706 : 0);
+
+        RECT rcWin = {};
+        GetWindowRect(hwnd, &rcWin);
+        if (contentW + 16 > rcWin.right - rcWin.left)
+            SetWindowPos(hwnd, nullptr, 0, 0, contentW + 16, rcWin.bottom - rcWin.top,
+                         SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+
+        CreateWindowExW(0, L"STATIC", sRoot.c_str(), WS_CHILD | WS_VISIBLE | SS_CENTERIMAGE,
+                        14, 16, rootLblW, 20, hwnd, nullptr, nullptr, nullptr);
         g_tcRoot = CreateWindowExW(0, L"EDIT", L"", WS_CHILD | WS_VISIBLE | WS_BORDER | ES_AUTOHSCROLL | ES_READONLY,
-                                   108, 16, 430, 22, hwnd, reinterpret_cast<HMENU>(IDC_TC_ROOT), nullptr, nullptr);
-        CreateWindowExW(0, L"BUTTON", L"更改…", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
-                        546, 15, 70, 24, hwnd, reinterpret_cast<HMENU>(IDC_TC_ROOT_BTN), nullptr, nullptr);
-        CreateWindowExW(0, L"BUTTON", L"打开", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
-                        622, 15, 70, 24, hwnd, reinterpret_cast<HMENU>(IDC_TC_OPEN), nullptr, nullptr);
+                                   14 + rootLblW + 8, 16, rootEditW, 22, hwnd, reinterpret_cast<HMENU>(IDC_TC_ROOT), nullptr, nullptr);
+        CreateWindowExW(0, L"BUTTON", sChange.c_str(), WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
+                        14 + rootLblW + 8 + rootEditW + 8, 15, changeW, 24, hwnd, reinterpret_cast<HMENU>(IDC_TC_ROOT_BTN), nullptr, nullptr);
+        CreateWindowExW(0, L"BUTTON", sOpen.c_str(), WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
+                        14 + rootLblW + 8 + rootEditW + 8 + changeW + 8, 15, openW, 24, hwnd, reinterpret_cast<HMENU>(IDC_TC_OPEN), nullptr, nullptr);
 
-        CreateWindowExW(0, L"STATIC", L"语言", WS_CHILD | WS_VISIBLE | SS_CENTERIMAGE,
-                        14, 50, 40, 20, hwnd, nullptr, nullptr, nullptr);
+        CreateWindowExW(0, L"STATIC", sLang.c_str(), WS_CHILD | WS_VISIBLE | SS_CENTERIMAGE,
+                        14, 50, langLblW, 20, hwnd, nullptr, nullptr, nullptr);
         g_tcLang = CreateWindowExW(0, L"COMBOBOX", L"", WS_CHILD | WS_VISIBLE | CBS_DROPDOWNLIST | WS_VSCROLL,
-                                   58, 48, 210, 300, hwnd, reinterpret_cast<HMENU>(IDC_TC_LANG), nullptr, nullptr);
-        CreateWindowExW(0, L"STATIC", L"发行方", WS_CHILD | WS_VISIBLE | SS_CENTERIMAGE,
-                        286, 50, 50, 20, hwnd, nullptr, nullptr, nullptr);
+                                   14 + langLblW + 8, 48, langComboW, 300, hwnd, reinterpret_cast<HMENU>(IDC_TC_LANG), nullptr, nullptr);
+        const int vendorX = 14 + langLblW + 8 + langComboW + 16;
+        CreateWindowExW(0, L"STATIC", sVendor.c_str(), WS_CHILD | WS_VISIBLE | SS_CENTERIMAGE,
+                        vendorX, 50, vendorLblW, 20, hwnd, nullptr, nullptr, nullptr);
         g_tcVendor = CreateWindowExW(0, L"COMBOBOX", L"", WS_CHILD | WS_VISIBLE | CBS_DROPDOWNLIST | WS_VSCROLL,
-                                     340, 48, 200, 300, hwnd, reinterpret_cast<HMENU>(IDC_TC_VENDOR), nullptr, nullptr);
-        CreateWindowExW(0, L"BUTTON", L"拉取最新版", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
-                        548, 47, 144, 26, hwnd, reinterpret_cast<HMENU>(IDC_TC_FETCH), nullptr, nullptr);
+                                     vendorX + vendorLblW + 8, 48, 200, 300, hwnd, reinterpret_cast<HMENU>(IDC_TC_VENDOR), nullptr, nullptr);
+        CreateWindowExW(0, L"BUTTON", sFetch.c_str(), WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
+                        vendorX + vendorLblW + 8 + 200 + 8, 47, fetchW, 26, hwnd, reinterpret_cast<HMENU>(IDC_TC_FETCH), nullptr, nullptr);
 
+        const int listW = contentW - 28;
         g_tcList = CreateWindowExW(0, L"LISTBOX", L"",
                                    WS_CHILD | WS_VISIBLE | WS_BORDER | WS_VSCROLL | LBS_NOINTEGRALHEIGHT |
                                        LBS_NOTIFY | WS_TABSTOP,
-                                   14, 84, 678, 250, hwnd, reinterpret_cast<HMENU>(IDC_TC_LIST), nullptr, nullptr);
+                                   14, 84, listW, 250, hwnd, reinterpret_cast<HMENU>(IDC_TC_LIST), nullptr, nullptr);
 
-        CreateWindowExW(0, L"BUTTON", L"设为该语言的编译器", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
-                        14, 344, 150, 28, hwnd, reinterpret_cast<HMENU>(IDC_TC_APPLY), nullptr, nullptr);
+        int bx = 14;
+        const int btnY = 344;
+        CreateWindowExW(0, L"BUTTON", sApply.c_str(), WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
+                        bx, btnY, applyW, 28, hwnd, reinterpret_cast<HMENU>(IDC_TC_APPLY), nullptr, nullptr);
+        bx += applyW + 8;
         // 下载下来的包里往往有几十个 exe（python.exe / pythonw.exe / clang-cl.exe …），
         // 自动挑第一个不一定是你想要的那个，所以给一个"进包里自己挑"的入口。
-        CreateWindowExW(0, L"BUTTON", L"选包内 exe…", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
-                        170, 344, 110, 28, hwnd, reinterpret_cast<HMENU>(IDC_TC_PICKEXE), nullptr,
+        CreateWindowExW(0, L"BUTTON", sPick.c_str(), WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
+                        bx, btnY, pickW, 28, hwnd, reinterpret_cast<HMENU>(IDC_TC_PICKEXE), nullptr,
                         nullptr);
+        bx += pickW + 8;
         // 包外任意位置（自己装的 MSYS2、绿色版、网络路径）也能直接指定。
-        CreateWindowExW(0, L"BUTTON", L"指定编译器…", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
-                        286, 344, 110, 28, hwnd, reinterpret_cast<HMENU>(IDC_TC_SPECIFY), nullptr,
+        CreateWindowExW(0, L"BUTTON", sSpec.c_str(), WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
+                        bx, btnY, specW, 28, hwnd, reinterpret_cast<HMENU>(IDC_TC_SPECIFY), nullptr,
                         nullptr);
-        CreateWindowExW(0, L"BUTTON", L"删除", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
-                        402, 344, 70, 28, hwnd, reinterpret_cast<HMENU>(IDC_TC_DELETE), nullptr, nullptr);
-        CreateWindowExW(0, L"BUTTON", L"刷新", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
-                        478, 344, 70, 28, hwnd, reinterpret_cast<HMENU>(IDC_TC_REFRESH), nullptr, nullptr);
-        CreateWindowExW(0, L"BUTTON", L"关闭", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
-                        554, 344, 70, 28, hwnd, reinterpret_cast<HMENU>(IDCANCEL), nullptr, nullptr);
+        bx += specW + 8;
+        CreateWindowExW(0, L"BUTTON", sDel.c_str(), WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
+                        bx, btnY, delW, 28, hwnd, reinterpret_cast<HMENU>(IDC_TC_DELETE), nullptr, nullptr);
+        bx += delW + 8;
+        CreateWindowExW(0, L"BUTTON", sRef.c_str(), WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
+                        bx, btnY, refW, 28, hwnd, reinterpret_cast<HMENU>(IDC_TC_REFRESH), nullptr, nullptr);
+        bx += refW + 8;
+        CreateWindowExW(0, L"BUTTON", sClose.c_str(), WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
+                        bx, btnY, closeW, 28, hwnd, reinterpret_cast<HMENU>(IDCANCEL), nullptr, nullptr);
 
         g_tcBar = CreateWindowExW(0, PROGRESS_CLASSW, nullptr, WS_CHILD | WS_VISIBLE | PBS_SMOOTH,
-                                  14, 380, 678, 16, hwnd, reinterpret_cast<HMENU>(IDC_TC_BAR), nullptr,
+                                  14, 380, listW, 16, hwnd, reinterpret_cast<HMENU>(IDC_TC_BAR), nullptr,
                                   nullptr);
         SendMessageW(g_tcBar, PBM_SETRANGE32, 0, 100);
 
         g_tcStatus = CreateWindowExW(0, L"STATIC", L"", WS_CHILD | WS_VISIBLE | SS_LEFTNOWORDWRAP,
-                                     14, 400, 678, 20, hwnd, reinterpret_cast<HMENU>(IDC_TC_STATUS), nullptr, nullptr);
+                                     14, 400, listW, 20, hwnd, reinterpret_cast<HMENU>(IDC_TC_STATUS), nullptr, nullptr);
+
+        EnumChildWindows(hwnd, [](HWND h, LPARAM lp) -> BOOL
+                         {
+                             SendMessageW(h, WM_SETFONT, static_cast<WPARAM>(lp), TRUE);
+                             return TRUE;
+                         },
+                         reinterpret_cast<LPARAM>(hFont));
 
         SetWindowTextW(g_tcRoot, ToolchainRoot().c_str());
 

@@ -4,6 +4,7 @@
 #include "core/storage.h"
 #include "theme.h"
 #include "lang/lang.h"
+#include "textfit.h"
 
 #include <windows.h>
 #include <windowsx.h>
@@ -779,46 +780,63 @@ namespace
     // 建一个和「转到」对话框同款的 #32770 面板，控件全部手建
     void ShowSettingsDialog(HWND owner)
     {
-        HWND hDlg = CreateWindowExW(WS_EX_DLGMODALFRAME, L"#32770",
-                                    Tr(L"命令行设置", L"Console settings").c_str(),
-                                    WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_VISIBLE,
-                                    100, 100, 320, 230,
-                                    owner, nullptr, GetModuleHandleW(nullptr), nullptr);
-        if (!hDlg)
-            return;
-
-        HFONT hFont = reinterpret_cast<HFONT>(GetStockObject(DEFAULT_GUI_FONT));
-        struct Item { const wchar_t *cls; const std::wstring &text; DWORD style; int x, y, w, h; int id; };
+        HFONT hFont = UiFont();
         const std::wstring lblRows = Tr(L"行数", L"Rows");
         const std::wstring lblCols = Tr(L"列数", L"Columns");
         const std::wstring lblFont = Tr(L"字号（像素）", L"Font size (px)");
         const std::wstring lblColor = Tr(L"启用 ANSI 彩色输出", L"ANSI colored output");
         const std::wstring hint = Tr(L"行 3-60、列 20-300、字号 10-32", L"Rows 3-60, columns 20-300, font 10-32");
 
+        // 标签宽度按最长的那个量，右边控件的 x 跟着走
+        int lblW = (std::max)(FitLabelWidth(hFont, lblRows, 8),
+                              (std::max)(FitLabelWidth(hFont, lblCols, 8), FitLabelWidth(hFont, lblFont, 8)));
+        if (lblW < 92)
+            lblW = 92;
+        const int editX = 18 + lblW + 8;
+        const int editW = 70;
+        const int colorW = FitButtonWidth(hFont, lblColor, 30, 180);
+        const int hintW = FitLabelWidth(hFont, hint, 16);
+        const int okW = FitButtonWidth(hFont, Tr(L"确定", L"OK"), 30, 88);
+        const int cancelW = FitButtonWidth(hFont, Tr(L"取消", L"Cancel"), 30, 88);
+        const int btnRowW = okW + 16 + cancelW;
+        int dlgW = (std::max)(editX + editW + 18, (std::max)(18 + colorW + 18, 18 + hintW + 18));
+        if (dlgW < btnRowW + 40)
+            dlgW = btnRowW + 40;
+
+        HWND hDlg = CreateWindowExW(WS_EX_DLGMODALFRAME, L"#32770",
+                                    Tr(L"命令行设置", L"Console settings").c_str(),
+                                    WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_VISIBLE,
+                                    100, 100, dlgW + 16, 262,
+                                    owner, nullptr, GetModuleHandleW(nullptr), nullptr);
+        if (!hDlg)
+            return;
+
+        struct Item { const wchar_t *cls; const std::wstring *text; DWORD style; int x, y, w, h; int id; };
         Item items[] = {
-            {L"STATIC", lblRows, WS_CHILD | WS_VISIBLE, 18, 20, 92, 16, 0},
-            {L"EDIT", lblRows, WS_CHILD | WS_VISIBLE | ES_NUMBER | ES_AUTOHSCROLL, 118, 17, 70, 22, 1001},
-            {L"STATIC", lblCols, WS_CHILD | WS_VISIBLE, 18, 52, 92, 16, 0},
-            {L"EDIT", lblCols, WS_CHILD | WS_VISIBLE | ES_NUMBER | ES_AUTOHSCROLL, 118, 49, 70, 22, 1002},
-            {L"STATIC", lblFont, WS_CHILD | WS_VISIBLE, 18, 84, 92, 16, 0},
-            {L"EDIT", lblFont, WS_CHILD | WS_VISIBLE | ES_NUMBER | ES_AUTOHSCROLL, 118, 81, 70, 22, 1003},
-            {L"BUTTON", lblColor, WS_CHILD | WS_VISIBLE | BS_AUTOCHECKBOX, 18, 116, 260, 22, 1004},
-            {L"STATIC", hint, WS_CHILD | WS_VISIBLE, 18, 142, 280, 16, 0},
+            {L"STATIC", &lblRows, WS_CHILD | WS_VISIBLE, 18, 20, lblW, 16, 0},
+            {L"EDIT", &lblRows, WS_CHILD | WS_VISIBLE | ES_NUMBER | ES_AUTOHSCROLL, editX, 17, editW, 22, 1001},
+            {L"STATIC", &lblCols, WS_CHILD | WS_VISIBLE, 18, 52, lblW, 16, 0},
+            {L"EDIT", &lblCols, WS_CHILD | WS_VISIBLE | ES_NUMBER | ES_AUTOHSCROLL, editX, 49, editW, 22, 1002},
+            {L"STATIC", &lblFont, WS_CHILD | WS_VISIBLE, 18, 84, lblW, 16, 0},
+            {L"EDIT", &lblFont, WS_CHILD | WS_VISIBLE | ES_NUMBER | ES_AUTOHSCROLL, editX, 81, editW, 22, 1003},
+            {L"BUTTON", &lblColor, WS_CHILD | WS_VISIBLE | BS_AUTOCHECKBOX, 18, 116, colorW, 22, 1004},
+            {L"STATIC", &hint, WS_CHILD | WS_VISIBLE, 18, 144, hintW, 16, 0},
         };
         for (const Item &it : items)
         {
             const DWORD ex = (it.cls[0] == L'E') ? WS_EX_CLIENTEDGE : 0;
-            HWND h = CreateWindowExW(ex, it.cls, it.text.c_str(), it.style,
+            HWND h = CreateWindowExW(ex, it.cls, it.text->c_str(), it.style,
                                      it.x, it.y, it.w, it.h, hDlg,
                                      reinterpret_cast<HMENU>(static_cast<INT_PTR>(it.id)), nullptr, nullptr);
             if (h)
                 SendMessageW(h, WM_SETFONT, reinterpret_cast<WPARAM>(hFont), TRUE);
         }
+        const int btnX = (dlgW - btnRowW) / 2;
         CreateWindowExW(0, L"BUTTON", Tr(L"确定", L"OK").c_str(),
-                        WS_CHILD | WS_VISIBLE | BS_DEFPUSHBUTTON, 62, 176, 88, 26, hDlg,
+                        WS_CHILD | WS_VISIBLE | BS_DEFPUSHBUTTON, btnX, 178, okW, 26, hDlg,
                         reinterpret_cast<HMENU>(IDOK), nullptr, nullptr);
         CreateWindowExW(0, L"BUTTON", Tr(L"取消", L"Cancel").c_str(),
-                        WS_CHILD | WS_VISIBLE, 168, 176, 88, 26, hDlg,
+                        WS_CHILD | WS_VISIBLE, btnX + okW + 16, 178, cancelW, 26, hDlg,
                         reinterpret_cast<HMENU>(IDCANCEL), nullptr, nullptr);
         for (HWND h = GetWindow(hDlg, GW_CHILD); h; h = GetWindow(h, GW_HWNDNEXT))
             SendMessageW(h, WM_SETFONT, reinterpret_cast<WPARAM>(hFont), TRUE);

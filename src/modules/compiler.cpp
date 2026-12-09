@@ -9,6 +9,7 @@
 #include "commands.h"
 #include "menu.h"
 #include "resource.h"
+#include "textfit.h"
 #include <windows.h>
 #include <string>
 #include <map>
@@ -603,18 +604,73 @@ LRESULT CALLBACK CompilerDlgProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPar
     {
     case WM_CREATE:
     {
+        HFONT hFont = UiFont();
+        const std::wstring hintText = L"占位符: {file}=文件完整路径   {dir}=所在目录   {name}=文件名(不含扩展名)   {out}=输出程序路径";
+        const std::wstring defText = L"恢复默认";
+        const std::wstring okText = L"确定";
+        const std::wstring cancelText = L"取消";
+        const int defW = FitButtonWidth(hFont, defText, 30, 90);
+        const int okW = FitButtonWidth(hFont, okText, 30, 70);
+        const int cancelW = FitButtonWidth(hFont, cancelText, 30, 70);
+        // 全部尺寸按实测字体高度排布，再按非客户区反推窗口大小，
+        // 否则高 DPI 下固定 175 像素会把底部按钮切掉
+        int fontH = 16;
+        {
+            HDC dc = GetDC(hwnd);
+            if (dc)
+            {
+                HGDIOBJ old = SelectObject(dc, hFont);
+                TEXTMETRICW tm = {};
+                if (GetTextMetricsW(dc, &tm))
+                    fontH = tm.tmHeight + tm.tmExternalLeading;
+                SelectObject(dc, old);
+                ReleaseDC(hwnd, dc);
+            }
+        }
+        const int padY = 14;
+        const int gap = 8;
+        const int ctlH = fontH + 8;
+        const int btnH = fontH + 12;
+
+        int hintW = FitLabelWidth(hFont, hintText, 24);
+        if (hintW < 520)
+            hintW = 520;
+        const int contentW = hintW + 28;
+        const int btnRowW = defW + 20 + okW + 12 + cancelW;
+        int dlgW = contentW;
+        if (dlgW < 640)
+            dlgW = 640;
+        if (dlgW < btnRowW + 28)
+            dlgW = btnRowW + 28;
+        const int editW = dlgW - 28;
+
+        const int yCombo = padY;
+        const int yEdit = yCombo + ctlH + gap;
+        const int yHint = yEdit + ctlH + gap;
+        const int yBtn = yHint + fontH + 4 + gap + 4;
+        const int clientH = yBtn + btnH + padY;
+
+        RECT rc = {0, 0, dlgW, clientH};
+        const DWORD style = static_cast<DWORD>(GetWindowLongPtrW(hwnd, GWL_STYLE));
+        const DWORD exStyle = static_cast<DWORD>(GetWindowLongPtrW(hwnd, GWL_EXSTYLE));
+        AdjustWindowRectEx(&rc, style, FALSE, exStyle);
+        SetWindowPos(hwnd, nullptr, 0, 0, rc.right - rc.left, rc.bottom - rc.top,
+                     SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+
         g_compCombo = CreateWindowExW(0, L"COMBOBOX", L"", WS_CHILD | WS_VISIBLE | CBS_DROPDOWNLIST | WS_VSCROLL,
-                                      14, 18, 380, 300, hwnd, reinterpret_cast<HMENU>(IDC_COMP_COMBO), nullptr, nullptr);
+                                      14, yCombo, editW, 300, hwnd, reinterpret_cast<HMENU>(IDC_COMP_COMBO), nullptr, nullptr);
         g_compEdit = CreateWindowExW(0, L"EDIT", L"", WS_CHILD | WS_VISIBLE | WS_BORDER | ES_AUTOHSCROLL,
-                                     14, 52, 380, 22, hwnd, reinterpret_cast<HMENU>(IDC_COMP_EDIT), nullptr, nullptr);
-        CreateWindowExW(0, L"STATIC", L"占位符: {file}=文件完整路径   {dir}=所在目录   {name}=文件名(不含扩展名)   {out}=输出程序路径",
-                        WS_CHILD | WS_VISIBLE, 14, 82, 520, 16, hwnd, nullptr, nullptr, nullptr);
-        CreateWindowExW(0, L"BUTTON", L"恢复默认", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
-                        14, 112, 90, 26, hwnd, reinterpret_cast<HMENU>(IDC_COMP_DEFAULT), nullptr, nullptr);
-        CreateWindowExW(0, L"BUTTON", L"确定", WS_CHILD | WS_VISIBLE | BS_DEFPUSHBUTTON,
-                        460, 112, 70, 26, hwnd, reinterpret_cast<HMENU>(IDOK), nullptr, nullptr);
-        CreateWindowExW(0, L"BUTTON", L"取消", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
-                        540, 112, 70, 26, hwnd, reinterpret_cast<HMENU>(IDCANCEL), nullptr, nullptr);
+                                     14, yEdit, editW, ctlH, hwnd, reinterpret_cast<HMENU>(IDC_COMP_EDIT), nullptr, nullptr);
+        HWND hHint = CreateWindowExW(0, L"STATIC", hintText.c_str(),
+                                     WS_CHILD | WS_VISIBLE | SS_LEFTNOWORDWRAP, 14, yHint, hintW, fontH + 4, hwnd, nullptr, nullptr, nullptr);
+        HWND hDef = CreateWindowExW(0, L"BUTTON", defText.c_str(), WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
+                                    14, yBtn, defW, btnH, hwnd, reinterpret_cast<HMENU>(IDC_COMP_DEFAULT), nullptr, nullptr);
+        HWND hOk = CreateWindowExW(0, L"BUTTON", okText.c_str(), WS_CHILD | WS_VISIBLE | BS_DEFPUSHBUTTON,
+                                   dlgW - 14 - cancelW - 12 - okW, yBtn, okW, btnH, hwnd, reinterpret_cast<HMENU>(IDOK), nullptr, nullptr);
+        HWND hCancel = CreateWindowExW(0, L"BUTTON", cancelText.c_str(), WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
+                                       dlgW - 14 - cancelW, yBtn, cancelW, btnH, hwnd, reinterpret_cast<HMENU>(IDCANCEL), nullptr, nullptr);
+        for (HWND h : {g_compCombo, g_compEdit, hHint, hDef, hOk, hCancel})
+            SendMessageW(h, WM_SETFONT, reinterpret_cast<WPARAM>(hFont), TRUE);
 
         // Fill the language list and select the current file's language.
         g_compIds.clear();
