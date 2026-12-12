@@ -1325,6 +1325,11 @@ static void SetRoot(const std::wstring &path)
         SendMessageW(g_hwndMain, WM_SIZE, 0, 0);
 }
 
+void ProjectOpenPath(const std::wstring &path)
+{
+    SetRoot(path);
+}
+
 void ProjectOpenFolderDialog(HWND owner)
 {
     BROWSEINFOW bi = {};

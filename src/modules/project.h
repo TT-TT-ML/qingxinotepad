@@ -14,6 +14,7 @@
 #pragma once
 
 #include <windows.h>
+#include <string>
 
 void ProjectInit(HWND main);          // 主窗口 WM_CREATE 里调；会恢复上次打开的文件夹
 void ProjectShutdown();
@@ -24,6 +25,7 @@ void ProjectLayout(int x, int y, int w, int h);
 void ProjectApplyTheme();
 
 void ProjectOpenFolderDialog(HWND owner);
+void ProjectOpenPath(const std::wstring &path);   // 直接打开某个目录（模板生成后用）
 void ProjectCloseFolder();
 void ProjectGlobalSearch(HWND owner);
 void ProjectUpdateMenuText();
