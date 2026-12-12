@@ -136,6 +136,8 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
         g_origStatusProc = reinterpret_cast<WNDPROC>(SetWindowLongPtrW(g_hwndStatus, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(StatusSubclassProc)));
         TabsInit();
         TabsCreateBar(hwnd);
+        // 符号键盘的总表不随包分发：没缓存时后台拉一次官方的
+        SymbolPadWarmup();
         ApplyFont();
         ApplyWordWrap();
         CheckMenuItem(GetMenu(g_hwndMain), IDM_FORMAT_WORDWRAP,
