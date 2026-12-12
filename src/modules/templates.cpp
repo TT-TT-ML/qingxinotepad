@@ -64,7 +64,7 @@ void EnsureTemplates()
     g_tpls.push_back(t);
 
     // 2. VS Code · C++ (CMake)
-    t.name = L"VS Code · C++ (CMake)";
+    t.name = L"VS Code · C++ CMake";
     t.family = L"VS Code";
     t.desc = L"CMake 构建 + F5 用 gdb 调试，tasks.json 里已经配好 build 任务。";
     t.mainRel = L"src/main.cpp";
@@ -127,6 +127,23 @@ int main()
     }
   ],
   "version": 4
+}
+)"},
+        {L".gitignore", kGitIgnore}};
+    g_tpls.push_back(t);
+
+    // 2b. VS Code · C++（空白，不带编译/调试预设）
+    t.name = L"VS Code · C++ 空白";
+    t.family = L"VS Code";
+    t.desc = L"只有一个 main.cpp 和 .gitignore，不配 CMake、不配 tasks.json / launch.json，自己搭编译方式。";
+    t.mainRel = L"main.cpp";
+    t.files = {
+        {L"main.cpp", LR"(#include <iostream>
+
+int main()
+{
+    std::cout << "Hello, Qingxi Notepad template!\n";
+    return 0;
 }
 )"},
         {L".gitignore", kGitIgnore}};
@@ -261,7 +278,7 @@ main();
     g_tpls.push_back(t);
 
     // 6. Visual Studio · C++ 控制台
-    t.name = L"Visual Studio · C++ 控制台";
+    t.name = L"VS Studio · C++ 预设";
     t.family = L"Visual Studio";
     t.desc = L".sln + .vcxproj（x64 Debug/Release），VS 直接双击打开。";
     t.mainRel = L"main.cpp";
@@ -329,6 +346,23 @@ EndGlobal
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
 </Project>
 )"},
+        {L"main.cpp", LR"(#include <iostream>
+
+int main()
+{
+    std::cout << "Hello, Qingxi Notepad template!\n";
+    return 0;
+}
+)"},
+        {L".gitignore", kGitIgnore}};
+    g_tpls.push_back(t);
+
+    // 6b. Visual Studio · C++（空白，不带 .sln / .vcxproj）
+    t.name = L"VS Studio · C++ 空白";
+    t.family = L"Visual Studio";
+    t.desc = L"只有 main.cpp 和 .gitignore，不带 .sln / .vcxproj，需要自己在 VS 里新建空项目再把文件加进去。";
+    t.mainRel = L"main.cpp";
+    t.files = {
         {L"main.cpp", LR"(#include <iostream>
 
 int main()
@@ -727,15 +761,15 @@ LRESULT CALLBACK DlgProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
         HFONT f = UiFont();
         HWND list = CreateWindowExW(WS_EX_CLIENTEDGE, WC_LISTVIEWW, L"",
                                     WS_CHILD | WS_VISIBLE | LVS_REPORT | LVS_SINGLESEL | LVS_SHOWSELALWAYS,
-                                    12, 12, 260, 380, hwnd, reinterpret_cast<HMENU>(static_cast<INT_PTR>(kIdList)),
+                                    12, 12, 316, 380, hwnd, reinterpret_cast<HMENU>(static_cast<INT_PTR>(kIdList)),
                                     GetModuleHandleW(nullptr), nullptr);
         ListView_SetExtendedListViewStyle(list, LVS_EX_FULLROWSELECT | LVS_EX_DOUBLEBUFFER);
         LVCOLUMNW col = {};
         col.mask = LVCF_TEXT | LVCF_WIDTH;
-        col.cx = 168;
+        col.cx = 190;
         col.pszText = const_cast<LPWSTR>(L"模板");
         ListView_InsertColumn(list, 0, &col);
-        col.cx = 88;
+        col.cx = 124;
         col.pszText = const_cast<LPWSTR>(L"适用");
         ListView_InsertColumn(list, 1, &col);
         SendMessageW(list, WM_SETFONT, reinterpret_cast<WPARAM>(f), TRUE);
@@ -753,21 +787,21 @@ LRESULT CALLBACK DlgProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
 
         HWND info = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"",
                                     WS_CHILD | WS_VISIBLE | ES_MULTILINE | ES_READONLY | WS_VSCROLL,
-                                    284, 12, 404, 380, hwnd, reinterpret_cast<HMENU>(static_cast<INT_PTR>(kIdInfo)),
+                                    340, 12, 428, 380, hwnd, reinterpret_cast<HMENU>(static_cast<INT_PTR>(kIdInfo)),
                                     nullptr, nullptr);
         SendMessageW(info, WM_SETFONT, reinterpret_cast<WPARAM>(f), TRUE);
 
         HWND lbl = CreateWindowExW(0, L"STATIC", L"目标文件夹：", WS_CHILD | WS_VISIBLE,
                                    12, 404, 80, 22, hwnd, nullptr, nullptr, nullptr);
         HWND edit = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"",
-                                    WS_CHILD | WS_VISIBLE | ES_AUTOHSCROLL, 94, 402, 430, 24, hwnd,
+                                    WS_CHILD | WS_VISIBLE | ES_AUTOHSCROLL, 94, 402, 486, 24, hwnd,
                                     reinterpret_cast<HMENU>(static_cast<INT_PTR>(kIdDir)), nullptr, nullptr);
         HWND brow = CreateWindowExW(0, L"BUTTON", L"浏览…", WS_CHILD | WS_VISIBLE,
-                                    530, 401, 70, 26, hwnd, reinterpret_cast<HMENU>(static_cast<INT_PTR>(kIdBrowse)), nullptr, nullptr);
+                                    586, 401, 70, 26, hwnd, reinterpret_cast<HMENU>(static_cast<INT_PTR>(kIdBrowse)), nullptr, nullptr);
         HWND createBtn = CreateWindowExW(0, L"BUTTON", L"创建", WS_CHILD | WS_VISIBLE | BS_DEFPUSHBUTTON,
-                                         606, 401, 80, 26, hwnd, reinterpret_cast<HMENU>(static_cast<INT_PTR>(kIdCreate)), nullptr, nullptr);
+                                         662, 401, 84, 26, hwnd, reinterpret_cast<HMENU>(static_cast<INT_PTR>(kIdCreate)), nullptr, nullptr);
         HWND cancelBtn = CreateWindowExW(0, L"BUTTON", L"取消", WS_CHILD | WS_VISIBLE,
-                                         606, 433, 80, 26, hwnd, reinterpret_cast<HMENU>(IDCANCEL), nullptr, nullptr);
+                                         662, 433, 84, 26, hwnd, reinterpret_cast<HMENU>(IDCANCEL), nullptr, nullptr);
         for (HWND h : {lbl, edit, brow, createBtn, cancelBtn})
             SendMessageW(h, WM_SETFONT, reinterpret_cast<WPARAM>(f), TRUE);
 
@@ -877,7 +911,7 @@ void ShowTemplateGallery(HWND owner)
 
     RECT ro = {};
     GetWindowRect(owner, &ro);
-    const int w = 720;
+    const int w = 780;
     const int h = 520;
     const int x = ro.left + (static_cast<int>(ro.right - ro.left) - w) / 2;
     const int y = ro.top + (static_cast<int>(ro.bottom - ro.top) - h) / 2;
