@@ -18,6 +18,17 @@ A lightweight native Windows text & code editor written in C++17 with the Win32 
 - **安装版**：单个 `qingxinotepad_install.exe`，安装时可选要注册的文件关联扩展名。
 - **绿色版**：`qingxinotepad-portable-1.7.0.zip` 解压后直接运行 `qingxinotepad.exe`，配置写在 exe 同目录的 `qingxinotepad.ini`，不往系统里写任何东西。
 
+**各平台构建（1.7.0 是全平台版，之后的小版本只出 Windows x64）**
+
+| 目标 | 文件 | 说明 |
+| --- | --- | --- |
+| Windows x64 | `qingxinotepad_install.exe` / `qingxinotepad-portable-1.7.0.zip` | MSVC 2026，静态 CRT，Win7+，官方主推 |
+| Windows x86 | `qingxinotepad-portable-1.7.0-win32-x86.zip` | 32 位，老机器 |
+| Windows x64（MinGW） | `qingxinotepad-portable-1.7.0-mingw-x64.zip` | GCC 静态构建，不依赖 VC++ 运行库 |
+| Windows on ARM64 | `qingxinotepad-portable-1.7.0-arm64.zip` | llvm-mingw clang 交叉编译 |
+
+绿色包里的 `qingxinotepad.portable` 标记文件让程序走便携模式（配置与数据都留在 exe 旁边）。
+
 ## 功能
 
 **编辑与排版**
