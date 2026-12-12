@@ -460,6 +460,40 @@ void TabsRefresh()
         InvalidateRect(g_tabBar, nullptr, TRUE);
 }
 
+bool TabsConfirmCloseProject()
+{
+    TabsSyncActive();
+    int dirty = 0;
+    for (const DocTab &t : g_tabs)
+    {
+        if (t.modified && !(t.path.empty() && t.text.empty()))
+            ++dirty;
+    }
+    if (dirty == 0)
+        return true;
+
+    wchar_t msg[256];
+    wsprintfW(msg, L"有 %d 个文件尚未保存。\n是否保存这些更改再关闭项目？", dirty);
+    int r = MessageBoxW(g_hwndMain, msg, L"关闭项目", MB_YESNOCANCEL | MB_ICONWARNING);
+    if (r == IDCANCEL)
+        return false;
+    if (r == IDNO)
+        return true;
+    if (r == IDYES)
+    {
+        for (size_t i = 0; i < g_tabs.size(); ++i)
+        {
+            if (!g_tabs[i].modified || (g_tabs[i].path.empty() && g_tabs[i].text.empty()))
+                continue;
+            TabsSwitchTo(static_cast<int>(i));
+            FileSave();
+            if (g_state.modified)
+                return false;
+        }
+    }
+    return true;
+}
+
 bool TabsConfirmExit()
 {
     TabsSyncActive();
