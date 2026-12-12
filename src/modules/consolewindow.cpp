@@ -2703,3 +2703,9 @@ void ConsoleRunLine(const std::wstring &cmdLine)
         dir = DirOfFile(g_state.filePath);
     RunningAppend(cmdLine, dir);
 }
+
+// 工程构建用：工作目录由调用方指定（工程根目录）。
+void ConsoleRunLineIn(const std::wstring &cmdLine, const std::wstring &dir)
+{
+    RunningAppend(cmdLine, dir);
+}

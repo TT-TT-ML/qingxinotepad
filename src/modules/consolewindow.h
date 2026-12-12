@@ -43,6 +43,8 @@ void ConsoleRunBuiltExe(const std::wstring &exePath);
 // 运行并打开：把任意命令行（解释器 + 源文件）直接送进命令行窗口执行，
 // 工作目录取当前文件所在目录。用于 python 这类不需要编译的语言。
 void ConsoleRunLine(const std::wstring &cmdLine);
+// 指定工作目录执行（构建工程时用工程根目录，而不是当前文件目录）。
+void ConsoleRunLineIn(const std::wstring &cmdLine, const std::wstring &dir);
 
 // 默认尺寸（行 × 每行字符），也用于启动参数设置。
 void ConsoleSetDefaultSize(int rows, int cols);

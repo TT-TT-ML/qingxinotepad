@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 #include "lang.h"
 inline LangStrings g_langDE = {
     L"Qingxi Notepad",
@@ -81,7 +81,7 @@ inline LangStrings g_langDE = {
     L"Datei kann nicht geöffnet werden.",
     L"Datei kann nicht gespeichert werden.",
     L"Fehler",
-    L"Qingxi Notepad v2.2.0.202612_a\n\nEin schneller, schlanker Texteditor.\n\nEntwickelt mit C++ und Win32-API.\n",
+    L"Qingxi Notepad v2.3.0.202612_a\n\nEin schneller, schlanker Texteditor.\n\nEntwickelt mit C++ und Win32-API.\n",
     L" Z ",
     L", Sp ",
     L"UTF-8",

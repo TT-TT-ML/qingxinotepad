@@ -25,6 +25,7 @@
 #include "modules/menu.h"
 #include "modules/compiler.h"
 #include "modules/consolewindow.h"
+#include "modules/buildprops.h"
 #include "modules/tabs.h"
 #include "modules/menu_skin.h"
 #include "modules/libwindow.h"
@@ -599,6 +600,16 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
             break;
         case IDM_PROJECT_TEMPLATE:
             ShowTemplateGallery(g_hwndMain);
+            ProjectUpdateMenuText();
+            break;
+        case IDM_PROJECT_BUILD:
+            BuildPropsBuild(g_hwndMain, false);
+            break;
+        case IDM_PROJECT_CLEAN:
+            BuildPropsBuild(g_hwndMain, true);
+            break;
+        case IDM_PROJECT_DETECT:
+            BuildPropsDetect(g_hwndMain);
             ProjectUpdateMenuText();
             break;
         case IDM_CONSOLE_CLEAR:

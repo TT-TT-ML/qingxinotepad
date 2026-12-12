@@ -1,4 +1,4 @@
-# 晴溪notepad · Qingxi Notepad 2.2.0.202612_a
+# 晴溪notepad · Qingxi Notepad 2.3.0.202612_a
 
 轻量、原生的 Windows 文本 / 代码编辑器，用 C++17 + Win32 API 手写，**界面全部自绘**，不依赖 RichEdit / Qt / .NET，单文件 exe 无第三方运行时。
 
@@ -10,19 +10,19 @@ A lightweight native Windows text & code editor written in C++17 with the Win32 
 
 | 渠道 | 地址 |
 | --- | --- |
-| 官方下载中心 | <https://ttqx.cc.cd/d/> → 「晴溪notepad文本编辑器 / 2.2.0.202612_a」 |
-| 安装版直链 | <https://ttqx.cc.cd/d/get/%E6%99%B4%E6%BA%AAnotepad%E6%96%87%E6%9C%AC%E7%BC%96%E8%BE%91%E5%99%A8/2.2.0.202612_a/qingxinotepad_install.exe> |
-| 绿色版直链 | <https://ttqx.cc.cd/d/get/%E6%99%B4%E6%BA%AAnotepad%E6%96%87%E6%9C%AC%E7%BC%96%E8%BE%91%E5%99%A8/2.2.0.202612_a/qingxinotepad-portable-2.2.0.202612_a.zip> |
+| 官方下载中心 | <https://ttqx.cc.cd/d/> → 「晴溪notepad文本编辑器 / 2.3.0.202612_a」 |
+| 安装版直链 | <https://ttqx.cc.cd/d/get/%E6%99%B4%E6%BA%AAnotepad%E6%96%87%E6%9C%AC%E7%BC%96%E8%BE%91%E5%99%A8/2.3.0.202612_a/qingxinotepad_install.exe> |
+| 绿色版直链 | <https://ttqx.cc.cd/d/get/%E6%99%B4%E6%BA%AAnotepad%E6%96%87%E6%9C%AC%E7%BC%96%E8%BE%91%E5%99%A8/2.3.0.202612_a/qingxinotepad-portable-2.3.0.202612_a.zip> |
 | 源码 | 本仓库（`main` 分支） |
 
 - **安装版**：单个 `qingxinotepad_install.exe`，安装时可选要注册的文件关联扩展名。
-- **绿色版**：`qingxinotepad-portable-2.2.0.202612_a.zip` 解压后直接运行 `qingxinotepad.exe`，配置写在 exe 同目录的 `qingxinotepad.ini`，不往系统里写任何东西。
+- **绿色版**：`qingxinotepad-portable-2.3.0.202612_a.zip` 解压后直接运行 `qingxinotepad.exe`，配置写在 exe 同目录的 `qingxinotepad.ini`，不往系统里写任何东西。
 
 **各平台构建（每个大版本的第一版出全平台，其余版本只出 Windows x64）**
 
 | 目标 | 文件 | 说明 |
 | --- | --- | --- |
-| Windows x64 | `qingxinotepad_install.exe` / `qingxinotepad-portable-2.2.0.202612_a.zip` | MSVC 2026，静态 CRT，Win7+，官方主推（本版唯一构建） |
+| Windows x64 | `qingxinotepad_install.exe` / `qingxinotepad-portable-2.3.0.202612_a.zip` | MSVC 2026，静态 CRT，Win7+，官方主推（本版唯一构建） |
 | Windows x86 | `qingxinotepad-portable-1.7.0-win32-x86.zip` | 32 位，老机器（沿用 1.7.0 全平台版产物） |
 | Windows x64（MinGW） | `qingxinotepad-portable-1.7.0-mingw-x64.zip` | GCC 静态构建，不依赖 VC++ 运行库（沿用 1.7.0） |
 | Windows on ARM64 | `qingxinotepad-portable-1.7.0-arm64.zip` | llvm-mingw clang 交叉编译（沿用 1.7.0） |
@@ -225,6 +225,14 @@ build_and_pack.ps1
 ```
 
 ## 版本历史
+
+### 2.3.0.202612_a
+- **工程构建系统（里程碑级）**：文件树下面新增一块工程属性小窗 —— 顶部下拉框可选 `自动检测` / `CMake` / `MSBuild .sln` / `MSBuild .slnx`（VS 2026 的新版 XML 解决方案），下面是一段可直接编辑的 `键=值` 属性文本。
+- **自动识别三类工程**：根目录有 `CMakeLists.txt` 判为 CMake（顺带解析 `add_executable` / `add_library` 拿到可用目标），有 `*.sln` 判为经典解决方案（解析 `SolutionConfigurationPlatforms` 拿到 `Debug|x64` 这类配置对与工程名），有 `*.slnx` 判为新版 XML 解决方案（解析 `<Project Path>` 与 `<Platform>`），只有 `*.vcxproj` 时按单工程 MSBuild 处理。
+- **参数自动回填**：类型、解决方案/工程文件、源目录、构建目录、配置、平台、目标、生成器、附加参数、构建命令、清理命令全部预填；检测到的可用目标与可用配置写在文本末尾的注释里，方便直接改。
+- **一键编译 / 清理**：`工程 → 构建项目`（`Ctrl+Shift+B`）、`工程 → 清理项目`、`工程 → 重新检测工程属性`；构建输出实时打进命令行窗口，工作目录自动切成工程根。CMake 走 `cmake -S/-B` + `cmake --build`，`.sln`/`.slnx` 走 MSBuild（先 `vswhere` 问安装位置，再扫常见目录，VS 装在 D 盘也能找到）。
+- 属性按工程根路径分别记在注册表（`Software\LegacyNotepad\ProjProps_<hash>`），不往工程目录里写文件；重新打开同一个工程自动恢复上次改过的命令。
+- 工程面板宽度 240 → 320，树占上面、属性占下方约 2/5，中间一条分隔线；深浅色主题都跟着变。
 
 ### 2.2.0.202612_a
 - **C++ 模板拆成两组**：VS Code 与 Visual Studio 各再拆出一个「空白」版 —— 只有 `main.cpp` + `.gitignore`，不带 CMake、不带 tasks.json / launch.json、不带 `.sln` / `.vcxproj`，适合自己决定怎么编译；原来的 CMake 版和 `.sln` 版保留为「开箱即跑」的预设版。
