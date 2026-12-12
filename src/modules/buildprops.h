@@ -14,8 +14,10 @@
 #include <windows.h>
 #include <string>
 
-void BuildPropsCreate(HWND panel);                    // 面板 WM_CREATE 里调一次
-int BuildPropsHeight(int panelHeight);   // 属性区高度（面板像素）
+void BuildPropsCreate(HWND panel);      // 面板 WM_CREATE 里调一次
+int BuildPropsBarHeight();              // 顶部「一键构建」条的固定高度
+void BuildPropsBarLayout(int w, int y); // 构建条（面板顶部）
+int BuildPropsHeight(int panelHeight);  // 属性区高度（面板像素）
 void BuildPropsLayout(int w, int h);     // 放在面板客户区底部
 void BuildPropsDestroy();
 void BuildPropsSetRoot(const std::wstring &root);     // 打开工程：检测并填默认值
@@ -23,6 +25,7 @@ void BuildPropsClear();                               // 关闭工程
 void BuildPropsShow(bool visible);                    // 非项目模式整块藏起来
 void BuildPropsDetect(HWND owner);                    // 「重新检测」
 void BuildPropsBuild(HWND owner, bool clean);         // 一键构建 / 清理
+void BuildPropsBuildArtifacts(HWND owner);            // 顶部构建条：按选中的配置/平台出产物
 void BuildPropsApplyTheme();
 
 // 面板收到子控件命令时转进来；处理了就返回 true。

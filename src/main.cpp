@@ -619,7 +619,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
             ProjectUpdateMenuText();
             break;
         case IDM_PROJECT_BUILD:
-            BuildPropsBuild(g_hwndMain, false);
+            BuildPropsBuildArtifacts(g_hwndMain);
             break;
         case IDM_PROJECT_CLEAN:
             BuildPropsBuild(g_hwndMain, true);
