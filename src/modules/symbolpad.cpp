@@ -1,5 +1,7 @@
 #include "symbolpad.h"
 #include "core/globals.h"
+#include "core/storage.h"
+#include "netlib.h"
 #include "resource.h"
 #include "textfit.h"
 
@@ -8,6 +10,8 @@
 #include <commctrl.h>
 #include <cwctype>
 #include <cstdio>
+#include <cstdlib>
+#include <cstring>
 #include <string>
 #include <vector>
 #include <unordered_map>
@@ -30,6 +34,10 @@ const int kIdStatus = 1002;
 
 const UINT kMsgInsert = WM_APP + 0x51;
 const UINT kMsgHover = WM_APP + 0x52;
+const UINT kMsgFetchDone = WM_APP + 0x53;
+
+// 官方总表：程序首次启动时后台拉一次，解析后压成紧凑表缓存在数据目录
+const wchar_t *kTableUrl = L"https://www.unicode.org/Public/UCD/latest/ucd/UnicodeData.txt";
 
 struct Entry
 {
@@ -81,27 +89,77 @@ void DropFonts()
     g_fontPick.clear();
 }
 
-void LoadSymbols()
-{
-    if (!g_entries.empty())
-        return;
-    HINSTANCE inst = GetModuleHandleW(nullptr);
-    HRSRC res = FindResourceW(inst, MAKEINTRESOURCEW(IDR_UNICODE_SYMBOLS), RT_RCDATA);
-    if (!res)
-        return;
-    DWORD size = SizeofResource(inst, res);
-    HGLOBAL mem = LoadResource(inst, res);
-    if (!mem || size == 0)
-        return;
-    const char *raw = static_cast<const char *>(LockResource(mem));
-    if (!raw)
-        return;
+volatile LONG g_fetching = 0;
+bool g_loading = false;
+std::wstring g_loadError;
 
-    const int wlen = MultiByteToWideChar(CP_UTF8, 0, raw, static_cast<int>(size), nullptr, 0);
+std::wstring CachePath()
+{
+    const std::wstring root = StorageDataRoot();
+    if (root.empty())
+        return std::wstring();
+    CreateDirectoryW(root.c_str(), nullptr);
+    return root + L"\\unicode_symbols.txt";
+}
+
+bool SkipCategory(const std::string &cat)
+{
+    return cat == "Cc" || cat == "Cs" || cat == "Co" || cat == "Cn" || cat == "Mn" || cat == "Me" ||
+           cat == "Cf" || cat == "Zl" || cat == "Zp";
+}
+
+// 官方 UnicodeData.txt（UTF-8）→ 紧凑表 "HEX4<TAB>NAME"：
+// 去掉 <...> 命名的控制字符/区间标记，去掉不可见类别
+bool CompactFromOfficial(const std::string &raw, std::string &out)
+{
+    out.clear();
+    size_t pos = 0;
+    while (pos < raw.size())
+    {
+        size_t nl = raw.find('\n', pos);
+        if (nl == std::string::npos)
+            nl = raw.size();
+        std::string line = raw.substr(pos, nl - pos);
+        pos = nl + 1;
+        if (!line.empty() && line.back() == '\r')
+            line.pop_back();
+
+        const size_t f1 = line.find(';');
+        if (f1 == std::string::npos)
+            continue;
+        const size_t f2 = line.find(';', f1 + 1);
+        if (f2 == std::string::npos)
+            continue;
+        const size_t f3 = line.find(';', f2 + 1);
+        const std::string name = line.substr(f1 + 1, f2 - f1 - 1);
+        const std::string cat =
+            line.substr(f2 + 1, (f3 == std::string::npos ? line.size() : f3) - f2 - 1);
+        if (name.empty() || name[0] == '<')
+            continue;
+        if (SkipCategory(cat))
+            continue;
+        const unsigned long cp = std::strtoul(line.c_str(), nullptr, 16);
+        if (cp == 0 || cp > 0x10FFFFu)
+            continue;
+        char hex[16] = {};
+        std::snprintf(hex, sizeof(hex), "%04lX", cp);
+        out += hex;
+        out += '\t';
+        out += name;
+        out += '\n';
+    }
+    return !out.empty();
+}
+
+bool ParseCompact(const std::string &bytes)
+{
+    if (bytes.empty())
+        return false;
+    const int wlen = MultiByteToWideChar(CP_UTF8, 0, bytes.data(), static_cast<int>(bytes.size()), nullptr, 0);
     if (wlen <= 0)
-        return;
+        return false;
     std::wstring text(static_cast<size_t>(wlen), L'\0');
-    MultiByteToWideChar(CP_UTF8, 0, raw, static_cast<int>(size), &text[0], wlen);
+    MultiByteToWideChar(CP_UTF8, 0, bytes.data(), static_cast<int>(bytes.size()), &text[0], wlen);
 
     size_t pos = 0;
     while (pos < text.size())
@@ -122,6 +180,65 @@ void LoadSymbols()
         }
         pos = nl + 1;
     }
+    return !g_entries.empty();
+}
+
+bool LoadFromCache()
+{
+    if (!g_entries.empty())
+        return true;
+    const std::wstring path = CachePath();
+    if (path.empty())
+        return false;
+    std::string bytes;
+    if (NetReadLocalFile(path, bytes) != 0)
+        return false;
+    return ParseCompact(bytes);
+}
+
+DWORD WINAPI FetchThread(LPVOID param)
+{
+    HWND notify = static_cast<HWND>(param);
+    bool ok = false;
+    std::string raw;
+    std::wstring err;
+    if (NetGetString(kTableUrl, raw, err, 60000) && !raw.empty())
+    {
+        std::string compact;
+        if (CompactFromOfficial(raw, compact))
+        {
+            const std::wstring path = CachePath();
+            if (!path.empty())
+            {
+                HANDLE h = CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS,
+                                       FILE_ATTRIBUTE_NORMAL, nullptr);
+                if (h != INVALID_HANDLE_VALUE)
+                {
+                    DWORD wrote = 0;
+                    ok = WriteFile(h, compact.data(), static_cast<DWORD>(compact.size()), &wrote, nullptr) &&
+                         wrote == compact.size();
+                    CloseHandle(h);
+                    if (!ok)
+                        DeleteFileW(path.c_str());
+                }
+            }
+        }
+    }
+    InterlockedExchange(&g_fetching, 0);
+    if (notify && IsWindow(notify))
+        PostMessageW(notify, kMsgFetchDone, ok ? 1 : 0, 0);
+    return 0;
+}
+
+void StartFetch(HWND notify)
+{
+    if (InterlockedCompareExchange(&g_fetching, 1, 0) != 0)
+        return;
+    HANDLE th = CreateThread(nullptr, 0, FetchThread, notify, 0, nullptr);
+    if (th)
+        CloseHandle(th);
+    else
+        InterlockedExchange(&g_fetching, 0);
 }
 
 void PutCharAt(unsigned int cp, wchar_t *buf);
@@ -295,10 +412,15 @@ void UpdateStatus()
     std::wstring text = Describe(g_hover);
     if (text.empty())
     {
-        wchar_t buf[128] = {};
-        swprintf_s(buf, L"共 %d 个符号，匹配 %d 个", static_cast<int>(g_entries.size()),
-                   static_cast<int>(g_view.size()));
-        text = buf;
+        if (g_entries.empty())
+            text = g_loading ? L"正在从 unicode.org 拉取符号表…" : g_loadError;
+        else
+        {
+            wchar_t buf[128] = {};
+            swprintf_s(buf, L"共 %d 个符号，匹配 %d 个", static_cast<int>(g_entries.size()),
+                       static_cast<int>(g_view.size()));
+            text = buf;
+        }
     }
     SetWindowTextW(g_status, text.c_str());
 }
@@ -365,6 +487,25 @@ void PaintGrid(HWND hwnd)
     FillRect(dc, &rc, bg);
     DeleteObject(bg);
     SetBkMode(dc, TRANSPARENT);
+
+    if (g_entries.empty())
+    {
+        // 表还没到手：中间写一行状态，别给一片空白
+        HGDIOBJ oldF = SelectObject(dc, g_fHex);
+        SetTextColor(dc, RGB(120, 126, 136));
+        const wchar_t *msg = g_loading ? L"正在从 unicode.org 拉取 Unicode 符号表，请稍候…"
+                                       : (g_loadError.empty() ? L"符号表为空" : g_loadError.c_str());
+        RECT mr = rc;
+        mr.top = 20;
+        DrawTextW(dc, msg, -1, &mr, DT_CENTER | DT_TOP | DT_WORDBREAK | DT_NOPREFIX);
+        SelectObject(dc, oldF);
+        BitBlt(dcScreen, 0, 0, rc.right, rc.bottom, dc, 0, 0, SRCCOPY);
+        SelectObject(dc, oldBmp);
+        DeleteObject(bmp);
+        DeleteDC(dc);
+        EndPaint(hwnd, &ps);
+        return;
+    }
 
     HPEN pen = CreatePen(PS_SOLID, 1, RGB(226, 230, 236));
     HGDIOBJ oldPen = SelectObject(dc, pen);
@@ -628,7 +769,12 @@ LRESULT CALLBACK PadProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
     case WM_CREATE:
     {
         MakeFonts();
-        LoadSymbols();
+        if (!LoadFromCache())
+        {
+            g_loading = true;
+            g_loadError.clear();
+            StartFetch(hwnd);
+        }
         HFONT ui = UiFont();
         g_search = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"",
                                    WS_CHILD | WS_VISIBLE | ES_AUTOHSCROLL, 10, 10, 300, 26, hwnd,
@@ -682,6 +828,26 @@ LRESULT CALLBACK PadProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
         g_hover = static_cast<int>(wParam);
         UpdateStatus();
         return 0;
+    case kMsgFetchDone:
+    {
+        g_loading = false;
+        if (wParam)
+        {
+            g_loadError.clear();
+            LoadFromCache();
+            wchar_t buf[128] = {};
+            GetWindowTextW(g_search, buf, 128);
+            ApplyFilter(buf);
+        }
+        else
+        {
+            g_loadError = L"符号表获取失败：首次使用需要联网访问 unicode.org";
+            UpdateStatus();
+        }
+        if (g_grid)
+            InvalidateRect(g_grid, nullptr, TRUE);
+        return 0;
+    }
     case WM_CLOSE:
         DestroyWindow(hwnd);
         return 0;
@@ -729,6 +895,17 @@ bool IsSymbolPadOpen()
     return g_pad != nullptr;
 }
 
+// 程序启动时调一次：缓存有就不动，没有就后台拉官方总表
+void SymbolPadWarmup()
+{
+    const std::wstring path = CachePath();
+    if (path.empty())
+        return;
+    if (GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES)
+        return;
+    StartFetch(nullptr);
+}
+
 void CloseSymbolPad()
 {
     if (g_pad)
@@ -747,12 +924,10 @@ void ShowSymbolPad(HWND owner)
     }
 
     MakeFonts();
-    LoadSymbols();
 
     HFONT ui = UiFont();
     wchar_t sample[128] = {};
-    swprintf_s(sample, L"共 %d 个符号，匹配 %d 个", static_cast<int>(g_entries.size()),
-               static_cast<int>(g_entries.size()));
+    swprintf_s(sample, L"共 %d 个符号，匹配 %d 个", 40000, 40000);
     int statusW = FitLabelWidth(ui, sample, 8);
     const int gridW = kGridW + GetSystemMetrics(SM_CXVSCROLL);
     int contentW = gridW;

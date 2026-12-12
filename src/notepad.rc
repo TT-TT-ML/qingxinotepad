@@ -167,7 +167,6 @@ BEGIN
     "U", IDM_VIEW_SYMBOLPAD, VIRTKEY, CONTROL
 END
 
-IDR_UNICODE_SYMBOLS RCDATA "data\\unicode_symbols.txt"
 
 1 24 "notepad.manifest"
 
