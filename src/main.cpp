@@ -598,6 +598,14 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
         case IDM_PROJECT_SEARCH:
             ProjectGlobalSearch(g_hwndMain);
             break;
+        case IDM_FILE_OPENPROJ:
+            ProjectOpenProjectFile(g_hwndMain);
+            ProjectUpdateMenuText();
+            break;
+        case IDM_FILE_NEWPROJ:
+            ShowTemplateGallery(g_hwndMain);
+            ProjectUpdateMenuText();
+            break;
         case IDM_PROJECT_TEMPLATE:
             ShowTemplateGallery(g_hwndMain);
             ProjectUpdateMenuText();

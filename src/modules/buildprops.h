@@ -20,6 +20,7 @@ void BuildPropsLayout(int w, int h);     // 放在面板客户区底部
 void BuildPropsDestroy();
 void BuildPropsSetRoot(const std::wstring &root);     // 打开工程：检测并填默认值
 void BuildPropsClear();                               // 关闭工程
+void BuildPropsShow(bool visible);                    // 非项目模式整块藏起来
 void BuildPropsDetect(HWND owner);                    // 「重新检测」
 void BuildPropsBuild(HWND owner, bool clean);         // 一键构建 / 清理
 void BuildPropsApplyTheme();

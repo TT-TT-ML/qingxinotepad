@@ -926,6 +926,15 @@ void BuildPropsLayout(int w, int h)
     MoveWindow(g_edit, 8, editY, w - 16, editH > 20 ? editH : 20, TRUE);
 }
 
+void BuildPropsShow(bool visible)
+{
+    for (HWND h : {g_kind, g_info, g_edit, g_btnBuild, g_btnClean, g_btnDetect})
+    {
+        if (h)
+            ShowWindow(h, visible ? SW_SHOW : SW_HIDE);
+    }
+}
+
 void BuildPropsDestroy()
 {
     if (g_editBrush)

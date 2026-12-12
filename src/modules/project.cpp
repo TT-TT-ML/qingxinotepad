@@ -650,8 +650,8 @@ void PaintPanel(HWND hwnd)
     std::wstring name = g_root.empty() ? std::wstring(T(K_NoFolder)) : LeafName(g_root);
     DrawTextW(dc, name.c_str(), -1, &tr, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
 
-    // 属性区上方一条分隔线
-    const int propsH = BuildPropsHeight(static_cast<int>(rc.bottom));
+    // 属性区上方一条分隔线（只有工程模式才有属性区）
+    const int propsH = g_root.empty() ? 0 : BuildPropsHeight(static_cast<int>(rc.bottom));
     const int splitY = static_cast<int>(rc.bottom) - propsH;
     if (splitY > kHeadH)
     {
@@ -726,11 +726,20 @@ LRESULT CALLBACK PanelProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
         RECT rc = {};
         GetClientRect(hwnd, &rc);
         const int h = static_cast<int>(rc.bottom);
-        const int propsH = BuildPropsHeight(h);
+        const bool hasProject = !g_root.empty();
+        const int propsH = hasProject ? BuildPropsHeight(h) : 0;
         if (g_tree)
             MoveWindow(g_tree, 0, kHeadH, rc.right,
                        (std::max)(1, h - kHeadH - propsH), TRUE);
-        BuildPropsLayout(static_cast<int>(rc.right), h);
+        if (hasProject)
+        {
+            BuildPropsLayout(static_cast<int>(rc.right), h);
+            BuildPropsShow(true);
+        }
+        else
+        {
+            BuildPropsShow(false);
+        }
         return 0;
     }
     case WM_NOTIFY:
@@ -1362,6 +1371,33 @@ static void SetRoot(const std::wstring &path)
         SendMessageW(g_hwndMain, WM_SIZE, 0, 0);
 }
 
+void ProjectOpenProjectFile(HWND owner)
+{
+    wchar_t file[MAX_PATH] = {};
+    OPENFILENAMEW ofn = {};
+    ofn.hwndOwner = owner;
+    ofn.lStructSize = sizeof(ofn);
+    ofn.lpstrFile = file;
+    ofn.nMaxFile = MAX_PATH;
+    ofn.lpstrTitle = ChineseUi() ? L"打开项目（选 .sln / .slnx / CMakeLists.txt / .vcxproj）"
+                                 : L"Open project (.sln / .slnx / CMakeLists.txt / .vcxproj)";
+    ofn.lpstrFilter = L"项目文件 (*.sln;*.slnx;*.vcxproj;CMakeLists.txt)\0*.sln;*.slnx;*.vcxproj;CMakeLists.txt\0"
+                      L"解决方案 (*.sln;*.slnx)\0*.sln;*.slnx\0"
+                      L"CMake (*.txt)\0CMakeLists.txt\0"
+                      L"Visual Studio 工程 (*.vcxproj)\0*.vcxproj\0"
+                      L"所有文件 (*.*)\0*.*\0";
+    ofn.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_EXPLORER | OFN_NOCHANGEDIR;
+    if (!GetOpenFileNameW(&ofn))
+        return;
+
+    std::wstring dir(file);
+    const size_t slash = dir.find_last_of(L"\\/");
+    if (slash != std::wstring::npos)
+        dir.resize(slash);
+    if (!dir.empty())
+        SetRoot(dir);
+}
+
 void ProjectOpenPath(const std::wstring &path)
 {
     SetRoot(path);
@@ -1487,6 +1523,25 @@ void ProjectUpdateMenuText()
     EnableMenuItem(sub, IDM_PROJECT_BUILD, MF_BYCOMMAND | (g_root.empty() ? MF_GRAYED : MF_ENABLED));
     EnableMenuItem(sub, IDM_PROJECT_CLEAN, MF_BYCOMMAND | (g_root.empty() ? MF_GRAYED : MF_ENABLED));
     EnableMenuItem(sub, IDM_PROJECT_DETECT, MF_BYCOMMAND | (g_root.empty() ? MF_GRAYED : MF_ENABLED));
+
+    // 文件菜单里的「打开项目 / 新建项目」跟着界面语言走
+    HMENU fileMenu = nullptr;
+    for (int i = 0; i < count; ++i)
+    {
+        HMENU s = GetSubMenu(menu, static_cast<UINT>(i));
+        if (s && GetMenuItemID(s, 0) == IDM_FILE_NEW)
+        {
+            fileMenu = s;
+            break;
+        }
+    }
+    if (fileMenu)
+    {
+        const std::wstring openProj = ChineseUi() ? L"打开项目…" : L"Open Project...";
+        const std::wstring newProj = ChineseUi() ? L"新建项目（模板）…\tCtrl+Alt+N" : L"New Project (Templates)...\tCtrl+Alt+N";
+        ModifyMenuW(fileMenu, IDM_FILE_OPENPROJ, MF_BYCOMMAND | MF_STRING, IDM_FILE_OPENPROJ, openProj.c_str());
+        ModifyMenuW(fileMenu, IDM_FILE_NEWPROJ, MF_BYCOMMAND | MF_STRING, IDM_FILE_NEWPROJ, newProj.c_str());
+    }
 }
 
 void ProjectInit(HWND main)
@@ -1495,9 +1550,8 @@ void ProjectInit(HWND main)
         return;
     g_inited = true;
     (void)main;
-    std::wstring saved;
-    if (StorageGetString(L"Software\\LegacyNotepad", L"ProjectRoot", &saved) && !saved.empty())
-        SetRoot(saved);
+    // 不再自动恢复上次的工程：普通打开软件就是纯文本编辑模式，
+    // 要工程/文件树就走「文件 → 打开项目…」自己选。
 }
 
 void ProjectShutdown()

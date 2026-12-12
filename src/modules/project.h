@@ -25,6 +25,8 @@ void ProjectLayout(int x, int y, int w, int h);
 void ProjectApplyTheme();
 
 void ProjectOpenFolderDialog(HWND owner);
+// 选一个工程结构文件（*.sln / *.slnx / CMakeLists.txt / *.vcxproj），打开它所在的目录。
+void ProjectOpenProjectFile(HWND owner);
 void ProjectOpenPath(const std::wstring &path);   // 直接打开某个目录（模板生成后用）
 void ProjectCloseFolder();
 void ProjectGlobalSearch(HWND owner);
