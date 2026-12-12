@@ -4,12 +4,16 @@
 #include "textfit.h"
 #include "theme.h"
 #include "consolewindow.h"
+#include "toolchains.h"
+#include "toolchainui.h"
+#include "compiler.h"
 
 #include <windows.h>
 
 #include <string>
 #include <vector>
 #include <map>
+#include <algorithm>
 #include <cwchar>
 #include <cwctype>
 #include <initializer_list>
@@ -23,6 +27,9 @@ const int kIdEdit = 3203;
 const int kIdBuild = 3204;
 const int kIdClean = 3205;
 const int kIdDetect = 3206;
+const int kIdCfg = 3207;
+const int kIdPlat = 3208;
+const int kIdAuto = 3209;
 
 const wchar_t *kStoreKey = L"Software\\LegacyNotepad";
 
@@ -33,6 +40,9 @@ HWND g_edit = nullptr;
 HWND g_btnBuild = nullptr;
 HWND g_btnClean = nullptr;
 HWND g_btnDetect = nullptr;
+HWND g_cfg = nullptr;
+HWND g_plat = nullptr;
+HWND g_auto = nullptr;
 
 std::wstring g_root;
 HBRUSH g_editBrush = nullptr;
@@ -577,6 +587,91 @@ std::wstring VSExe(const std::wstring &verDir)
     return std::wstring();
 }
 
+// 在目录树里按名字找文件（限深度，跳过点开头和体积巨大的目录名）。
+std::wstring FindFileUnder(const std::wstring &dir, const wchar_t *name, int depth)
+{
+    if (depth < 0 || dir.empty())
+        return std::wstring();
+    WIN32_FIND_DATAW fd = {};
+    const HANDLE h = FindFirstFileW(Join(dir, L"*").c_str(), &fd);
+    if (h == INVALID_HANDLE_VALUE)
+        return std::wstring();
+
+    std::vector<std::wstring> subs;
+    std::wstring hit;
+    do
+    {
+        if (fd.cFileName[0] == L'.')
+            continue;
+        if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)
+        {
+            const std::wstring n = Lower(fd.cFileName);
+            if (n == L"build" || n == L"obj" || n == L"binaries" || n == L"node_modules")
+                continue;
+            subs.push_back(Join(dir, fd.cFileName));
+        }
+        else if (_wcsicmp(fd.cFileName, name) == 0)
+        {
+            hit = Join(dir, fd.cFileName);
+            break;
+        }
+    } while (FindNextFileW(h, &fd));
+    FindClose(h);
+
+    if (!hit.empty())
+        return hit;
+    for (const std::wstring &s : subs)
+    {
+        const std::wstring r = FindFileUnder(s, name, depth - 1);
+        if (!r.empty())
+            return r;
+    }
+    return std::wstring();
+}
+
+// 「编译环境」里给某语言配置的编译器：命令串的第一个 token，必须是存在的绝对路径才算。
+std::wstring ConfiguredCompilerExe(const std::wstring &lang)
+{
+    std::wstring cmd = CompilerCommandFor(lang);
+    if (cmd.empty())
+        return std::wstring();
+
+    std::wstring first;
+    size_t i = 0;
+    while (i < cmd.size() && (cmd[i] == L' ' || cmd[i] == L'\t'))
+        ++i;
+    if (i < cmd.size() && cmd[i] == L'"')
+    {
+        const size_t end = cmd.find(L'"', i + 1);
+        if (end == std::wstring::npos)
+            return std::wstring();
+        first = cmd.substr(i + 1, end - i - 1);
+    }
+    else
+    {
+        size_t end = i;
+        while (end < cmd.size() && cmd[end] != L' ' && cmd[end] != L'\t')
+            ++end;
+        first = cmd.substr(i, end - i);
+    }
+
+    if (first.find(L'\\') == std::wstring::npos)
+        return std::wstring(); // 裸 "g++"，交给 PATH
+    if (!FileExistsAt(first))
+        return std::wstring();
+    return first;
+}
+
+// 平台名在 MSBuild 里是 Win32 / x64，界面里统一叫 x86 / x64。
+std::wstring BuildPlatform(const std::wstring &sel)
+{
+    if (_wcsicmp(sel.c_str(), L"x86") == 0 || _wcsicmp(sel.c_str(), L"win32") == 0)
+        return L"Win32";
+    if (_wcsicmp(sel.c_str(), L"arm64") == 0)
+        return L"ARM64";
+    return L"x64";
+}
+
 std::wstring FindMSBuild()
 {
     // 1) vswhere：VS 装在哪个盘都问得到。
@@ -602,6 +697,51 @@ std::wstring FindMSBuild()
         if (!exe.empty())
             return exe;
     }
+
+    // 3) 从本机 MSVC 工具集（cl.exe）反推 VS 根目录，再去拿 MSBuild。
+    std::wstring cl, clVer;
+    if (ToolchainDetectMsvc(cl, clVer))
+    {
+        std::wstring dir = cl;
+        for (int i = 0; i < 5 && !dir.empty(); ++i) // Hostx64\x64\bin\<ver>\MSVC\Tools\VC
+        {
+            const size_t slash = dir.find_last_of(L"\\/");
+            dir = (slash == std::wstring::npos) ? std::wstring() : dir.substr(0, slash);
+        }
+        if (!dir.empty())
+        {
+            const std::wstring exe = dir + L"\\MSBuild\\Current\\Bin\\MSBuild.exe";
+            if (FileExistsAt(exe))
+                return exe;
+        }
+    }
+
+    // 4) 编译器目录（「编译环境」下载/指定的那套）里如果带了 MSBuild，也认。
+    const std::wstring cpRoot = ToolchainRoot();
+    if (!cpRoot.empty())
+    {
+        const std::wstring found = FindFileUnder(cpRoot, L"MSBuild.exe", 5);
+        if (!found.empty())
+            return found;
+    }
+
+    // 5) 已配置的 C++ 编译器如果是 cl.exe，同样反推 MSBuild。
+    const std::wstring cxx = ConfiguredCompilerExe(L"cpp");
+    if (!cxx.empty() && Lower(LeafOf(cxx)) == L"cl.exe")
+    {
+        std::wstring dir = cxx;
+        for (int i = 0; i < 5 && !dir.empty(); ++i)
+        {
+            const size_t slash = dir.find_last_of(L"\\/");
+            dir = (slash == std::wstring::npos) ? std::wstring() : dir.substr(0, slash);
+        }
+        if (!dir.empty())
+        {
+            const std::wstring exe = dir + L"\\MSBuild\\Current\\Bin\\MSBuild.exe";
+            if (FileExistsAt(exe))
+                return exe;
+        }
+    }
     return std::wstring();
 }
 
@@ -622,6 +762,13 @@ std::wstring ComposeBuild(const Props &p)
         std::wstring cmd = L"cmake -S \"" + src + L"\" -B \"" + dir + L"\"";
         if (!gen.empty())
             cmd += L" -G \"" + gen + L"\"";
+        // 生成器是 Visual Studio 的，平台靠 -A 指定（Win32 / x64）。
+        if (!gen.empty() && gen.find(L"Visual Studio") != std::wstring::npos && !plat.empty())
+            cmd += L" -A " + BuildPlatform(plat);
+        // 编译器用「编译环境」里给 C++ 配的那套（只注入绝对路径；cl.exe 需要 VS 环境，不注入）。
+        const std::wstring cxx = ConfiguredCompilerExe(L"cpp");
+        if (!cxx.empty() && _wcsicmp(LeafOf(cxx).c_str(), L"cl.exe") != 0)
+            cmd += L" -DCMAKE_CXX_COMPILER=\"" + cxx + L"\"";
         if (!extra.empty())
             cmd += L" " + extra;
         cmd += L" && cmake --build \"" + dir + L"\"";
@@ -648,7 +795,7 @@ std::wstring ComposeBuild(const Props &p)
         {
             cmd += L" /p:Configuration=" + cfg;
             if (!plat.empty())
-                cmd += L" /p:Platform=" + plat;
+                cmd += L" /p:Platform=" + BuildPlatform(plat);
         }
         if (!tgt.empty())
             cmd += L" /t:" + tgt;
@@ -687,7 +834,7 @@ std::wstring ComposeClean(const Props &p)
         {
             cmd += L" /p:Configuration=" + cfg;
             if (!plat.empty())
-                cmd += L" /p:Platform=" + plat;
+                cmd += L" /p:Platform=" + BuildPlatform(plat);
         }
         return cmd;
     }
@@ -829,6 +976,97 @@ std::wstring ForcedKind()
     }
 }
 
+std::wstring ComboText(HWND cb)
+{
+    if (!cb)
+        return std::wstring();
+    const int i = static_cast<int>(SendMessageW(cb, CB_GETCURSEL, 0, 0));
+    if (i < 0)
+        return std::wstring();
+    wchar_t buf[64] = {};
+    SendMessageW(cb, CB_GETLBTEXT, static_cast<WPARAM>(i), reinterpret_cast<LPARAM>(buf));
+    return buf;
+}
+
+void SelectComboText(HWND cb, const std::wstring &text)
+{
+    if (!cb || text.empty())
+        return;
+    const int n = static_cast<int>(SendMessageW(cb, CB_GETCOUNT, 0, 0));
+    for (int i = 0; i < n; ++i)
+    {
+        wchar_t buf[64] = {};
+        SendMessageW(cb, CB_GETLBTEXT, static_cast<WPARAM>(i), reinterpret_cast<LPARAM>(buf));
+        if (_wcsicmp(buf, text.c_str()) == 0)
+        {
+            SendMessageW(cb, CB_SETCURSEL, static_cast<WPARAM>(i), 0);
+            return;
+        }
+    }
+}
+
+// 把属性文本里 `键=值` 那一行的值换掉（没这行就追加到末尾）。
+void SetPropLine(std::wstring &text, const wchar_t *key, const std::wstring &val)
+{
+    const std::wstring prefix = std::wstring(key) + L"=";
+    size_t pos = 0;
+    while (pos <= text.size())
+    {
+        size_t eol = text.find(L'\n', pos);
+        if (eol == std::wstring::npos)
+            eol = text.size();
+        if (eol >= pos && text.compare(pos, (std::min)(prefix.size(), eol - pos), prefix) == 0 &&
+            eol - pos >= prefix.size())
+        {
+            text.replace(pos, eol - pos, prefix + val);
+            return;
+        }
+        pos = eol + 1;
+    }
+    if (!text.empty() && text.back() != L'\n')
+        text += L"\r\n";
+    text += prefix + val + L"\r\n";
+}
+
+void SyncBarFromEdit()
+{
+    const Props p = ParseProps(EditText());
+    SelectComboText(g_cfg, GetP(p, L"配置"));
+    const std::wstring plat = GetP(p, L"平台");
+    SelectComboText(g_plat, _wcsicmp(plat.c_str(), L"Win32") == 0 ? std::wstring(L"x86") : plat);
+}
+
+// 构建条上的配置/平台改了：同步进属性文本，并重算构建/清理命令。
+void ApplyBarSelection()
+{
+    if (g_root.empty() || !g_edit)
+        return;
+    Props p = ParseProps(EditText());
+    const std::wstring cfg = ComboText(g_cfg);
+    const std::wstring plat = ComboText(g_plat);
+    if (!cfg.empty())
+        SetP(p, L"配置", cfg);
+    if (!plat.empty())
+        SetP(p, L"平台", plat);
+
+    std::wstring text = EditText();
+    if (!cfg.empty())
+        SetPropLine(text, L"配置", cfg);
+    if (!plat.empty())
+        SetPropLine(text, L"平台", plat);
+    if (!GetP(p, L"类型").empty())
+    {
+        const std::wstring buildCmd = ComposeBuild(p);
+        const std::wstring cleanCmd = ComposeClean(p);
+        if (!buildCmd.empty())
+            SetPropLine(text, L"构建命令", buildCmd);
+        if (!cleanCmd.empty())
+            SetPropLine(text, L"清理命令", cleanCmd);
+    }
+    SetEditText(text);
+    SaveProps();
+}
+
 void Regenerate()
 {
     if (g_root.empty())
@@ -900,7 +1138,26 @@ void BuildPropsCreate(HWND panel)
                                   WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON, 8, 0, 80, 26, panel,
                                   reinterpret_cast<HMENU>(static_cast<INT_PTR>(kIdDetect)), nullptr, nullptr);
 
-    for (HWND h : {g_kind, g_info, g_edit, g_btnBuild, g_btnClean, g_btnDetect})
+    // 顶部「一键构建产物」条：配置 / 平台 / 大按钮。
+    g_cfg = CreateWindowExW(0, L"COMBOBOX", L"",
+                            WS_CHILD | WS_VISIBLE | CBS_DROPDOWNLIST | WS_VSCROLL, 8, 4, 90, 160,
+                            panel, reinterpret_cast<HMENU>(static_cast<INT_PTR>(kIdCfg)), nullptr, nullptr);
+    SendMessageW(g_cfg, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"Debug"));
+    SendMessageW(g_cfg, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"Release"));
+    SendMessageW(g_cfg, CB_SETCURSEL, 0, 0);
+
+    g_plat = CreateWindowExW(0, L"COMBOBOX", L"",
+                             WS_CHILD | WS_VISIBLE | CBS_DROPDOWNLIST | WS_VSCROLL, 104, 4, 74, 160,
+                             panel, reinterpret_cast<HMENU>(static_cast<INT_PTR>(kIdPlat)), nullptr, nullptr);
+    SendMessageW(g_plat, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"x64"));
+    SendMessageW(g_plat, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"x86"));
+    SendMessageW(g_plat, CB_SETCURSEL, 0, 0);
+
+    g_auto = CreateWindowExW(0, L"BUTTON", Tr(L"▶ 构建产物", L"▶ Build artifacts").c_str(),
+                             WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON, 182, 4, 120, 28, panel,
+                             reinterpret_cast<HMENU>(static_cast<INT_PTR>(kIdAuto)), nullptr, nullptr);
+
+    for (HWND h : {g_kind, g_info, g_edit, g_btnBuild, g_btnClean, g_btnDetect, g_cfg, g_plat, g_auto})
         SendMessageW(h, WM_SETFONT, reinterpret_cast<WPARAM>(f), TRUE);
 
     ApplyPropsTheme();
@@ -926,9 +1183,31 @@ void BuildPropsLayout(int w, int h)
     MoveWindow(g_edit, 8, editY, w - 16, editH > 20 ? editH : 20, TRUE);
 }
 
+int BuildPropsBarHeight()
+{
+    return 38;
+}
+
+void BuildPropsBarLayout(int w, int y)
+{
+    if (!g_panel)
+        return;
+    const int cfgW = 92;
+    const int platW = 76;
+    const int x0 = 6;
+    const int btnX = x0 + cfgW + 6 + platW + 6;
+    int btnW = w - btnX - 6;
+    if (btnW < 90)
+        btnW = 90;
+
+    MoveWindow(g_cfg, x0, y + 5, cfgW, 26, TRUE);
+    MoveWindow(g_plat, x0 + cfgW + 6, y + 5, platW, 26, TRUE);
+    MoveWindow(g_auto, btnX, y + 4, btnW, 28, TRUE);
+}
+
 void BuildPropsShow(bool visible)
 {
-    for (HWND h : {g_kind, g_info, g_edit, g_btnBuild, g_btnClean, g_btnDetect})
+    for (HWND h : {g_kind, g_info, g_edit, g_btnBuild, g_btnClean, g_btnDetect, g_cfg, g_plat, g_auto})
     {
         if (h)
             ShowWindow(h, visible ? SW_SHOW : SW_HIDE);
@@ -949,6 +1228,9 @@ void BuildPropsDestroy()
     g_btnBuild = nullptr;
     g_btnClean = nullptr;
     g_btnDetect = nullptr;
+    g_cfg = nullptr;
+    g_plat = nullptr;
+    g_auto = nullptr;
 }
 
 void BuildPropsSetRoot(const std::wstring &root)
@@ -958,6 +1240,8 @@ void BuildPropsSetRoot(const std::wstring &root)
     {
         SetEditText(L"");
         SetWindowTextW(g_info, L"");
+        SelectComboText(g_cfg, L"Debug");
+        SelectComboText(g_plat, L"x64");
         return;
     }
 
@@ -968,9 +1252,11 @@ void BuildPropsSetRoot(const std::wstring &root)
     {
         SetEditText(saved);
         UpdateInfo(Detect(g_root, std::wstring()));
+        SyncBarFromEdit();
         return;
     }
     Regenerate();
+    SyncBarFromEdit();
 }
 
 void BuildPropsClear()
@@ -980,6 +1266,8 @@ void BuildPropsClear()
     SetEditText(L"");
     if (g_info)
         SetWindowTextW(g_info, L"");
+    SelectComboText(g_cfg, L"Debug");
+    SelectComboText(g_plat, L"x64");
 }
 
 void BuildPropsDetect(HWND owner)
@@ -1004,6 +1292,95 @@ void BuildPropsDetect(HWND owner)
         return;
     }
     Regenerate();
+}
+
+void BuildPropsBuildArtifacts(HWND owner)
+{
+    if (g_root.empty())
+    {
+        MessageBoxW(owner, Tr(L"还没有打开工程文件夹。", L"No project folder is open.").c_str(),
+                    Tr(L"构建产物", L"Build artifacts").c_str(), MB_ICONINFORMATION);
+        return;
+    }
+
+    std::wstring cfg = ComboText(g_cfg);
+    if (cfg.empty())
+        cfg = L"Debug";
+    std::wstring plat = ComboText(g_plat);
+    if (plat.empty())
+        plat = L"x64";
+
+    const Probe probe = Detect(g_root, ForcedKind());
+    Props p = ParseProps(EditText());
+    std::wstring kind = Lower(GetP(p, L"类型"));
+    if (kind.empty())
+        kind = Lower(probe.kind);
+    if (kind.empty())
+    {
+        MessageBoxW(owner,
+                    Tr(L"没认出工程类型，拼不出构建命令。\n先用下拉框指定 CMake / .sln / .slnx，或手动填「构建命令」。",
+                       L"Project type unknown. Pick CMake / .sln / .slnx in the drop-down, or fill in the build command.")
+                        .c_str(),
+                    Tr(L"构建产物", L"Build artifacts").c_str(), MB_ICONWARNING);
+        return;
+    }
+
+    SetP(p, L"类型", kind);
+    SetP(p, L"配置", cfg);
+    SetP(p, L"平台", plat);
+
+    // Visual Studio 工程要 MSVC / MSBuild：找不到就先问，再打开「编译环境」去配。
+    if (kind == L"sln" || kind == L"slnx" || kind == L"vcxproj")
+    {
+        if (FindMSBuild().empty())
+        {
+            const int r = MessageBoxW(
+                owner,
+                Tr(L"这个工程是 Visual Studio 工程，但本机没找到 MSVC / MSBuild。\n\n"
+                   L"是否现在打开「编译环境」自动检测并配置 MSVC？（本机已装 Visual Studio 会直接认出来，"
+                   L"没有的话可以在那里安装 C++ 工具集，下载的编译器也放在程序旁的 cp 目录里）",
+                   L"This is a Visual Studio project but no MSVC / MSBuild was found.\n\n"
+                   L"Open the compiler manager now to detect / set up MSVC? (An installed Visual Studio is picked up "
+                   L"automatically, and downloaded toolchains live in the cp folder next to the program.)")
+                    .c_str(),
+                Tr(L"构建产物 · 缺少 MSVC", L"Build artifacts · MSVC missing").c_str(),
+                MB_YESNO | MB_ICONWARNING);
+            if (r == IDYES)
+                ShowToolchainWindow(owner);
+
+            if (FindMSBuild().empty())
+            {
+                MessageBoxW(owner,
+                            Tr(L"仍然没找到 MSVC / MSBuild，构建没有开始。\n"
+                               L"办法：装 Visual Studio 时勾上「使用 C++ 的桌面开发」，或在「编译环境」里选 MSVC / 指定 cl.exe。",
+                               L"Still no MSVC / MSBuild — the build was not started.\n"
+                               L"Install the \"Desktop development with C++\" workload, or pick MSVC in the compiler manager.")
+                                .c_str(),
+                            Tr(L"构建产物", L"Build artifacts").c_str(), MB_ICONWARNING);
+                return;
+            }
+        }
+    }
+
+    const std::wstring cmd = ComposeBuild(p);
+    if (cmd.empty())
+    {
+        MessageBoxW(owner, Tr(L"拼不出构建命令，请检查属性里的解决方案 / 目标。",
+                              L"No build command. Check the solution / target fields.")
+                          .c_str(),
+                    Tr(L"构建产物", L"Build artifacts").c_str(), MB_ICONWARNING);
+        return;
+    }
+
+    std::wstring text = EditText();
+    SetPropLine(text, L"类型", kind);
+    SetPropLine(text, L"配置", cfg);
+    SetPropLine(text, L"平台", plat);
+    SetPropLine(text, L"构建命令", cmd);
+    SetEditText(text);
+    SaveProps();
+
+    ConsoleRunLineIn(cmd, g_root);
 }
 
 void BuildPropsBuild(HWND owner, bool clean)
@@ -1045,6 +1422,16 @@ bool BuildPropsCommand(HWND owner, WPARAM wParam)
     const int id = static_cast<int>(LOWORD(wParam));
     const int code = static_cast<int>(HIWORD(wParam));
 
+    if ((id == kIdCfg || id == kIdPlat) && code == CBN_SELCHANGE)
+    {
+        ApplyBarSelection();
+        return true;
+    }
+    if (id == kIdAuto)
+    {
+        BuildPropsBuildArtifacts(owner);
+        return true;
+    }
     if (id == kIdKind && code == CBN_SELCHANGE)
     {
         if (!g_root.empty())

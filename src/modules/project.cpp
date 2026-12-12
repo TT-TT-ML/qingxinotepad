@@ -650,6 +650,20 @@ void PaintPanel(HWND hwnd)
     std::wstring name = g_root.empty() ? std::wstring(T(K_NoFolder)) : LeafName(g_root);
     DrawTextW(dc, name.c_str(), -1, &tr, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
 
+    // 顶部「一键构建产物」条的底色 + 下方一条分隔线（只有工程模式才有）
+    const int barH = g_root.empty() ? 0 : BuildPropsBarHeight();
+    if (barH > 0)
+    {
+        RECT bar = {0, kHeadH, rc.right, kHeadH + barH};
+        HBRUSH bb = CreateSolidBrush(IsDarkMode() ? RGB(34, 35, 39) : RGB(241, 243, 247));
+        FillRect(dc, &bar, bb);
+        DeleteObject(bb);
+        HBRUSH sb2 = CreateSolidBrush(IsDarkMode() ? RGB(52, 54, 60) : RGB(222, 226, 234));
+        RECT sr2 = {0, kHeadH + barH - 1, rc.right, kHeadH + barH};
+        FillRect(dc, &sr2, sb2);
+        DeleteObject(sb2);
+    }
+
     // 属性区上方一条分隔线（只有工程模式才有属性区）
     const int propsH = g_root.empty() ? 0 : BuildPropsHeight(static_cast<int>(rc.bottom));
     const int splitY = static_cast<int>(rc.bottom) - propsH;
@@ -728,11 +742,13 @@ LRESULT CALLBACK PanelProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
         const int h = static_cast<int>(rc.bottom);
         const bool hasProject = !g_root.empty();
         const int propsH = hasProject ? BuildPropsHeight(h) : 0;
+        const int barH = hasProject ? BuildPropsBarHeight() : 0;
         if (g_tree)
-            MoveWindow(g_tree, 0, kHeadH, rc.right,
-                       (std::max)(1, h - kHeadH - propsH), TRUE);
+            MoveWindow(g_tree, 0, kHeadH + barH, rc.right,
+                       (std::max)(1, h - kHeadH - barH - propsH), TRUE);
         if (hasProject)
         {
+            BuildPropsBarLayout(static_cast<int>(rc.right), kHeadH);
             BuildPropsLayout(static_cast<int>(rc.right), h);
             BuildPropsShow(true);
         }
