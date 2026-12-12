@@ -7,6 +7,7 @@
 #include "textfit.h"
 #include "theme.h"
 #include "resource.h"
+#include "buildprops.h"
 
 #include <windows.h>
 #include <windowsx.h>
@@ -100,7 +101,7 @@ const wchar_t *kPanelClass = L"QingxiProjectPanel";
 const wchar_t *kSearchClass = L"QingxiProjectSearch";
 const wchar_t *kInputClass = L"QingxiProjectInput";
 
-const int kPanelWidth = 240;
+const int kPanelWidth = 320;
 const int kHeadH = 26;
 
 const int kIdTree = 2001;
@@ -649,6 +650,17 @@ void PaintPanel(HWND hwnd)
     std::wstring name = g_root.empty() ? std::wstring(T(K_NoFolder)) : LeafName(g_root);
     DrawTextW(dc, name.c_str(), -1, &tr, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
 
+    // 属性区上方一条分隔线
+    const int propsH = BuildPropsHeight(static_cast<int>(rc.bottom));
+    const int splitY = static_cast<int>(rc.bottom) - propsH;
+    if (splitY > kHeadH)
+    {
+        HBRUSH sb = CreateSolidBrush(IsDarkMode() ? RGB(52, 54, 60) : RGB(222, 226, 234));
+        RECT sr = {0, splitY - 1, rc.right, splitY};
+        FillRect(dc, &sr, sb);
+        DeleteObject(sb);
+    }
+
     // 右侧 1 像素竖线
     HPEN pen = CreatePen(PS_SOLID, 1, IsDarkMode() ? RGB(58, 60, 66) : RGB(214, 218, 226));
     HGDIOBJ old = SelectObject(dc, pen);
@@ -661,6 +673,7 @@ void PaintPanel(HWND hwnd)
     {
         RECT er = rc;
         er.top = kHeadH + 20;
+        er.bottom = splitY - 8;
         SetTextColor(dc, IsDarkMode() ? RGB(140, 144, 152) : RGB(130, 136, 148));
         DrawTextW(dc, T(K_Empty), -1, &er, DT_CENTER | DT_WORDBREAK | DT_NOPREFIX);
     }
@@ -684,7 +697,24 @@ LRESULT CALLBACK PanelProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
         SendMessageW(g_tree, WM_SETFONT, reinterpret_cast<WPARAM>(UiFont()), TRUE);
         ApplyTreeColors();
         RebuildTree();
+        BuildPropsCreate(hwnd);
         return 0;
+    }
+    case WM_COMMAND:
+        if (BuildPropsCommand(hwnd, wParam))
+            return 0;
+        break;
+    case WM_CTLCOLOREDIT:
+    case WM_CTLCOLORSTATIC:
+    {
+        HBRUSH brush = nullptr;
+        if (BuildPropsCtlColor(reinterpret_cast<HWND>(lParam), reinterpret_cast<HDC>(wParam), &brush))
+        {
+            if (WM_CTLCOLORSTATIC == msg)
+                SetBkMode(reinterpret_cast<HDC>(wParam), OPAQUE);
+            return reinterpret_cast<LRESULT>(brush);
+        }
+        break;
     }
     case WM_PAINT:
         PaintPanel(hwnd);
@@ -695,8 +725,12 @@ LRESULT CALLBACK PanelProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
     {
         RECT rc = {};
         GetClientRect(hwnd, &rc);
+        const int h = static_cast<int>(rc.bottom);
+        const int propsH = BuildPropsHeight(h);
         if (g_tree)
-            MoveWindow(g_tree, 0, kHeadH, rc.right, (std::max)(1, static_cast<int>(rc.bottom) - kHeadH), TRUE);
+            MoveWindow(g_tree, 0, kHeadH, rc.right,
+                       (std::max)(1, h - kHeadH - propsH), TRUE);
+        BuildPropsLayout(static_cast<int>(rc.right), h);
         return 0;
     }
     case WM_NOTIFY:
@@ -1266,6 +1300,7 @@ void ProjectApplyTheme()
     if (g_panel)
         InvalidateRect(g_panel, nullptr, TRUE);
     ApplyTreeColors();
+    BuildPropsApplyTheme();
 }
 
 void ProjectCloseFolder()
@@ -1273,6 +1308,7 @@ void ProjectCloseFolder()
     g_root.clear();
     g_visible = false;
     g_jumpPath.clear();
+    BuildPropsClear();
     if (g_tree)
     {
         TreeView_DeleteAllItems(g_tree);
@@ -1316,6 +1352,7 @@ static void SetRoot(const std::wstring &path)
     }
     if (g_tree)
         RebuildTree();
+    BuildPropsSetRoot(g_root);
     if (g_panel)
     {
         InvalidateRect(g_panel, nullptr, TRUE);
@@ -1440,6 +1477,16 @@ void ProjectUpdateMenuText()
     ModifyMenuW(sub, IDM_PROJECT_CLOSE, MF_BYCOMMAND | MF_STRING, IDM_PROJECT_CLOSE, T(K_Close));
     ModifyMenuW(sub, IDM_PROJECT_SEARCH, MF_BYCOMMAND | MF_STRING, IDM_PROJECT_SEARCH, T(K_SearchTitle));
     EnableMenuItem(sub, IDM_PROJECT_CLOSE, MF_BYCOMMAND | (g_root.empty() ? MF_GRAYED : MF_ENABLED));
+
+    const std::wstring buildText = ChineseUi() ? L"构建项目\tCtrl+Shift+B" : L"Build Project\tCtrl+Shift+B";
+    const std::wstring cleanText = ChineseUi() ? L"清理项目" : L"Clean Project";
+    const std::wstring detectText = ChineseUi() ? L"重新检测工程属性" : L"Re-detect Project";
+    ModifyMenuW(sub, IDM_PROJECT_BUILD, MF_BYCOMMAND | MF_STRING, IDM_PROJECT_BUILD, buildText.c_str());
+    ModifyMenuW(sub, IDM_PROJECT_CLEAN, MF_BYCOMMAND | MF_STRING, IDM_PROJECT_CLEAN, cleanText.c_str());
+    ModifyMenuW(sub, IDM_PROJECT_DETECT, MF_BYCOMMAND | MF_STRING, IDM_PROJECT_DETECT, detectText.c_str());
+    EnableMenuItem(sub, IDM_PROJECT_BUILD, MF_BYCOMMAND | (g_root.empty() ? MF_GRAYED : MF_ENABLED));
+    EnableMenuItem(sub, IDM_PROJECT_CLEAN, MF_BYCOMMAND | (g_root.empty() ? MF_GRAYED : MF_ENABLED));
+    EnableMenuItem(sub, IDM_PROJECT_DETECT, MF_BYCOMMAND | (g_root.empty() ? MF_GRAYED : MF_ENABLED));
 }
 
 void ProjectInit(HWND main)
@@ -1457,6 +1504,7 @@ void ProjectShutdown()
 {
     if (g_panel)
     {
+        BuildPropsDestroy();
         DestroyWindow(g_panel);
         g_panel = nullptr;
         g_tree = nullptr;
