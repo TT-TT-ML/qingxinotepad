@@ -5,8 +5,10 @@
 #include "editor.h"
 #include "file.h"
 #include "tabs.h"
+#include "project.h"
 #include <commctrl.h>
 #include <shlwapi.h>
+#include <algorithm>
 
 void UpdateTitle()
 {
@@ -85,6 +87,11 @@ void ResizeControls()
         ShowWindow(g_hwndStatus, SW_HIDE);
     int tabH = TabsBarHeight();
     TabsMoveBar(0, 0, rc.right, tabH);
-    MoveWindow(g_hwndEditor, 0, tabH, rc.right, rc.bottom - statusH - tabH, TRUE);
+    // 工程模式：左侧让出文件树面板
+    const int projW = ProjectVisible() ? ProjectWidth() : 0;
+    const int bodyH = static_cast<int>(rc.bottom) - statusH - tabH;
+    if (projW > 0)
+        ProjectLayout(0, tabH, projW, (std::max)(1, bodyH));
+    MoveWindow(g_hwndEditor, projW, tabH, rc.right - projW, bodyH, TRUE);
     SetupStatusBarParts();
 }

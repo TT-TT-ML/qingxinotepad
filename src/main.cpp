@@ -31,6 +31,7 @@
 #include "modules/toolchainui.h"
 #include "modules/syntax.h"
 #include "modules/symbolpad.h"
+#include "modules/project.h"
 #include "lang/lang.h"
 
 // ---- 单实例 ------------------------------------------------------------
@@ -108,6 +109,8 @@ static void ApplyUiLanguage(LangID id)
     UpdateLanguageMenu();
     UpdateTitle();
     UpdateStatus();
+    ProjectUpdateMenuText();   // 工程菜单的标题/可用状态跟着语言和当前工程走
+    ProjectApplyTheme();
 }
 
 LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
@@ -138,12 +141,15 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
         TabsCreateBar(hwnd);
         // 符号键盘的总表不随包分发：没缓存时后台拉一次官方的
         SymbolPadWarmup();
+        // 工程模式：恢复上次打开的文件夹（没有就什么都不做）
+        ProjectInit(hwnd);
         ApplyFont();
         ApplyWordWrap();
         CheckMenuItem(GetMenu(g_hwndMain), IDM_FORMAT_WORDWRAP,
                       g_state.wordWrap ? MF_CHECKED : MF_UNCHECKED);
         SetupStatusBarParts();
         UpdateMenuStrings();
+        ProjectUpdateMenuText();
         UpdateLanguageMenu();
         CheckMenuItem(GetMenu(g_hwndMain), IDM_VIEW_ALWAYSONTOP, g_state.alwaysOnTop ? MF_CHECKED : MF_UNCHECKED);
         if (g_state.alwaysOnTop)
@@ -579,6 +585,17 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
         case IDM_VIEW_SYMBOLPAD:
             ShowSymbolPad(g_hwndMain);
             break;
+        case IDM_PROJECT_OPEN:
+            ProjectOpenFolderDialog(g_hwndMain);
+            ProjectUpdateMenuText();
+            break;
+        case IDM_PROJECT_CLOSE:
+            ProjectCloseFolder();
+            ProjectUpdateMenuText();
+            break;
+        case IDM_PROJECT_SEARCH:
+            ProjectGlobalSearch(g_hwndMain);
+            break;
         case IDM_CONSOLE_CLEAR:
             ConsoleClear();
             break;
@@ -723,6 +740,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
         }
         SaveWindowSettings();
     }
+    ProjectShutdown();
     if (g_state.hFont)
     {
         DeleteObject(g_state.hFont);

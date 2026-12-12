@@ -1,11 +1,11 @@
-# 一键：编译 Release → 生成单文件安装包 → 更新绿色版 zip
+﻿# 一键：编译 Release → 生成单文件安装包 → 更新绿色版 zip
 # 只构建本机架构（MSVC x64）的 Windows 安装包；多架构/交叉编译请用 build_matrix.ps1 -Only
 # 用法：
 #   pwsh -File build_and_pack.ps1                 # 默认 1.4.7
 #   pwsh -File build_and_pack.ps1 -Version 1.2.1  # 出新版本
 #   pwsh -File build_and_pack.ps1 -SkipBuild      # 不重新编译，只重打包
 param(
-    [string]$Version = "1.7.0",
+    [string]$Version = "2.0.0.202612_b",
     [switch]$SkipBuild,
     [string]$BuildDir = "build"   # 主程序正在运行时可用备用构建目录（如 build_v）
 )
@@ -89,7 +89,9 @@ $cliLog = Join-Path $logDir "builder_cli.log"
 Remove-Item -LiteralPath $cliLog -Force -ErrorAction SilentlyContinue
 # Builder 是 GUI 子系统程序：直接 & 调用会立刻返回，必须用 -Wait 等它写完。
 # 参数带空格必须自己加引号，Start-Process 不会替你转义。
-$argLine = '-cli -dir "{0}" -main "qingxinotepad.exe" -name "qingxinotepad" -ver "{1}" -desc "{2}" -icon "icon.ico" -assoc "{3}" -assocprog "qingxinotepad.exe"' -f $srcDir, $Version, $desc, $assocExts
+# 安装包内部版本只吃 x.y.z（带年月_序号会被构建器卡住），完整版本号只用于文件名/网站
+$verInstaller = (@($Version -split '\.') | Select-Object -First 3) -join '.'
+$argLine = '-cli -dir "{0}" -main "qingxinotepad.exe" -name "qingxinotepad" -ver "{1}" -desc "{2}" -icon "icon.ico" -assoc "{3}" -assocprog "qingxinotepad.exe"' -f $srcDir, $verInstaller, $desc, $assocExts
 $proc = Start-Process -FilePath $builder -WorkingDirectory $logDir -Wait -PassThru -NoNewWindow -ArgumentList $argLine
 $code = $proc.ExitCode
 for ($i = 0; $i -lt 20 -and -not (Test-Path -LiteralPath $cliLog); $i++) { Start-Sleep -Milliseconds 200 }

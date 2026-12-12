@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(qingxinotepad VERSION 1.7.0 LANGUAGES CXX)
+project(qingxinotepad VERSION 2.0.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -39,6 +39,7 @@ add_executable(qingxinotepad WIN32
     src/modules/dialog.cpp
     src/modules/textfit.cpp
     src/modules/symbolpad.cpp
+src/modules/project.cpp
     src/modules/commands.cpp
     src/modules/menu.cpp
     src/modules/menu_skin.cpp
@@ -69,6 +70,7 @@ target_link_libraries(qingxinotepad PRIVATE
     shlwapi
     comdlg32
     shell32
+    ole32
     gdiplus
     msimg32
     user32
