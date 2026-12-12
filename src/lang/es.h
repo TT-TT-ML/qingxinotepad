@@ -81,7 +81,7 @@ inline LangStrings g_langES = {
     L"No se puede abrir el archivo.",
     L"No se puede guardar el archivo.",
     L"Error",
-    L"Qingxi Notepad v2.1.0.202612_a\n\nUn editor de texto rápido y ligero.\n\nCreado con C++ y Win32 API.\n",
+    L"Qingxi Notepad v2.2.0.202612_a\n\nUn editor de texto rápido y ligero.\n\nCreado con C++ y Win32 API.\n",
     L" Ln ",
     L", Col ",
     L"UTF-8",

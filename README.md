@@ -1,4 +1,4 @@
-# 晴溪notepad · Qingxi Notepad 2.1.0.202612_a
+# 晴溪notepad · Qingxi Notepad 2.2.0.202612_a
 
 轻量、原生的 Windows 文本 / 代码编辑器，用 C++17 + Win32 API 手写，**界面全部自绘**，不依赖 RichEdit / Qt / .NET，单文件 exe 无第三方运行时。
 
@@ -10,19 +10,19 @@ A lightweight native Windows text & code editor written in C++17 with the Win32 
 
 | 渠道 | 地址 |
 | --- | --- |
-| 官方下载中心 | <https://ttqx.cc.cd/d/> → 「晴溪notepad文本编辑器 / 2.1.0.202612_a」 |
-| 安装版直链 | <https://ttqx.cc.cd/d/get/%E6%99%B4%E6%BA%AAnotepad%E6%96%87%E6%9C%AC%E7%BC%96%E8%BE%91%E5%99%A8/2.1.0.202612_a/qingxinotepad_install.exe> |
-| 绿色版直链 | <https://ttqx.cc.cd/d/get/%E6%99%B4%E6%BA%AAnotepad%E6%96%87%E6%9C%AC%E7%BC%96%E8%BE%91%E5%99%A8/2.1.0.202612_a/qingxinotepad-portable-2.1.0.202612_a.zip> |
+| 官方下载中心 | <https://ttqx.cc.cd/d/> → 「晴溪notepad文本编辑器 / 2.2.0.202612_a」 |
+| 安装版直链 | <https://ttqx.cc.cd/d/get/%E6%99%B4%E6%BA%AAnotepad%E6%96%87%E6%9C%AC%E7%BC%96%E8%BE%91%E5%99%A8/2.2.0.202612_a/qingxinotepad_install.exe> |
+| 绿色版直链 | <https://ttqx.cc.cd/d/get/%E6%99%B4%E6%BA%AAnotepad%E6%96%87%E6%9C%AC%E7%BC%96%E8%BE%91%E5%99%A8/2.2.0.202612_a/qingxinotepad-portable-2.2.0.202612_a.zip> |
 | 源码 | 本仓库（`main` 分支） |
 
 - **安装版**：单个 `qingxinotepad_install.exe`，安装时可选要注册的文件关联扩展名。
-- **绿色版**：`qingxinotepad-portable-2.1.0.202612_a.zip` 解压后直接运行 `qingxinotepad.exe`，配置写在 exe 同目录的 `qingxinotepad.ini`，不往系统里写任何东西。
+- **绿色版**：`qingxinotepad-portable-2.2.0.202612_a.zip` 解压后直接运行 `qingxinotepad.exe`，配置写在 exe 同目录的 `qingxinotepad.ini`，不往系统里写任何东西。
 
 **各平台构建（每个大版本的第一版出全平台，其余版本只出 Windows x64）**
 
 | 目标 | 文件 | 说明 |
 | --- | --- | --- |
-| Windows x64 | `qingxinotepad_install.exe` / `qingxinotepad-portable-2.0.0.202612_b.zip` | MSVC 2026，静态 CRT，Win7+，官方主推（本版唯一构建） |
+| Windows x64 | `qingxinotepad_install.exe` / `qingxinotepad-portable-2.2.0.202612_a.zip` | MSVC 2026，静态 CRT，Win7+，官方主推（本版唯一构建） |
 | Windows x86 | `qingxinotepad-portable-1.7.0-win32-x86.zip` | 32 位，老机器（沿用 1.7.0 全平台版产物） |
 | Windows x64（MinGW） | `qingxinotepad-portable-1.7.0-mingw-x64.zip` | GCC 静态构建，不依赖 VC++ 运行库（沿用 1.7.0） |
 | Windows on ARM64 | `qingxinotepad-portable-1.7.0-arm64.zip` | llvm-mingw clang 交叉编译（沿用 1.7.0） |
@@ -80,8 +80,8 @@ A lightweight native Windows text & code editor written in C++17 with the Win32 
 - 工程根写入 `Software\LegacyNotepad\ProjectRoot`，下次启动自动恢复；`关闭文件夹` 一键收起。
 
 **项目模板库（新建工程向导）**
-- `工程 → 新建项目（模板）…`（`Ctrl+Alt+N`）打开模板库：左边 14 个模板，右边是说明、适用 IDE 与将要生成的文件清单，底部填目标文件夹（默认上次的工程根，可 `浏览…`）。
-- 覆盖主流编辑器：VS Code（C++/CMake、Python、前端网页、TypeScript/Node）、Visual Studio（C++ 控制台，`.sln` + `.vcxproj`）、CLion（CMake）、Qt Creator（Qt Widgets `.pro`）、IntelliJ IDEA（Maven / Gradle）、PyCharm（Python 包）、Cargo（Rust）、Go Module、.NET 控制台，外加一个空白工程。
+- `工程 → 新建项目（模板）…`（`Ctrl+Alt+N`）打开模板库：左边 16 个模板，右边是说明、适用 IDE 与将要生成的文件清单，底部填目标文件夹（默认上次的工程根，可 `浏览…`）。
+- 覆盖主流编辑器：VS Code（C++/CMake、**C++ 空白**、Python、前端网页、TypeScript/Node）、Visual Studio（C++ 控制台 `.sln` + `.vcxproj`、**C++ 空白**）、CLion（CMake）、Qt Creator（Qt Widgets `.pro`）、IntelliJ IDEA（Maven / Gradle）、PyCharm（Python 包）、Cargo（Rust）、Go Module、.NET 控制台，外加一个空白工程。
 - 每个模板都带 `.gitignore`，C/C++ 带 `.vscode/tasks.json` + `launch.json` + `c_cpp_properties.json`，生成的代码能直接编译跑起来。
 - 模板是**程序内置**的纯文本，不联网；点 `创建` 后逐级建目录、写 UTF-8 文件，自动切到工程模式并把主文件打开（如 `src/main.cpp`）。
 - 目标文件夹已存在会先问一句「继续会覆盖同名文件」，确认后按文件覆盖，不会删除原有内容。
@@ -226,6 +226,9 @@ build_and_pack.ps1
 
 ## 版本历史
 
+### 2.2.0.202612_a
+- **C++ 模板拆成两组**：VS Code 与 Visual Studio 各再拆出一个「空白」版 —— 只有 `main.cpp` + `.gitignore`，不带 CMake、不带 tasks.json / launch.json、不带 `.sln` / `.vcxproj`，适合自己决定怎么编译；原来的 CMake 版和 `.sln` 版保留为「开箱即跑」的预设版。
+- 模板总数 14 → 16，列表顺序上空白版紧跟在对应的预设版后面，说明面板会写清「带不带编译配置」。
 ### 2.1.0.202612_a
 - **项目模板库（里程碑级小版本）**：`工程 → 新建项目（模板）…`（`Ctrl+Alt+N`）一次生成 14 种主流工程骨架，覆盖 VS Code / Visual Studio / CLion / Qt Creator / IntelliJ IDEA(Maven·Gradle) / PyCharm / Cargo / Go / .NET，另有空白工程。
 - 模板全部内置在 exe 里（纯文本，不联网、不拖安装包体积），点 `创建` 后逐级建目录、写 UTF-8 文件，成功后自动切工程模式并打开主文件。
