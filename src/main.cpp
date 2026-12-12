@@ -32,6 +32,7 @@
 #include "modules/syntax.h"
 #include "modules/symbolpad.h"
 #include "modules/project.h"
+#include "modules/templates.h"
 #include "lang/lang.h"
 
 // ---- 单实例 ------------------------------------------------------------
@@ -595,6 +596,10 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
             break;
         case IDM_PROJECT_SEARCH:
             ProjectGlobalSearch(g_hwndMain);
+            break;
+        case IDM_PROJECT_TEMPLATE:
+            ShowTemplateGallery(g_hwndMain);
+            ProjectUpdateMenuText();
             break;
         case IDM_CONSOLE_CLEAR:
             ConsoleClear();

@@ -2598,6 +2598,10 @@ LRESULT CALLBACK CodeEditorWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
         int totalRows = TotalRows(hwnd, st);
         int caretLine = LineOfOffset(st, st->caret);
 
+        // 折行表必须在按可视行遍历之前刷新：否则窗口宽度变过以后表还是旧的，
+        // LineColOfRow() 会按旧表把续行算成下一逻辑行，行号跟着错位一格。
+        EnsureWrap(hwnd, const_cast<EditorState *>(st));
+
         RECT gr = {rc.left, rc.top, st->gutterW, rc.bottom};
         HBRUSH ghb = CreateSolidBrush(ColGutter());
         FillRect(dc, &gr, ghb);

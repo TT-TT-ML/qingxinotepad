@@ -1,4 +1,4 @@
-# 晴溪notepad · Qingxi Notepad 2.0.0.202612_b
+# 晴溪notepad · Qingxi Notepad 2.1.0.202612_a
 
 轻量、原生的 Windows 文本 / 代码编辑器，用 C++17 + Win32 API 手写，**界面全部自绘**，不依赖 RichEdit / Qt / .NET，单文件 exe 无第三方运行时。
 
@@ -10,13 +10,13 @@ A lightweight native Windows text & code editor written in C++17 with the Win32 
 
 | 渠道 | 地址 |
 | --- | --- |
-| 官方下载中心 | <https://ttqx.cc.cd/d/> → 「晴溪notepad文本编辑器 / 2.0.0.202612_b」 |
-| 安装版直链 | <https://ttqx.cc.cd/d/get/%E6%99%B4%E6%BA%AAnotepad%E6%96%87%E6%9C%AC%E7%BC%96%E8%BE%91%E5%99%A8/2.0.0.202612_b/qingxinotepad_install.exe> |
-| 绿色版直链 | <https://ttqx.cc.cd/d/get/%E6%99%B4%E6%BA%AAnotepad%E6%96%87%E6%9C%AC%E7%BC%96%E8%BE%91%E5%99%A8/2.0.0.202612_b/qingxinotepad-portable-2.0.0.202612_b.zip> |
+| 官方下载中心 | <https://ttqx.cc.cd/d/> → 「晴溪notepad文本编辑器 / 2.1.0.202612_a」 |
+| 安装版直链 | <https://ttqx.cc.cd/d/get/%E6%99%B4%E6%BA%AAnotepad%E6%96%87%E6%9C%AC%E7%BC%96%E8%BE%91%E5%99%A8/2.1.0.202612_a/qingxinotepad_install.exe> |
+| 绿色版直链 | <https://ttqx.cc.cd/d/get/%E6%99%B4%E6%BA%AAnotepad%E6%96%87%E6%9C%AC%E7%BC%96%E8%BE%91%E5%99%A8/2.1.0.202612_a/qingxinotepad-portable-2.1.0.202612_a.zip> |
 | 源码 | 本仓库（`main` 分支） |
 
 - **安装版**：单个 `qingxinotepad_install.exe`，安装时可选要注册的文件关联扩展名。
-- **绿色版**：`qingxinotepad-portable-2.0.0.202612_b.zip` 解压后直接运行 `qingxinotepad.exe`，配置写在 exe 同目录的 `qingxinotepad.ini`，不往系统里写任何东西。
+- **绿色版**：`qingxinotepad-portable-2.1.0.202612_a.zip` 解压后直接运行 `qingxinotepad.exe`，配置写在 exe 同目录的 `qingxinotepad.ini`，不往系统里写任何东西。
 
 **各平台构建（每个大版本的第一版出全平台，其余版本只出 Windows x64）**
 
@@ -78,6 +78,13 @@ A lightweight native Windows text & code editor written in C++17 with the Win32 
 - `工程 → 打开文件夹…` 后左侧出现文件树：双击打开、右键新建/重命名/删除/刷新、`F2`/`Delete`/`F5` 快捷键，删除进回收站可撤销。
 - `工程内查找…` 跨文件全文搜索，结果按文件 / 行 / 内容三列列出，双击跳到对应行；`全部替换` 保持每个文件原来的编码与行尾。
 - 工程根写入 `Software\LegacyNotepad\ProjectRoot`，下次启动自动恢复；`关闭文件夹` 一键收起。
+
+**项目模板库（新建工程向导）**
+- `工程 → 新建项目（模板）…`（`Ctrl+Alt+N`）打开模板库：左边 14 个模板，右边是说明、适用 IDE 与将要生成的文件清单，底部填目标文件夹（默认上次的工程根，可 `浏览…`）。
+- 覆盖主流编辑器：VS Code（C++/CMake、Python、前端网页、TypeScript/Node）、Visual Studio（C++ 控制台，`.sln` + `.vcxproj`）、CLion（CMake）、Qt Creator（Qt Widgets `.pro`）、IntelliJ IDEA（Maven / Gradle）、PyCharm（Python 包）、Cargo（Rust）、Go Module、.NET 控制台，外加一个空白工程。
+- 每个模板都带 `.gitignore`，C/C++ 带 `.vscode/tasks.json` + `launch.json` + `c_cpp_properties.json`，生成的代码能直接编译跑起来。
+- 模板是**程序内置**的纯文本，不联网；点 `创建` 后逐级建目录、写 UTF-8 文件，自动切到工程模式并把主文件打开（如 `src/main.cpp`）。
+- 目标文件夹已存在会先问一句「继续会覆盖同名文件」，确认后按文件覆盖，不会删除原有内容。
 
 ## 构建
 
@@ -218,6 +225,12 @@ build_and_pack.ps1
 ```
 
 ## 版本历史
+
+### 2.1.0.202612_a
+- **项目模板库（里程碑级小版本）**：`工程 → 新建项目（模板）…`（`Ctrl+Alt+N`）一次生成 14 种主流工程骨架，覆盖 VS Code / Visual Studio / CLion / Qt Creator / IntelliJ IDEA(Maven·Gradle) / PyCharm / Cargo / Go / .NET，另有空白工程。
+- 模板全部内置在 exe 里（纯文本，不联网、不拖安装包体积），点 `创建` 后逐级建目录、写 UTF-8 文件，成功后自动切工程模式并打开主文件。
+- 对话框左侧列表（模板 / 适用两列）+ 右侧只读说明（描述、适用 IDE、文件清单），底部目标文件夹可手填也可 `浏览…` 选目录；目标已存在时先确认覆盖。
+- 顺手修了两处：**软换行下表头行号错位**——窗口宽度变过以后折行表还是旧的，续行被当成下一逻辑行、行号整段错一格，现在绘制前先刷新折行表；**模板说明面板不换行**——只读 EDIT 只认 `\r\n`，原来用 `\n` 会整段粘成一行。
 
 ### 2.0.0.202612_b
 - **工程 / 文件夹模式（里程碑）**：`工程 → 打开文件夹…`（`Ctrl+Shift+O`）选一个目录，主窗口左侧出现 **240px 文件树**，编辑器自动右移让位；树是**懒加载**（展开目录才枚举子项），上万文件的工程打开也不卡。双击文件直接在编辑器里打开（走和拖放、文件关联同一条 `LoadFile` 通路，编码/行尾/语法高亮全都照常）。打开过的工程根记在 `Software\LegacyNotepad\ProjectRoot`，下次启动自动恢复；`关闭文件夹` 收起面板、编辑器回满宽。

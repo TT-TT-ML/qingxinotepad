@@ -141,6 +141,7 @@ BEGIN
     POPUP "&Project"
     BEGIN
         MENUITEM "&Open Folder...\tCtrl+Shift+O", IDM_PROJECT_OPEN
+        MENUITEM "&New Project (Templates)...\tCtrl+Alt+N", IDM_PROJECT_TEMPLATE
         MENUITEM "&Close Folder", IDM_PROJECT_CLOSE
         MENUITEM SEPARATOR
         MENUITEM "Find in Pro&ject...\tCtrl+Shift+F", IDM_PROJECT_SEARCH
@@ -174,14 +175,15 @@ BEGIN
     "U", IDM_VIEW_SYMBOLPAD, VIRTKEY, CONTROL
     "O", IDM_PROJECT_OPEN, VIRTKEY, CONTROL, SHIFT
     "F", IDM_PROJECT_SEARCH, VIRTKEY, CONTROL, SHIFT
+    "N", IDM_PROJECT_TEMPLATE, VIRTKEY, CONTROL, ALT
 END
 
 
 1 24 "notepad.manifest"
 
 VS_VERSION_INFO VERSIONINFO
- FILEVERSION 2,0,0,0
- PRODUCTVERSION 2,0,0,0
+ FILEVERSION 2,1,0,0
+ PRODUCTVERSION 2,1,0,0
  FILEFLAGSMASK 0x3fL
  FILEFLAGS 0x0L
  FILEOS 0x40004L
@@ -194,12 +196,12 @@ BEGIN
         BEGIN
             VALUE "CompanyName", "Qingxi Notepad"
             VALUE "FileDescription", "Qingxi Notepad"
-            VALUE "FileVersion", "2.0.0.202612_b"
+            VALUE "FileVersion", "2.1.0.202612_a"
             VALUE "InternalName", "qingxinotepad"
             VALUE "LegalCopyright", "Qingxi Notepad"
             VALUE "OriginalFilename", "qingxinotepad.exe"
             VALUE "ProductName", "Qingxi Notepad"
-            VALUE "ProductVersion", "2.0.0.202612_b"
+            VALUE "ProductVersion", "2.1.0.202612_a"
         END
     END
     BLOCK "VarFileInfo"
