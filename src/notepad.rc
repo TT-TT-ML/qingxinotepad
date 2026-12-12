@@ -10,6 +10,9 @@ BEGIN
         MENUITEM "&Save\tCtrl+S", IDM_FILE_SAVE
         MENUITEM "Save &As...\tCtrl+Shift+S", IDM_FILE_SAVEAS
         MENUITEM SEPARATOR
+        MENUITEM "Open &Project...", IDM_FILE_OPENPROJ
+        MENUITEM "New Pro&ject...\tCtrl+Alt+N", IDM_FILE_NEWPROJ
+        MENUITEM SEPARATOR
         MENUITEM "&Print...\tCtrl+P", IDM_FILE_PRINT
         MENUITEM "Page Set&up...", IDM_FILE_PAGESETUP
         MENUITEM SEPARATOR
@@ -187,8 +190,8 @@ END
 1 24 "notepad.manifest"
 
 VS_VERSION_INFO VERSIONINFO
- FILEVERSION 2,3,0,0
- PRODUCTVERSION 2,3,0,0
+ FILEVERSION 2,3,1,0
+ PRODUCTVERSION 2,3,1,0
  FILEFLAGSMASK 0x3fL
  FILEFLAGS 0x0L
  FILEOS 0x40004L
@@ -201,12 +204,12 @@ BEGIN
         BEGIN
             VALUE "CompanyName", "Qingxi Notepad"
             VALUE "FileDescription", "Qingxi Notepad"
-            VALUE "FileVersion", "2.3.0.202612_a"
+            VALUE "FileVersion", "2.3.1.202612_a"
             VALUE "InternalName", "qingxinotepad"
             VALUE "LegalCopyright", "Qingxi Notepad"
             VALUE "OriginalFilename", "qingxinotepad.exe"
             VALUE "ProductName", "Qingxi Notepad"
-            VALUE "ProductVersion", "2.3.0.202612_a"
+            VALUE "ProductVersion", "2.3.1.202612_a"
         END
     END
     BLOCK "VarFileInfo"
