@@ -374,6 +374,71 @@ int main()
         {L".gitignore", kGitIgnore}};
     g_tpls.push_back(t);
 
+    // 6c. Visual Studio 2026 · C++（新版 XML 解决方案 .slnx）
+    t.name = L"VS 2026 · C++ (.slnx)";
+    t.family = L"Visual Studio 2026";
+    t.desc = L"新版 XML 解决方案 App.slnx + App.vcxproj（x64 Debug/Release），VS 2026 直接双击打开，也兼容 MSBuild。";
+    t.mainRel = L"main.cpp";
+    t.files = {
+        {L"App.slnx", LR"(<Solution>
+  <Configurations>
+    <Platform Name="x64" />
+  </Configurations>
+  <Project Path="App.vcxproj" />
+</Solution>
+)"},
+        {L"App.vcxproj", LR"(<?xml version="1.0" encoding="utf-8"?>
+<Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup Label="ProjectConfigurations">
+    <ProjectConfiguration Include="Debug|x64">
+      <Configuration>Debug</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+    <ProjectConfiguration Include="Release|x64">
+      <Configuration>Release</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+  </ItemGroup>
+  <PropertyGroup Label="Globals">
+    <ProjectGuid>{9A3C1D2E-2222-4C3D-8E4F-234567890ABC}</ProjectGuid>
+    <RootNamespace>App</RootNamespace>
+    <WindowsTargetPlatformVersion>10.0</WindowsTargetPlatformVersion>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
+  <PropertyGroup Label="Configuration">
+    <ConfigurationType>Application</ConfigurationType>
+    <PlatformToolset>v143</PlatformToolset>
+    <UseDebugLibraries Condition="'$(Configuration)'=='Debug'">true</UseDebugLibraries>
+    <UseDebugLibraries Condition="'$(Configuration)'=='Release'">false</UseDebugLibraries>
+    <CharacterSet>Unicode</CharacterSet>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
+  <ItemDefinitionGroup>
+    <ClCompile>
+      <LanguageStandard>stdcpp17</LanguageStandard>
+      <WarningLevel>Level3</WarningLevel>
+    </ClCompile>
+    <Link>
+      <SubSystem>Console</SubSystem>
+    </Link>
+  </ItemDefinitionGroup>
+  <ItemGroup>
+    <ClCompile Include="main.cpp" />
+  </ItemGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+</Project>
+)"},
+        {L"main.cpp", LR"(#include <iostream>
+
+int main()
+{
+    std::cout << "Hello, Qingxi Notepad template!\n";
+    return 0;
+}
+)"},
+        {L".gitignore", kGitIgnore}};
+    g_tpls.push_back(t);
+
     // 7. CLion · CMake C++
     t.name = L"CLion · C++ (CMake)";
     t.family = L"CLion";

@@ -1538,9 +1538,12 @@ void ProjectUpdateMenuText()
     if (fileMenu)
     {
         const std::wstring openProj = ChineseUi() ? L"打开项目…" : L"Open Project...";
+        const std::wstring closeProj = ChineseUi() ? L"关闭项目" : L"Close Project";
         const std::wstring newProj = ChineseUi() ? L"新建项目（模板）…\tCtrl+Alt+N" : L"New Project (Templates)...\tCtrl+Alt+N";
         ModifyMenuW(fileMenu, IDM_FILE_OPENPROJ, MF_BYCOMMAND | MF_STRING, IDM_FILE_OPENPROJ, openProj.c_str());
+        ModifyMenuW(fileMenu, IDM_FILE_CLOSEPROJ, MF_BYCOMMAND | MF_STRING, IDM_FILE_CLOSEPROJ, closeProj.c_str());
         ModifyMenuW(fileMenu, IDM_FILE_NEWPROJ, MF_BYCOMMAND | MF_STRING, IDM_FILE_NEWPROJ, newProj.c_str());
+        EnableMenuItem(fileMenu, IDM_FILE_CLOSEPROJ, MF_BYCOMMAND | (g_root.empty() ? MF_GRAYED : MF_ENABLED));
     }
 }
 

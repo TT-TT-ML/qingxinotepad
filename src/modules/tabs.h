@@ -33,3 +33,4 @@ void TabsNotifySaved();                // after a successful save: refresh path/
 void TabsRefresh();                    // repaint the strip
 
 bool TabsConfirmExit();                // asks once if any tab is dirty
+bool TabsConfirmCloseProject();        // same, but worded for closing a project

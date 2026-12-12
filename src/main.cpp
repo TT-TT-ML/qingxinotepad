@@ -592,7 +592,8 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
             ProjectUpdateMenuText();
             break;
         case IDM_PROJECT_CLOSE:
-            ProjectCloseFolder();
+            if (TabsConfirmCloseProject())
+                ProjectCloseFolder();
             ProjectUpdateMenuText();
             break;
         case IDM_PROJECT_SEARCH:
@@ -601,6 +602,13 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
         case IDM_FILE_OPENPROJ:
             ProjectOpenProjectFile(g_hwndMain);
             ProjectUpdateMenuText();
+            break;
+        case IDM_FILE_CLOSEPROJ:
+            if (ProjectVisible() && TabsConfirmCloseProject())
+            {
+                ProjectCloseFolder();
+                ProjectUpdateMenuText();
+            }
             break;
         case IDM_FILE_NEWPROJ:
             ShowTemplateGallery(g_hwndMain);
