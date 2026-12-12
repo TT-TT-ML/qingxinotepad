@@ -5,6 +5,7 @@
 #include <richedit.h>
 #include "theme.h"
 #include "menu_skin.h"
+#include "project.h"
 #include "core/types.h"
 #include "core/globals.h"
 #include "resource.h"
@@ -185,6 +186,7 @@ void ApplyTheme()
     DrawMenuBar(g_hwndMain);
     // 菜单底色 / 分隔线 / 子菜单父项都要跟着主题重画，否则深色下还会留下白块
     MenuSkinApplyAll(g_hwndMain);
+    ProjectApplyTheme();
 }
 
 void ToggleDarkMode()

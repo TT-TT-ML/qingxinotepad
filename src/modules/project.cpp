@@ -1,0 +1,1466 @@
+#include "project.h"
+#include "core/globals.h"
+#include "core/storage.h"
+#include "lang/lang.h"
+#include "file.h"
+#include "codeeditor.h"
+#include "textfit.h"
+#include "theme.h"
+#include "resource.h"
+
+#include <windows.h>
+#include <windowsx.h>
+#include <commctrl.h>
+#include <shlobj.h>
+#include <shlwapi.h>
+#include <shellapi.h>
+#include <uxtheme.h>
+#pragma comment(lib, "uxtheme.lib")
+#include <cwctype>
+#include <cstdio>
+#include <string>
+#include <vector>
+#include <algorithm>
+
+#ifndef TVM_SETBKCOLOR
+#define TVM_SETBKCOLOR (TV_FIRST + 29)
+#define TVM_SETTEXTCOLOR (TV_FIRST + 30)
+#endif
+
+namespace
+{
+
+/* ------------------------------------------------------------------ */
+/*  文案（跟随界面语言：中文环境用中文，其余用英文）                    */
+/* ------------------------------------------------------------------ */
+
+enum StrKey
+{
+    K_MenuTitle,
+    K_Open,
+    K_Close,
+    K_NewFile,
+    K_NewFolder,
+    K_Rename,
+    K_Delete,
+    K_Refresh,
+    K_Reveal,
+    K_Empty,
+    K_NoFolder,
+    K_SearchTitle,
+    K_SearchLabel,
+    K_ReplaceLabel,
+    K_SearchBtn,
+    K_ReplaceBtn,
+    K_MatchCase,
+    K_ColFile,
+    K_ColLine,
+    K_ColText,
+    K_ConfirmDelete,
+    K_NoResult,
+    K_Replaced,
+    K_NewFileName,
+    K_NewFolderName,
+    K_RenameTo,
+    K_Err,
+    K_NeedOpen
+};
+
+bool ChineseUi()
+{
+    const LangID id = GetCurrentLanguage();
+    return id == LangID::ZH_CN || id == LangID::ZH_TW;
+}
+
+const wchar_t *T(StrKey k)
+{
+    static const wchar_t *zh[] = {
+        L"工程", L"打开文件夹…", L"关闭文件夹", L"新建文件", L"新建文件夹", L"重命名",
+        L"删除", L"刷新", L"在资源管理器中显示", L"未打开文件夹\n\n用「工程 → 打开文件夹…」或 Ctrl+Shift+O 选择一个目录",
+        L"未打开文件夹", L"工程内查找", L"查找内容", L"替换为", L"查找", L"全部替换",
+        L"区分大小写", L"文件", L"行", L"内容", L"确定把「%s」移到回收站吗？",
+        L"没有找到匹配的内容", L"已替换 %d 处", L"新文件名", L"新建文件夹名", L"重命名为", L"出错", L"请先打开一个文件夹"};
+
+    static const wchar_t *en[] = {
+        L"Project", L"Open Folder...", L"Close Folder", L"New File", L"New Folder", L"Rename",
+        L"Delete", L"Refresh", L"Reveal in Explorer", L"No folder open\n\nUse Project -> Open Folder... or Ctrl+Shift+O",
+        L"No folder open", L"Find in Project", L"Find what", L"Replace with", L"Find", L"Replace All",
+        L"Match case", L"File", L"Line", L"Text", L"Move \"%s\" to the Recycle Bin?",
+        L"No matches found", L"Replaced %d occurrence(s)", L"New file name", L"New folder name", L"Rename to", L"Error", L"Open a folder first"};
+
+    const size_t idx = static_cast<size_t>(k);
+    return ChineseUi() ? zh[idx] : en[idx];
+}
+
+/* ------------------------------------------------------------------ */
+/*  状态                                                               */
+/* ------------------------------------------------------------------ */
+
+const wchar_t *kPanelClass = L"QingxiProjectPanel";
+const wchar_t *kSearchClass = L"QingxiProjectSearch";
+const wchar_t *kInputClass = L"QingxiProjectInput";
+
+const int kPanelWidth = 240;
+const int kHeadH = 26;
+
+const int kIdTree = 2001;
+const int kIdQuery = 2011;
+const int kIdReplace = 2012;
+const int kIdCase = 2013;
+const int kIdSearch = 2014;
+const int kIdReplaceAll = 2015;
+const int kIdList = 2016;
+const int kIdInfo = 2017;
+const int kIdInputEdit = 2021;
+
+// 右键菜单命令
+enum
+{
+    CM_NEWFILE = 7001,
+    CM_NEWFOLDER,
+    CM_RENAME,
+    CM_DELETE,
+    CM_REFRESH,
+    CM_REVEAL
+};
+
+struct Node
+{
+    std::wstring path;
+    bool isDir = false;
+};
+
+HWND g_panel = nullptr;
+HWND g_tree = nullptr;
+HIMAGELIST g_icons = nullptr;
+std::wstring g_root;
+std::vector<Node> g_nodes;
+std::vector<char> g_filled;
+bool g_visible = false;
+bool g_inited = false;
+
+/* ------------------------------------------------------------------ */
+/*  小工具                                                             */
+/* ------------------------------------------------------------------ */
+
+std::wstring LeafName(const std::wstring &path)
+{
+    const size_t p = path.find_last_of(L"\\/");
+    return (p == std::wstring::npos) ? path : path.substr(p + 1);
+}
+
+std::wstring JoinPath(const std::wstring &dir, const std::wstring &name)
+{
+    if (dir.empty())
+        return name;
+    return dir + L"\\" + name;
+}
+
+bool PathExists(const std::wstring &path, bool *isDir = nullptr)
+{
+    const DWORD a = GetFileAttributesW(path.c_str());
+    if (a == INVALID_FILE_ATTRIBUTES)
+        return false;
+    if (isDir)
+        *isDir = (a & FILE_ATTRIBUTE_DIRECTORY) != 0;
+    return true;
+}
+
+/* ------------------------------------------------------------------ */
+/*  输入框（新建 / 重命名共用一个模态小窗）                             */
+/* ------------------------------------------------------------------ */
+
+struct InputBoxState
+{
+    std::wstring title;
+    std::wstring prompt;
+    std::wstring text;
+    bool ok = false;
+};
+
+InputBoxState *g_input = nullptr;
+HWND g_inputDlg = nullptr;
+HWND g_inputEdit = nullptr;
+
+LRESULT CALLBACK InputProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
+{
+    switch (msg)
+    {
+    case WM_CREATE:
+    {
+        g_inputEdit = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"",
+                                      WS_CHILD | WS_VISIBLE | ES_AUTOHSCROLL, 12, 34, 260, 26, hwnd,
+                                      reinterpret_cast<HMENU>(static_cast<INT_PTR>(kIdInputEdit)), nullptr, nullptr);
+        SendMessageW(g_inputEdit, WM_SETFONT, reinterpret_cast<WPARAM>(UiFont()), TRUE);
+        SendMessageW(g_inputEdit, EM_SETLIMITTEXT, 250, 0);
+        if (g_input)
+            SetWindowTextW(g_inputEdit, g_input->text.c_str());
+        return 0;
+    }
+    case WM_COMMAND:
+    {
+        const int id = LOWORD(wParam);
+        if (id == IDOK)
+        {
+            wchar_t buf[260] = {};
+            GetWindowTextW(g_inputEdit, buf, 259);
+            if (g_input)
+            {
+                g_input->text = buf;
+                g_input->ok = true;
+            }
+            DestroyWindow(hwnd);
+            return 0;
+        }
+        if (id == IDCANCEL)
+        {
+            DestroyWindow(hwnd);
+            return 0;
+        }
+        break;
+    }
+    case WM_CLOSE:
+        DestroyWindow(hwnd);
+        return 0;
+    }
+    return DefWindowProcW(hwnd, msg, wParam, lParam);
+}
+
+bool AskName(HWND owner, const std::wstring &title, const std::wstring &prompt,
+             const std::wstring &initial, std::wstring &out)
+{
+    InputBoxState st;
+    st.title = title;
+    st.prompt = prompt;
+    st.text = initial;
+    g_input = &st;
+
+    HINSTANCE inst = GetModuleHandleW(nullptr);
+    WNDCLASSEXW wc = {};
+    wc.cbSize = sizeof(wc);
+    wc.lpfnWndProc = InputProc;
+    wc.hInstance = inst;
+    wc.hbrBackground = reinterpret_cast<HBRUSH>(COLOR_BTNFACE + 1);
+    wc.lpszClassName = kInputClass;
+    wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
+    RegisterClassExW(&wc);
+
+    HFONT f = UiFont();
+    const int labelW = FitLabelWidth(f, prompt, 16);
+    int w = labelW;
+    if (w < 300)
+        w = 300;
+    const int btnH = 26;
+
+    EnableWindow(owner, FALSE);
+    HWND dlg = CreateWindowExW(0, kInputClass, title.c_str(),
+                               WS_POPUP | WS_CAPTION | WS_SYSMENU, CW_USEDEFAULT, CW_USEDEFAULT, w, 120,
+                               owner, nullptr, inst, nullptr);
+    if (!dlg)
+    {
+        EnableWindow(owner, TRUE);
+        g_input = nullptr;
+        return false;
+    }
+
+    HWND hLabel = CreateWindowExW(0, L"STATIC", prompt.c_str(), WS_CHILD | WS_VISIBLE | SS_LEFTNOWORDWRAP,
+                                  12, 10, w - 24, 20, dlg, nullptr, nullptr, nullptr);
+    SendMessageW(hLabel, WM_SETFONT, reinterpret_cast<WPARAM>(f), TRUE);
+
+    // 按钮在 WM_CREATE 之后才拿到尺寸，这里用 AdjustWindowRectEx 反推客户区
+    RECT rc = {0, 0, w, 34 + 26 + 12 + btnH + 12};
+    const DWORD style = static_cast<DWORD>(GetWindowLongPtrW(dlg, GWL_STYLE));
+    const DWORD exStyle = static_cast<DWORD>(GetWindowLongPtrW(dlg, GWL_EXSTYLE));
+    AdjustWindowRectEx(&rc, style, FALSE, exStyle);
+    SetWindowPos(dlg, nullptr, 0, 0, rc.right - rc.left, rc.bottom - rc.top, SWP_NOMOVE | SWP_NOZORDER);
+    RECT rOwner = {};
+    GetWindowRect(owner, &rOwner);
+    const int x = rOwner.left + ((rOwner.right - rOwner.left) - (rc.right - rc.left)) / 2;
+    const int y = rOwner.top + ((rOwner.bottom - rOwner.top) - (rc.bottom - rc.top)) / 2;
+    SetWindowPos(dlg, nullptr, x, y, 0, 0, SWP_NOSIZE | SWP_NOZORDER);
+
+    HWND hOkBtn = CreateWindowExW(0, L"BUTTON", L"OK", WS_CHILD | WS_VISIBLE | BS_DEFPUSHBUTTON,
+                                  rc.right - rc.left - 24 - 80 - 8 - 80, 34 + 26 + 12, 80, btnH, dlg,
+                                  reinterpret_cast<HMENU>(IDOK), nullptr, nullptr);
+    HWND hCancelBtn = CreateWindowExW(0, L"BUTTON", L"Cancel", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
+                                      rc.right - rc.left - 24 - 80, 34 + 26 + 12, 80, btnH, dlg,
+                                      reinterpret_cast<HMENU>(IDCANCEL), nullptr, nullptr);
+    SendMessageW(hOkBtn, WM_SETFONT, reinterpret_cast<WPARAM>(f), TRUE);
+    SendMessageW(hCancelBtn, WM_SETFONT, reinterpret_cast<WPARAM>(f), TRUE);
+
+    ShowWindow(dlg, SW_SHOW);
+    SetFocus(g_inputEdit);
+
+    MSG msg;
+    while (IsWindow(dlg) && GetMessageW(&msg, nullptr, 0, 0) > 0)
+    {
+        if (!IsDialogMessageW(dlg, &msg))
+        {
+            TranslateMessage(&msg);
+            DispatchMessageW(&msg);
+        }
+    }
+    EnableWindow(owner, TRUE);
+    SetForegroundWindow(owner);
+
+    out = st.text;
+    const bool ok = st.ok && !st.text.empty();
+    g_input = nullptr;
+    return ok;
+}
+
+/* ------------------------------------------------------------------ */
+/*  文件树                                                             */
+/* ------------------------------------------------------------------ */
+
+void EnsureIcons()
+{
+    if (g_icons)
+        return;
+    const int cx = GetSystemMetrics(SM_CXSMICON);
+    HIMAGELIST il = ImageList_Create(cx, cx, ILC_COLOR32 | ILC_MASK, 4, 4);
+    if (!il)
+        return;
+
+    SHFILEINFOW sfi = {};
+    // 用一个确定存在的目录取文件夹图标，再用一个文本文件取通用文件图标
+    wchar_t sys[MAX_PATH] = {};
+    GetWindowsDirectoryW(sys, MAX_PATH);
+    if (SHGetFileInfoW(sys, FILE_ATTRIBUTE_DIRECTORY, &sfi, sizeof(sfi), SHGFI_SMALLICON | SHGFI_ICON | SHGFI_USEFILEATTRIBUTES))
+    {
+        ImageList_AddIcon(il, sfi.hIcon);
+        DestroyIcon(sfi.hIcon);
+    }
+    SHFILEINFOW sfi2 = {};
+    if (SHGetFileInfoW(L"qi.txt", FILE_ATTRIBUTE_NORMAL, &sfi2, sizeof(sfi2), SHGFI_SMALLICON | SHGFI_ICON | SHGFI_USEFILEATTRIBUTES))
+    {
+        ImageList_AddIcon(il, sfi2.hIcon);
+        DestroyIcon(sfi2.hIcon);
+    }
+    if (ImageList_GetImageCount(il) < 2)
+    {
+        ImageList_Destroy(il);
+        return;
+    }
+    g_icons = il;
+}
+
+void CollectDir(const std::wstring &dir, std::vector<std::wstring> &dirs, std::vector<std::wstring> &files)
+{
+    WIN32_FIND_DATAW fd = {};
+    HANDLE h = FindFirstFileW(JoinPath(dir, L"*").c_str(), &fd);
+    if (h == INVALID_HANDLE_VALUE)
+        return;
+    do
+    {
+        if (wcscmp(fd.cFileName, L".") == 0 || wcscmp(fd.cFileName, L"..") == 0)
+            continue;
+        if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)
+            dirs.push_back(fd.cFileName);
+        else
+            files.push_back(fd.cFileName);
+    } while (FindNextFileW(h, &fd));
+    FindClose(h);
+
+    auto cmp = [](const std::wstring &a, const std::wstring &b)
+    { return StrCmpLogicalW(a.c_str(), b.c_str()) < 0; };
+    std::sort(dirs.begin(), dirs.end(), cmp);
+    std::sort(files.begin(), files.end(), cmp);
+}
+
+HTREEITEM TreeInsert(HTREEITEM parent, const std::wstring &path, bool isDir)
+{
+    Node n;
+    n.path = path;
+    n.isDir = isDir;
+    g_nodes.push_back(n);
+    const INT_PTR idx = static_cast<INT_PTR>(g_nodes.size() - 1);
+    g_filled.push_back(0);
+
+    std::wstring leaf = LeafName(path);
+    if (leaf.empty())
+        leaf = path;
+    TVINSERTSTRUCTW ins = {};
+    ins.hParent = parent;
+    ins.hInsertAfter = TVI_LAST;
+    ins.item.mask = TVIF_TEXT | TVIF_IMAGE | TVIF_SELECTEDIMAGE | TVIF_PARAM;
+    ins.item.pszText = const_cast<LPWSTR>(leaf.c_str());
+    ins.item.iImage = isDir ? 0 : 1;
+    ins.item.iSelectedImage = ins.item.iImage;
+    ins.item.lParam = idx;
+    return TreeView_InsertItem(g_tree, &ins);
+}
+
+void FillNode(HTREEITEM item)
+{
+    if (!item || !g_tree)
+        return;
+    TVITEMW tv = {};
+    tv.mask = TVIF_PARAM;
+    tv.hItem = item;
+    if (!TreeView_GetItem(g_tree, &tv))
+        return;
+    const size_t idx = static_cast<size_t>(tv.lParam);
+    if (idx >= g_nodes.size())
+        return;
+    if (g_filled[idx])
+        return;
+    g_filled[idx] = 1;
+    if (!g_nodes[idx].isDir)
+        return;
+
+    std::vector<std::wstring> dirs, files;
+    CollectDir(g_nodes[idx].path, dirs, files);
+    for (const std::wstring &d : dirs)
+        TreeInsert(item, JoinPath(g_nodes[idx].path, d), true);
+    for (const std::wstring &f : files)
+        TreeInsert(item, JoinPath(g_nodes[idx].path, f), false);
+}
+
+void ClearChildren(HTREEITEM item)
+{
+    HTREEITEM child = TreeView_GetChild(g_tree, item);
+    while (child)
+    {
+        TreeView_DeleteItem(g_tree, child);
+        child = TreeView_GetChild(g_tree, item);
+    }
+}
+
+void RebuildTree()
+{
+    if (!g_tree)
+        return;
+    TreeView_DeleteAllItems(g_tree);
+    g_nodes.clear();
+    g_filled.clear();
+    if (g_root.empty())
+        return;
+    HTREEITEM root = TreeInsert(TVI_ROOT, g_root, true);
+    if (root)
+    {
+        FillNode(root);
+        TreeView_Expand(g_tree, root, TVE_EXPAND);
+        TreeView_SelectItem(g_tree, root);
+    }
+}
+
+Node *NodeOf(HTREEITEM item)
+{
+    if (!item || !g_tree)
+        return nullptr;
+    TVITEMW tv = {};
+    tv.mask = TVIF_PARAM;
+    tv.hItem = item;
+    if (!TreeView_GetItem(g_tree, &tv))
+        return nullptr;
+    const size_t idx = static_cast<size_t>(tv.lParam);
+    if (idx >= g_nodes.size())
+        return nullptr;
+    return &g_nodes[idx];
+}
+
+void RefreshNode(HTREEITEM item)
+{
+    Node *n = NodeOf(item);
+    if (!n || !n->isDir)
+        return;
+    ClearChildren(item);
+    // 让 FillNode 重新枚举：把该节点的 filled 标记清掉
+    TVITEMW tv = {};
+    tv.mask = TVIF_PARAM;
+    tv.hItem = item;
+    if (TreeView_GetItem(g_tree, &tv))
+    {
+        const size_t idx = static_cast<size_t>(tv.lParam);
+        if (idx < g_filled.size())
+            g_filled[idx] = 0;
+        FillNode(item);
+    }
+}
+
+void OpenNode(HTREEITEM item)
+{
+    Node *n = NodeOf(item);
+    if (!n)
+        return;
+    if (n->isDir)
+    {
+        TreeView_Expand(g_tree, item, TVE_EXPAND);
+        return;
+    }
+    LoadFile(n->path);
+}
+
+/* ---- 单文件操作 ---- */
+
+void DoNewFile(HWND owner, HTREEITEM parentItem)
+{
+    Node *n = NodeOf(parentItem);
+    std::wstring dir = (n && n->isDir) ? n->path : g_root;
+    std::wstring name;
+    if (!AskName(owner, T(K_NewFile), T(K_NewFileName), L"untitled.txt", name))
+        return;
+    const std::wstring path = JoinPath(dir, name);
+    if (PathExists(path))
+    {
+        MessageBoxW(owner, L"已存在同名文件。", T(K_Err), MB_ICONWARNING);
+        return;
+    }
+    HANDLE h = CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (h == INVALID_HANDLE_VALUE)
+    {
+        MessageBoxW(owner, L"无法创建文件。", T(K_Err), MB_ICONERROR);
+        return;
+    }
+    CloseHandle(h);
+    RefreshNode(parentItem);
+}
+
+void DoNewFolder(HWND owner, HTREEITEM parentItem)
+{
+    Node *n = NodeOf(parentItem);
+    std::wstring dir = (n && n->isDir) ? n->path : g_root;
+    std::wstring name;
+    if (!AskName(owner, T(K_NewFolder), T(K_NewFolderName), L"newfolder", name))
+        return;
+    const std::wstring path = JoinPath(dir, name);
+    if (!CreateDirectoryW(path.c_str(), nullptr))
+    {
+        MessageBoxW(owner, L"无法创建文件夹。", T(K_Err), MB_ICONERROR);
+        return;
+    }
+    RefreshNode(parentItem);
+}
+
+void DoRename(HWND owner, HTREEITEM item)
+{
+    Node *n = NodeOf(item);
+    if (!n)
+        return;
+    std::wstring name = LeafName(n->path);
+    if (!AskName(owner, T(K_Rename), T(K_RenameTo), name, name))
+        return;
+    const std::wstring parent = n->path.substr(0, n->path.size() - LeafName(n->path).size());
+    const std::wstring target = JoinPath(parent, name);
+    if (target == n->path)
+        return;
+    if (PathExists(target))
+    {
+        MessageBoxW(owner, L"已存在同名项。", T(K_Err), MB_ICONWARNING);
+        return;
+    }
+    if (!MoveFileW(n->path.c_str(), target.c_str()))
+    {
+        MessageBoxW(owner, L"重命名失败。", T(K_Err), MB_ICONERROR);
+        return;
+    }
+    HTREEITEM parentItem = TreeView_GetParent(g_tree, item);
+    if (parentItem)
+        RefreshNode(parentItem);
+}
+
+void DoDelete(HWND owner, HTREEITEM item)
+{
+    Node *n = NodeOf(item);
+    if (!n)
+        return;
+    wchar_t q[512] = {};
+    const std::wstring leaf = LeafName(n->path);
+    _snwprintf_s(q, _countof(q), _TRUNCATE, T(K_ConfirmDelete), leaf.c_str());
+    if (MessageBoxW(owner, q, T(K_Delete), MB_YESNO | MB_ICONWARNING) != IDYES)
+        return;
+
+    const std::wstring full = n->path;
+    // 双 null 结尾的路径列表，走回收站（可撤销）
+    std::wstring from = full;
+    from.push_back(L'\0');
+    from.push_back(L'\0');
+    SHFILEOPSTRUCTW op = {};
+    op.wFunc = FO_DELETE;
+    op.pFrom = from.c_str();
+    op.fFlags = FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_SILENT | FOF_NOERRORUI;
+    SHFileOperationW(&op);
+
+    HTREEITEM parentItem = TreeView_GetParent(g_tree, item);
+    if (parentItem)
+        RefreshNode(parentItem);
+    else
+        RebuildTree();
+}
+
+void DoReveal(HWND owner, HTREEITEM item)
+{
+    Node *n = NodeOf(item);
+    if (!n)
+        return;
+    std::wstring arg = L"/select,\"" + n->path + L"\"";
+    if (n->isDir)
+        arg = L"\"" + n->path + L"\"";
+    ShellExecuteW(owner, L"open", L"explorer.exe", arg.c_str(), nullptr, SW_SHOWNORMAL);
+}
+
+/* ------------------------------------------------------------------ */
+/*  面板窗口                                                           */
+/* ------------------------------------------------------------------ */
+
+void ApplyTreeColors()
+{
+    if (!g_tree)
+        return;
+    if (IsDarkMode())
+    {
+        TreeView_SetBkColor(g_tree, RGB(37, 38, 41));
+        TreeView_SetTextColor(g_tree, RGB(226, 228, 232));
+        SetWindowTheme(g_tree, L"DarkMode_Explorer", nullptr);
+    }
+    else
+    {
+        TreeView_SetBkColor(g_tree, RGB(255, 255, 255));
+        TreeView_SetTextColor(g_tree, RGB(32, 34, 38));
+        SetWindowTheme(g_tree, L"Explorer", nullptr);
+    }
+    InvalidateRect(g_tree, nullptr, TRUE);
+}
+
+void PaintPanel(HWND hwnd)
+{
+    PAINTSTRUCT ps = {};
+    HDC dc = BeginPaint(hwnd, &ps);
+    RECT rc = {};
+    GetClientRect(hwnd, &rc);
+
+    const COLORREF bg = IsDarkMode() ? RGB(30, 31, 34) : RGB(247, 248, 250);
+    HBRUSH b = CreateSolidBrush(bg);
+    FillRect(dc, &rc, b);
+    DeleteObject(b);
+
+    // 顶栏：工程名
+    RECT head = {0, 0, rc.right, kHeadH};
+    const COLORREF headBg = IsDarkMode() ? RGB(38, 39, 43) : RGB(234, 237, 242);
+    HBRUSH hb = CreateSolidBrush(headBg);
+    FillRect(dc, &head, hb);
+    DeleteObject(hb);
+
+    SetBkMode(dc, TRANSPARENT);
+    SelectObject(dc, UiFont());
+    SetTextColor(dc, IsDarkMode() ? RGB(210, 214, 220) : RGB(70, 76, 88));
+    RECT tr = {10, 0, rc.right - 8, kHeadH};
+    std::wstring name = g_root.empty() ? std::wstring(T(K_NoFolder)) : LeafName(g_root);
+    DrawTextW(dc, name.c_str(), -1, &tr, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
+
+    // 右侧 1 像素竖线
+    HPEN pen = CreatePen(PS_SOLID, 1, IsDarkMode() ? RGB(58, 60, 66) : RGB(214, 218, 226));
+    HGDIOBJ old = SelectObject(dc, pen);
+    MoveToEx(dc, rc.right - 1, 0, nullptr);
+    LineTo(dc, rc.right - 1, rc.bottom);
+    SelectObject(dc, old);
+    DeleteObject(pen);
+
+    if (g_root.empty())
+    {
+        RECT er = rc;
+        er.top = kHeadH + 20;
+        SetTextColor(dc, IsDarkMode() ? RGB(140, 144, 152) : RGB(130, 136, 148));
+        DrawTextW(dc, T(K_Empty), -1, &er, DT_CENTER | DT_WORDBREAK | DT_NOPREFIX);
+    }
+    EndPaint(hwnd, &ps);
+}
+
+LRESULT CALLBACK PanelProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
+{
+    switch (msg)
+    {
+    case WM_CREATE:
+    {
+        EnsureIcons();
+        g_tree = CreateWindowExW(0, WC_TREEVIEWW, L"",
+                                 WS_CHILD | WS_VISIBLE | TVS_HASBUTTONS | TVS_HASLINES | TVS_LINESATROOT |
+                                     TVS_SHOWSELALWAYS | TVS_INFOTIP | TVS_EDITLABELS,
+                                 0, kHeadH, 240, 400, hwnd, reinterpret_cast<HMENU>(static_cast<INT_PTR>(kIdTree)),
+                                 GetModuleHandleW(nullptr), nullptr);
+        if (g_icons)
+            TreeView_SetImageList(g_tree, g_icons, TVSIL_NORMAL);
+        SendMessageW(g_tree, WM_SETFONT, reinterpret_cast<WPARAM>(UiFont()), TRUE);
+        ApplyTreeColors();
+        RebuildTree();
+        return 0;
+    }
+    case WM_PAINT:
+        PaintPanel(hwnd);
+        return 0;
+    case WM_ERASEBKGND:
+        return 1;
+    case WM_SIZE:
+    {
+        RECT rc = {};
+        GetClientRect(hwnd, &rc);
+        if (g_tree)
+            MoveWindow(g_tree, 0, kHeadH, rc.right, (std::max)(1, static_cast<int>(rc.bottom) - kHeadH), TRUE);
+        return 0;
+    }
+    case WM_NOTIFY:
+    {
+        LPNMHDR hdr = reinterpret_cast<LPNMHDR>(lParam);
+        if (!hdr || hdr->hwndFrom != g_tree)
+            break;
+
+        if (hdr->code == TVN_ITEMEXPANDINGW)
+        {
+            const NMTREEVIEWW *tv = reinterpret_cast<const NMTREEVIEWW *>(lParam);
+            if (tv->action == TVE_EXPAND)
+                FillNode(tv->itemNew.hItem);
+            return 0;
+        }
+        if (hdr->code == NM_DBLCLK || hdr->code == NM_RETURN)
+        {
+            HTREEITEM sel = TreeView_GetSelection(g_tree);
+            if (sel)
+                OpenNode(sel);
+            return 0;
+        }
+        if (hdr->code == NM_RCLICK)
+        {
+            HTREEITEM hit = nullptr;
+            POINT pt = {};
+            GetCursorPos(&pt);
+            POINT client = pt;
+            ScreenToClient(g_tree, &client);
+            TVHITTESTINFO ht = {};
+            ht.pt = client;
+            hit = TreeView_HitTest(g_tree, &ht);
+            if (hit && (ht.flags & TVHT_ONITEM))
+                TreeView_SelectItem(g_tree, hit);
+            else
+                hit = TreeView_GetSelection(g_tree);
+
+            HMENU menu = CreatePopupMenu();
+            AppendMenuW(menu, MF_STRING, CM_NEWFILE, T(K_NewFile));
+            AppendMenuW(menu, MF_STRING, CM_NEWFOLDER, T(K_NewFolder));
+            AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+            AppendMenuW(menu, MF_STRING, CM_RENAME, T(K_Rename));
+            AppendMenuW(menu, MF_STRING, CM_DELETE, T(K_Delete));
+            AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+            AppendMenuW(menu, MF_STRING, CM_REFRESH, T(K_Refresh));
+            AppendMenuW(menu, MF_STRING, CM_REVEAL, T(K_Reveal));
+            if (!hit)
+            {
+                EnableMenuItem(menu, CM_RENAME, MF_BYCOMMAND | MF_GRAYED);
+                EnableMenuItem(menu, CM_DELETE, MF_BYCOMMAND | MF_GRAYED);
+                EnableMenuItem(menu, CM_REVEAL, MF_BYCOMMAND | MF_GRAYED);
+            }
+            const UINT cmd = static_cast<UINT>(TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON,
+                                                              pt.x, pt.y, 0, hwnd, nullptr));
+            DestroyMenu(menu);
+
+            switch (cmd)
+            {
+            case CM_NEWFILE: DoNewFile(hwnd, hit); break;
+            case CM_NEWFOLDER: DoNewFolder(hwnd, hit); break;
+            case CM_RENAME: DoRename(hwnd, hit); break;
+            case CM_DELETE: DoDelete(hwnd, hit); break;
+            case CM_REFRESH: RefreshNode(hit ? hit : TreeView_GetRoot(g_tree)); break;
+            case CM_REVEAL: DoReveal(hwnd, hit); break;
+            default: break;
+            }
+            return 0;
+        }
+        if (hdr->code == TVN_KEYDOWN)
+        {
+            const NMTVKEYDOWN *kd = reinterpret_cast<const NMTVKEYDOWN *>(lParam);
+            if (kd->wVKey == VK_DELETE)
+            {
+                DoDelete(hwnd, TreeView_GetSelection(g_tree));
+                return 0;
+            }
+            if (kd->wVKey == VK_F2)
+            {
+                DoRename(hwnd, TreeView_GetSelection(g_tree));
+                return 0;
+            }
+            if (kd->wVKey == VK_F5)
+            {
+                RefreshNode(TreeView_GetSelection(g_tree));
+                return 0;
+            }
+        }
+        break;
+    }
+    case WM_LBUTTONDOWN:
+        SetFocus(g_tree);
+        return 0;
+    }
+    return DefWindowProcW(hwnd, msg, wParam, lParam);
+}
+
+/* ------------------------------------------------------------------ */
+/*  全局查找                                                           */
+/* ------------------------------------------------------------------ */
+
+struct Result
+{
+    std::wstring path;
+    int line = 0;
+    std::wstring text;
+};
+
+std::vector<Result> g_results;
+HWND g_searchDlg = nullptr;
+std::wstring g_jumpPath;
+int g_jumpLine = 0;
+
+bool SkipDirName(const std::wstring &name)
+{
+    static const wchar_t *skip[] = {L".git", L".svn", L"node_modules", L"$RECYCLE.BIN",
+                                    L"System Volume Information", L".vs", L"build", L"out"};
+    for (const wchar_t *s : skip)
+        if (_wcsicmp(name.c_str(), s) == 0)
+            return true;
+    return false;
+}
+
+bool BinaryExtension(const std::wstring &name)
+{
+    static const wchar_t *ext[] = {
+        L".exe", L".dll", L".sys", L".obj", L".lib", L".pdb", L".ilk", L".res", L".class", L".jar",
+        L".pyc", L".o", L".a", L".so", L".png", L".jpg", L".jpeg", L".gif", L".bmp", L".ico", L".webp",
+        L".zip", L".7z", L".rar", L".gz", L".xz", L".bz2", L".pdf", L".ttf", L".otf", L".woff", L".woff2",
+        L".mp3", L".mp4", L".wav", L".flac", L".mkv", L".avi", L".mov", L".db", L".sqlite", L".bin", L".dat"};
+    const size_t dot = name.find_last_of(L'.');
+    if (dot == std::wstring::npos)
+        return false;
+    const std::wstring extLow = [&]()
+    {
+        std::wstring s = name.substr(dot);
+        for (wchar_t &c : s)
+            c = static_cast<wchar_t>(towlower(c));
+        return s;
+    }();
+    for (const wchar_t *e : ext)
+        if (extLow == e)
+            return true;
+    return false;
+}
+
+void WalkFiles(const std::wstring &dir, std::vector<std::wstring> &out, int depth)
+{
+    if (depth > 24)
+        return;
+    WIN32_FIND_DATAW fd = {};
+    HANDLE h = FindFirstFileW(JoinPath(dir, L"*").c_str(), &fd);
+    if (h == INVALID_HANDLE_VALUE)
+        return;
+    do
+    {
+        if (wcscmp(fd.cFileName, L".") == 0 || wcscmp(fd.cFileName, L"..") == 0)
+            continue;
+        const std::wstring full = JoinPath(dir, fd.cFileName);
+        if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)
+        {
+            if (!SkipDirName(fd.cFileName))
+                WalkFiles(full, out, depth + 1);
+        }
+        else
+        {
+            if (BinaryExtension(fd.cFileName))
+                continue;
+            if (fd.nFileSizeLow > 8u * 1024u * 1024u)
+                continue;
+            out.push_back(full);
+        }
+    } while (FindNextFileW(h, &fd));
+    FindClose(h);
+}
+
+bool ReadAllBytes(const std::wstring &path, std::vector<BYTE> &out)
+{
+    HANDLE h = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr,
+                           OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (h == INVALID_HANDLE_VALUE)
+        return false;
+    LARGE_INTEGER sz = {};
+    bool ok = false;
+    if (GetFileSizeEx(h, &sz) && sz.QuadPart >= 0 && sz.QuadPart < 16 * 1024 * 1024)
+    {
+        out.resize(static_cast<size_t>(sz.QuadPart));
+        DWORD got = 0;
+        ok = out.empty() ? true : (ReadFile(h, out.data(), static_cast<DWORD>(out.size()), &got, nullptr) != 0);
+        if (ok && got < out.size())
+            out.resize(got);
+    }
+    CloseHandle(h);
+    return ok;
+}
+
+bool LooksBinary(const std::vector<BYTE> &data)
+{
+    const size_t n = (std::min)(data.size(), static_cast<size_t>(2048));
+    for (size_t i = 0; i < n; ++i)
+        if (data[i] == 0)
+            return true;
+    return false;
+}
+
+std::wstring Lower(const std::wstring &s)
+{
+    std::wstring r = s;
+    for (wchar_t &c : r)
+        c = static_cast<wchar_t>(towlower(c));
+    return r;
+}
+
+// 按行扫描（\r\n / \n / \r 都算换行），行号从 1 开始
+int ScanText(const std::wstring &path, const std::wstring &text, const std::wstring &needle,
+             bool matchCase, std::vector<Result> &out)
+{
+    if (needle.empty())
+        return 0;
+    const std::wstring hay = matchCase ? text : Lower(text);
+    const std::wstring q = matchCase ? needle : Lower(needle);
+    int found = 0;
+    int line = 1;
+    size_t pos = 0;
+    while (pos <= text.size())
+    {
+        size_t eol = pos;
+        while (eol < text.size() && text[eol] != L'\n' && text[eol] != L'\r')
+            ++eol;
+        const size_t lineEnd = eol;
+        const size_t hit = hay.find(q, pos);
+        if (hit != std::wstring::npos && hit < lineEnd)
+        {
+            Result r;
+            r.path = path;
+            r.line = line;
+            r.text = text.substr(pos, (std::min)(lineEnd - pos, static_cast<size_t>(240)));
+            out.push_back(r);
+            ++found;
+        }
+        // 跳过换行
+        if (eol >= text.size())
+            break;
+        if (text[eol] == L'\r' && eol + 1 < text.size() && text[eol + 1] == L'\n')
+            ++eol;
+        pos = eol + 1;
+        ++line;
+    }
+    return found;
+}
+
+void DoSearch(HWND dlg, bool matchCase)
+{
+    g_results.clear();
+    HWND list = GetDlgItem(dlg, kIdList);
+    if (list)
+        ListView_DeleteAllItems(list);
+    if (g_root.empty())
+    {
+        SetDlgItemTextW(dlg, kIdInfo, T(K_NeedOpen));
+        return;
+    }
+    wchar_t qbuf[512] = {};
+    GetDlgItemTextW(dlg, kIdQuery, qbuf, 511);
+    const std::wstring query = qbuf;
+    if (query.empty())
+        return;
+
+    SetCursor(LoadCursorW(nullptr, IDC_WAIT));
+    std::vector<std::wstring> files;
+    WalkFiles(g_root, files, 0);
+
+    const size_t kMaxResults = 10000;
+    for (const std::wstring &f : files)
+    {
+        if (g_results.size() >= kMaxResults)
+            break;
+        std::vector<BYTE> data;
+        if (!ReadAllBytes(f, data) || data.empty() || LooksBinary(data))
+            continue;
+        const auto enc = DetectEncoding(data);
+        const std::wstring text = DecodeText(data, enc.first);
+        ScanText(f, text, query, matchCase, g_results);
+    }
+    SetCursor(LoadCursorW(nullptr, IDC_ARROW));
+
+    if (list)
+    {
+        ListView_SetItemCount(list, static_cast<int>(g_results.size()));
+    }
+    wchar_t info[128] = {};
+    _snwprintf_s(info, _countof(info), _TRUNCATE, ChineseUi() ? L"共 %d 处匹配" : L"%d match(es)",
+                 static_cast<int>(g_results.size()));
+    SetDlgItemTextW(dlg, kIdInfo, info);
+
+    // 列表是虚拟的，按需取行，几千条结果也不卡
+    if (list && !g_results.empty())
+        ListView_SetItemState(list, 0, LVIS_SELECTED | LVIS_FOCUSED, LVIS_SELECTED | LVIS_FOCUSED);
+}
+
+int ReplaceAllInText(std::wstring &text, const std::wstring &needle, const std::wstring &repl,
+                     bool matchCase, int &count)
+{
+    if (needle.empty())
+        return 0;
+    int n = 0;
+    const std::wstring q = matchCase ? needle : Lower(needle);
+    const std::wstring hay = matchCase ? text : Lower(text); // 只算一遍小写，避免循环里反复整段转换
+    size_t pos = 0;
+    std::wstring out;
+    while (pos < text.size())
+    {
+        const size_t hit = hay.find(q, pos);
+        if (hit == std::wstring::npos)
+        {
+            out.append(text, pos, std::wstring::npos);
+            break;
+        }
+        out.append(text, pos, hit - pos);
+        out.append(repl);
+        pos = hit + needle.size();
+        ++n;
+    }
+    if (n)
+        text = out;
+    count = n;
+    return n;
+}
+
+void DoReplaceAll(HWND dlg, bool matchCase)
+{
+    wchar_t qbuf[512] = {};
+    wchar_t rbuf[512] = {};
+    GetDlgItemTextW(dlg, kIdQuery, qbuf, 511);
+    GetDlgItemTextW(dlg, kIdReplace, rbuf, 511);
+    const std::wstring query = qbuf;
+    const std::wstring repl = rbuf;
+    if (query.empty())
+        return;
+
+    if (MessageBoxW(dlg, ChineseUi() ? L"将修改工程内所有文本文件，确定继续吗？" : L"Modify all text files in the project?",
+                    T(K_ReplaceBtn), MB_YESNO | MB_ICONWARNING) != IDYES)
+        return;
+
+    SetCursor(LoadCursorW(nullptr, IDC_WAIT));
+    std::vector<std::wstring> files;
+    WalkFiles(g_root, files, 0);
+    int total = 0;
+    for (const std::wstring &f : files)
+    {
+        std::vector<BYTE> data;
+        if (!ReadAllBytes(f, data) || data.empty() || LooksBinary(data))
+            continue;
+        const auto enc = DetectEncoding(data);
+        std::wstring text = DecodeText(data, enc.first);
+        int n = 0;
+        std::wstring work = text;
+        ReplaceAllInText(work, query, repl, matchCase, n);
+        if (n == 0)
+            continue;
+        const std::vector<BYTE> outBytes = EncodeText(work, enc.first, enc.second);
+        HANDLE h = CreateFileW(f.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (h == INVALID_HANDLE_VALUE)
+            continue;
+        DWORD wrote = 0;
+        if (outBytes.empty() || WriteFile(h, outBytes.data(), static_cast<DWORD>(outBytes.size()), &wrote, nullptr))
+            total += n;
+        CloseHandle(h);
+    }
+    SetCursor(LoadCursorW(nullptr, IDC_ARROW));
+
+    wchar_t info[160] = {};
+    _snwprintf_s(info, _countof(info), _TRUNCATE, T(K_Replaced), total);
+    SetDlgItemTextW(dlg, kIdInfo, info);
+    DoSearch(dlg, matchCase);
+}
+
+// 虚拟列表：只在需要时填行
+void OnListGetDispInfo(LPNMLVDISPINFOW di)
+{
+    if (!di || !(di->item.mask & LVIF_TEXT))
+        return;
+    const int idx = di->item.iItem;
+    if (idx < 0 || idx >= static_cast<int>(g_results.size()))
+        return;
+    const Result &r = g_results[static_cast<size_t>(idx)];
+    static std::wstring buf;
+    switch (di->item.iSubItem)
+    {
+    case 0:
+        buf = LeafName(r.path);
+        break;
+    case 1:
+    {
+        wchar_t ln[16] = {};
+        _snwprintf_s(ln, _countof(ln), _TRUNCATE, L"%d", r.line);
+        buf = ln;
+        break;
+    }
+    default:
+    {
+        buf = r.text;
+        for (wchar_t &c : buf)
+            if (c == L'\t')
+                c = L' ';
+        break;
+    }
+    }
+    di->item.pszText = const_cast<LPWSTR>(buf.c_str());
+}
+
+void JumpToSelection(HWND dlg)
+{
+    HWND list = GetDlgItem(dlg, kIdList);
+    if (!list)
+        return;
+    const int sel = ListView_GetNextItem(list, -1, LVNI_SELECTED);
+    if (sel < 0 || sel >= static_cast<int>(g_results.size()))
+        return;
+    g_jumpPath = g_results[static_cast<size_t>(sel)].path;
+    g_jumpLine = g_results[static_cast<size_t>(sel)].line;
+    DestroyWindow(dlg);
+}
+
+LRESULT CALLBACK SearchProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
+{
+    switch (msg)
+    {
+    case WM_CREATE:
+    {
+        HFONT f = UiFont();
+        HWND hList = CreateWindowExW(WS_EX_CLIENTEDGE, WC_LISTVIEWW, L"",
+                                     WS_CHILD | WS_VISIBLE | LVS_REPORT | LVS_SINGLESEL | LVS_SHOWSELALWAYS |
+                                         LVS_NOSORTHEADER | LVS_OWNERDATA,
+                                     12, 96, 620, 300, hwnd, reinterpret_cast<HMENU>(static_cast<INT_PTR>(kIdList)),
+                                     GetModuleHandleW(nullptr), nullptr);
+        ListView_SetExtendedListViewStyle(hList, LVS_EX_FULLROWSELECT | LVS_EX_DOUBLEBUFFER);
+        LVCOLUMNW col = {};
+        col.mask = LVCF_TEXT | LVCF_WIDTH | LVCF_FMT;
+        col.fmt = LVCFMT_LEFT;
+        col.cx = 150;
+        col.pszText = const_cast<LPWSTR>(T(K_ColFile));
+        ListView_InsertColumn(hList, 0, &col);
+        col.cx = 50;
+        col.fmt = LVCFMT_RIGHT;
+        col.pszText = const_cast<LPWSTR>(T(K_ColLine));
+        ListView_InsertColumn(hList, 1, &col);
+        col.cx = 420;
+        col.fmt = LVCFMT_LEFT;
+        col.pszText = const_cast<LPWSTR>(T(K_ColText));
+        ListView_InsertColumn(hList, 2, &col);
+        SendMessageW(hList, WM_SETFONT, reinterpret_cast<WPARAM>(f), TRUE);
+
+        HWND hQ = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"",
+                                  WS_CHILD | WS_VISIBLE | ES_AUTOHSCROLL, 12, 32, 300, 24, hwnd,
+                                  reinterpret_cast<HMENU>(static_cast<INT_PTR>(kIdQuery)), nullptr, nullptr);
+        HWND hCase = CreateWindowExW(0, L"BUTTON", T(K_MatchCase), WS_CHILD | WS_VISIBLE | BS_AUTOCHECKBOX,
+                                     324, 33, 160, 22, hwnd, reinterpret_cast<HMENU>(static_cast<INT_PTR>(kIdCase)), nullptr, nullptr);
+        HWND hR = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"",
+                                  WS_CHILD | WS_VISIBLE | ES_AUTOHSCROLL, 12, 62, 470, 24, hwnd,
+                                  reinterpret_cast<HMENU>(static_cast<INT_PTR>(kIdReplace)), nullptr, nullptr);
+        HWND hFind = CreateWindowExW(0, L"BUTTON", T(K_SearchBtn), WS_CHILD | WS_VISIBLE | BS_DEFPUSHBUTTON,
+                                     490, 61, 90, 26, hwnd, reinterpret_cast<HMENU>(static_cast<INT_PTR>(kIdSearch)), nullptr, nullptr);
+        HWND hRep = CreateWindowExW(0, L"BUTTON", T(K_ReplaceBtn), WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
+                                    586, 61, 100, 26, hwnd, reinterpret_cast<HMENU>(static_cast<INT_PTR>(kIdReplaceAll)), nullptr, nullptr);
+        HWND hInfo = CreateWindowExW(0, L"STATIC", L"", WS_CHILD | WS_VISIBLE | SS_LEFTNOWORDWRAP,
+                                     12, 404, 660, 20, hwnd, reinterpret_cast<HMENU>(static_cast<INT_PTR>(kIdInfo)), nullptr, nullptr);
+        for (HWND h : {hQ, hCase, hR, hFind, hRep, hInfo})
+            SendMessageW(h, WM_SETFONT, reinterpret_cast<WPARAM>(f), TRUE);
+        SetFocus(hQ);
+        return 0;
+    }
+    case WM_COMMAND:
+    {
+        const int id = LOWORD(wParam);
+        if (id == IDCANCEL)
+        {
+            DestroyWindow(hwnd);
+            return 0;
+        }
+        const bool matchCase = SendDlgItemMessageW(hwnd, kIdCase, BM_GETCHECK, 0, 0) == BST_CHECKED;
+        if (id == kIdSearch)
+        {
+            DoSearch(hwnd, matchCase);
+            return 0;
+        }
+        if (id == kIdReplaceAll)
+        {
+            DoReplaceAll(hwnd, matchCase);
+            return 0;
+        }
+        break;
+    }
+    case WM_NOTIFY:
+    {
+        LPNMHDR hdr = reinterpret_cast<LPNMHDR>(lParam);
+        if (!hdr || hdr->idFrom != kIdList)
+            break;
+        if (hdr->code == LVN_GETDISPINFOW)
+        {
+            OnListGetDispInfo(reinterpret_cast<LPNMLVDISPINFOW>(lParam));
+            return 0;
+        }
+        if (hdr->code == NM_DBLCLK || hdr->code == LVN_ITEMACTIVATE)
+        {
+            JumpToSelection(hwnd);
+            return 0;
+        }
+        if (hdr->code == LVN_KEYDOWN)
+        {
+            const NMLVKEYDOWN *kd = reinterpret_cast<const NMLVKEYDOWN *>(lParam);
+            if (kd->wVKey == VK_RETURN)
+            {
+                JumpToSelection(hwnd);
+                return 0;
+            }
+        }
+        break;
+    }
+    case WM_SIZE:
+    {
+        RECT rc = {};
+        GetClientRect(hwnd, &rc);
+        if (HWND l = GetDlgItem(hwnd, kIdList))
+            MoveWindow(l, 12, 96, rc.right - 24, (std::max)(1, static_cast<int>(rc.bottom) - 128), TRUE);
+        if (HWND i = GetDlgItem(hwnd, kIdInfo))
+            MoveWindow(i, 12, rc.bottom - 26, rc.right - 24, 20, TRUE);
+        return 0;
+    }
+    case WM_CLOSE:
+        DestroyWindow(hwnd);
+        return 0;
+    }
+    return DefWindowProcW(hwnd, msg, wParam, lParam);
+}
+
+} // namespace
+
+/* ------------------------------------------------------------------ */
+/*  对外接口                                                           */
+/* ------------------------------------------------------------------ */
+
+bool ProjectVisible()
+{
+    return g_visible && g_panel && !g_root.empty();
+}
+
+int ProjectWidth()
+{
+    return kPanelWidth;
+}
+
+void ProjectLayout(int x, int y, int w, int h)
+{
+    if (!g_panel)
+        return;
+    if (!ProjectVisible())
+    {
+        ShowWindow(g_panel, SW_HIDE);
+        return;
+    }
+    ShowWindow(g_panel, SW_SHOW);
+    MoveWindow(g_panel, x, y, w, h, TRUE);
+}
+
+void ProjectApplyTheme()
+{
+    if (g_panel)
+        InvalidateRect(g_panel, nullptr, TRUE);
+    ApplyTreeColors();
+}
+
+void ProjectCloseFolder()
+{
+    g_root.clear();
+    g_visible = false;
+    g_jumpPath.clear();
+    if (g_tree)
+    {
+        TreeView_DeleteAllItems(g_tree);
+        g_nodes.clear();
+        g_filled.clear();
+    }
+    if (g_panel)
+    {
+        InvalidateRect(g_panel, nullptr, TRUE);
+        ShowWindow(g_panel, SW_HIDE);
+    }
+    StorageSetString(L"Software\\LegacyNotepad", L"ProjectRoot", std::wstring());
+    if (g_hwndMain)
+    {
+        SendMessageW(g_hwndMain, WM_SIZE, 0, 0);
+        InvalidateRect(g_hwndMain, nullptr, TRUE);
+    }
+}
+
+static void SetRoot(const std::wstring &path)
+{
+    bool isDir = false;
+    if (!PathExists(path, &isDir) || !isDir)
+        return;
+    g_root = path;
+    g_visible = true;
+    StorageSetString(L"Software\\LegacyNotepad", L"ProjectRoot", g_root);
+    if (!g_panel)
+    {
+        HINSTANCE inst = GetModuleHandleW(nullptr);
+        WNDCLASSEXW wc = {};
+        wc.cbSize = sizeof(wc);
+        wc.lpfnWndProc = PanelProc;
+        wc.hInstance = inst;
+        wc.hbrBackground = nullptr;
+        wc.lpszClassName = kPanelClass;
+        wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
+        RegisterClassExW(&wc);
+        g_panel = CreateWindowExW(0, kPanelClass, L"", WS_CHILD | WS_VISIBLE | WS_CLIPCHILDREN,
+                                  0, 0, kPanelWidth, 400, g_hwndMain, nullptr, inst, nullptr);
+    }
+    if (g_tree)
+        RebuildTree();
+    if (g_panel)
+    {
+        InvalidateRect(g_panel, nullptr, TRUE);
+        ShowWindow(g_panel, SW_SHOW);
+    }
+    if (g_hwndMain)
+        SendMessageW(g_hwndMain, WM_SIZE, 0, 0);
+}
+
+void ProjectOpenFolderDialog(HWND owner)
+{
+    BROWSEINFOW bi = {};
+    bi.hwndOwner = owner;
+    bi.lpszTitle = T(K_Open);
+    bi.ulFlags = BIF_RETURNONLYFSDIRS | BIF_NEWDIALOGSTYLE | BIF_EDITBOX | BIF_USENEWUI;
+    LPITEMIDLIST pidl = SHBrowseForFolderW(&bi);
+    if (!pidl)
+        return;
+    wchar_t path[MAX_PATH] = {};
+    const bool ok = SHGetPathFromIDListW(pidl, path);
+    CoTaskMemFree(pidl);
+    if (ok && path[0])
+        SetRoot(path);
+}
+
+void ProjectGlobalSearch(HWND owner)
+{
+    if (g_searchDlg)
+    {
+        SetForegroundWindow(g_searchDlg);
+        return;
+    }
+    HINSTANCE inst = GetModuleHandleW(nullptr);
+    WNDCLASSEXW wc = {};
+    wc.cbSize = sizeof(wc);
+    wc.lpfnWndProc = SearchProc;
+    wc.hInstance = inst;
+    wc.hbrBackground = reinterpret_cast<HBRUSH>(COLOR_BTNFACE + 1);
+    wc.lpszClassName = kSearchClass;
+    wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
+    RegisterClassExW(&wc);
+
+    RECT ro = {};
+    GetWindowRect(owner, &ro);
+    const int w = 700;
+    const int h = 470;
+    const int x = ro.left + ((ro.right - ro.left) - w) / 2;
+    const int y = ro.top + ((ro.bottom - ro.top) - h) / 2;
+
+    EnableWindow(owner, FALSE);
+    g_searchDlg = CreateWindowExW(WS_EX_DLGMODALFRAME, kSearchClass, T(K_SearchTitle),
+                                  WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_CLIPCHILDREN,
+                                  x, y, w, h, owner, nullptr, inst, nullptr);
+    if (!g_searchDlg)
+    {
+        EnableWindow(owner, TRUE);
+        return;
+    }
+    ShowWindow(g_searchDlg, SW_SHOW);
+    g_jumpPath.clear();
+
+    MSG msg;
+    while (IsWindow(g_searchDlg) && GetMessageW(&msg, nullptr, 0, 0) > 0)
+    {
+        if (!IsDialogMessageW(g_searchDlg, &msg))
+        {
+            TranslateMessage(&msg);
+            DispatchMessageW(&msg);
+        }
+    }
+    g_searchDlg = nullptr;
+    EnableWindow(owner, TRUE);
+    SetForegroundWindow(owner);
+
+    if (!g_jumpPath.empty())
+    {
+        LoadFile(g_jumpPath);
+        if (g_jumpLine > 0)
+        {
+            const int start = CE_LineIndex(g_hwndEditor, g_jumpLine - 1);
+            if (start >= 0)
+            {
+                CE_SetSelection(g_hwndEditor, static_cast<DWORD>(start), static_cast<DWORD>(start));
+                CE_ScrollCaret(g_hwndEditor);
+                SetFocus(g_hwndEditor);
+            }
+        }
+    }
+}
+
+void ProjectUpdateMenuText()
+{
+    HMENU menu = GetMenu(g_hwndMain);
+    if (!menu)
+        return;
+    HMENU sub = nullptr;
+    const int count = GetMenuItemCount(menu);
+    for (int i = 0; i < count; ++i)
+    {
+        const UINT id = GetMenuItemID(menu, static_cast<UINT>(i));
+        (void)id;
+        // 顶层 POPUP 的 GetMenuItemID 返回 -1，改按子菜单里的命令找
+        HMENU s = GetSubMenu(menu, static_cast<UINT>(i));
+        if (!s)
+            continue;
+        if (GetMenuItemID(s, 0) == IDM_PROJECT_OPEN)
+        {
+            sub = s;
+            ModifyMenuW(menu, static_cast<UINT>(i), MF_BYPOSITION | MF_STRING | MF_POPUP,
+                        reinterpret_cast<UINT_PTR>(s), T(K_MenuTitle));
+            break;
+        }
+    }
+    if (!sub)
+        return;
+    ModifyMenuW(sub, IDM_PROJECT_OPEN, MF_BYCOMMAND | MF_STRING, IDM_PROJECT_OPEN, T(K_Open));
+    ModifyMenuW(sub, IDM_PROJECT_CLOSE, MF_BYCOMMAND | MF_STRING, IDM_PROJECT_CLOSE, T(K_Close));
+    ModifyMenuW(sub, IDM_PROJECT_SEARCH, MF_BYCOMMAND | MF_STRING, IDM_PROJECT_SEARCH, T(K_SearchTitle));
+    EnableMenuItem(sub, IDM_PROJECT_CLOSE, MF_BYCOMMAND | (g_root.empty() ? MF_GRAYED : MF_ENABLED));
+}
+
+void ProjectInit(HWND main)
+{
+    if (g_inited)
+        return;
+    g_inited = true;
+    (void)main;
+    std::wstring saved;
+    if (StorageGetString(L"Software\\LegacyNotepad", L"ProjectRoot", &saved) && !saved.empty())
+        SetRoot(saved);
+}
+
+void ProjectShutdown()
+{
+    if (g_panel)
+    {
+        DestroyWindow(g_panel);
+        g_panel = nullptr;
+        g_tree = nullptr;
+    }
+    if (g_icons)
+    {
+        ImageList_Destroy(g_icons);
+        g_icons = nullptr;
+    }
+    g_nodes.clear();
+    g_filled.clear();
+}

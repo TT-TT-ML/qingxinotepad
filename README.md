@@ -1,4 +1,4 @@
-# 晴溪notepad · Qingxi Notepad 1.7.0
+# 晴溪notepad · Qingxi Notepad 2.0.0.202612_b
 
 轻量、原生的 Windows 文本 / 代码编辑器，用 C++17 + Win32 API 手写，**界面全部自绘**，不依赖 RichEdit / Qt / .NET，单文件 exe 无第三方运行时。
 
@@ -10,22 +10,22 @@ A lightweight native Windows text & code editor written in C++17 with the Win32 
 
 | 渠道 | 地址 |
 | --- | --- |
-| 官方下载中心 | <https://ttqx.cc.cd/d/> → 「晴溪notepad文本编辑器 / 1.7.0」 |
-| 安装版直链 | <https://ttqx.cc.cd/d/get/%E6%99%B4%E6%BA%AAnotepad%E6%96%87%E6%9C%AC%E7%BC%96%E8%BE%91%E5%99%A8/1.7.0/qingxinotepad_install.exe> |
-| 绿色版直链 | <https://ttqx.cc.cd/d/get/%E6%99%B4%E6%BA%AAnotepad%E6%96%87%E6%9C%AC%E7%BC%96%E8%BE%91%E5%99%A8/1.7.0/qingxinotepad-portable-1.7.0.zip> |
+| 官方下载中心 | <https://ttqx.cc.cd/d/> → 「晴溪notepad文本编辑器 / 2.0.0.202612_b」 |
+| 安装版直链 | <https://ttqx.cc.cd/d/get/%E6%99%B4%E6%BA%AAnotepad%E6%96%87%E6%9C%AC%E7%BC%96%E8%BE%91%E5%99%A8/2.0.0.202612_b/qingxinotepad_install.exe> |
+| 绿色版直链 | <https://ttqx.cc.cd/d/get/%E6%99%B4%E6%BA%AAnotepad%E6%96%87%E6%9C%AC%E7%BC%96%E8%BE%91%E5%99%A8/2.0.0.202612_b/qingxinotepad-portable-2.0.0.202612_b.zip> |
 | 源码 | 本仓库（`main` 分支） |
 
 - **安装版**：单个 `qingxinotepad_install.exe`，安装时可选要注册的文件关联扩展名。
-- **绿色版**：`qingxinotepad-portable-1.7.0.zip` 解压后直接运行 `qingxinotepad.exe`，配置写在 exe 同目录的 `qingxinotepad.ini`，不往系统里写任何东西。
+- **绿色版**：`qingxinotepad-portable-2.0.0.202612_b.zip` 解压后直接运行 `qingxinotepad.exe`，配置写在 exe 同目录的 `qingxinotepad.ini`，不往系统里写任何东西。
 
-**各平台构建（1.7.0 是全平台版，之后的小版本只出 Windows x64）**
+**各平台构建（每个大版本的第一版出全平台，其余版本只出 Windows x64）**
 
 | 目标 | 文件 | 说明 |
 | --- | --- | --- |
-| Windows x64 | `qingxinotepad_install.exe` / `qingxinotepad-portable-1.7.0.zip` | MSVC 2026，静态 CRT，Win7+，官方主推 |
-| Windows x86 | `qingxinotepad-portable-1.7.0-win32-x86.zip` | 32 位，老机器 |
-| Windows x64（MinGW） | `qingxinotepad-portable-1.7.0-mingw-x64.zip` | GCC 静态构建，不依赖 VC++ 运行库 |
-| Windows on ARM64 | `qingxinotepad-portable-1.7.0-arm64.zip` | llvm-mingw clang 交叉编译 |
+| Windows x64 | `qingxinotepad_install.exe` / `qingxinotepad-portable-2.0.0.202612_b.zip` | MSVC 2026，静态 CRT，Win7+，官方主推（本版唯一构建） |
+| Windows x86 | `qingxinotepad-portable-1.7.0-win32-x86.zip` | 32 位，老机器（沿用 1.7.0 全平台版产物） |
+| Windows x64（MinGW） | `qingxinotepad-portable-1.7.0-mingw-x64.zip` | GCC 静态构建，不依赖 VC++ 运行库（沿用 1.7.0） |
+| Windows on ARM64 | `qingxinotepad-portable-1.7.0-arm64.zip` | llvm-mingw clang 交叉编译（沿用 1.7.0） |
 
 绿色包里的 `qingxinotepad.portable` 标记文件让程序走便携模式（配置与数据都留在 exe 旁边）。
 
@@ -73,6 +73,11 @@ A lightweight native Windows text & code editor written in C++17 with the Win32 
 **文件**
 - 编码：UTF-8、UTF-8 带 BOM、UTF-16 LE/BE、ANSI；行尾 CRLF / LF / CR。
 - 查找 / 替换 / 跳转，区分大小写与方向；最近文件列表；打印与页面设置。
+
+**工程（文件夹）模式**
+- `工程 → 打开文件夹…` 后左侧出现文件树：双击打开、右键新建/重命名/删除/刷新、`F2`/`Delete`/`F5` 快捷键，删除进回收站可撤销。
+- `工程内查找…` 跨文件全文搜索，结果按文件 / 行 / 内容三列列出，双击跳到对应行；`全部替换` 保持每个文件原来的编码与行尾。
+- 工程根写入 `Software\LegacyNotepad\ProjectRoot`，下次启动自动恢复；`关闭文件夹` 一键收起。
 
 ## 构建
 
@@ -204,6 +209,7 @@ src/
     presets     # 预置库函数/关键字表
     textfit     # 按实测文字宽度排布控件（高 DPI 安全）
     symbolpad   # Ctrl+U 符号键盘（Unicode 全表网格 + 编号/名称搜索）
+project     # 工程模式：左侧文件树 + 跨文件查找/替换
   data/         # unicode_symbols.txt：内嵌的紧凑符号表（编号<TAB>名称）
   main.cpp      # 窗口类、消息循环、模块装配
   notepad.rc    # 菜单、加速键、图标
@@ -212,6 +218,12 @@ build_and_pack.ps1
 ```
 
 ## 版本历史
+
+### 2.0.0.202612_b
+- **工程 / 文件夹模式（里程碑）**：`工程 → 打开文件夹…`（`Ctrl+Shift+O`）选一个目录，主窗口左侧出现 **240px 文件树**，编辑器自动右移让位；树是**懒加载**（展开目录才枚举子项），上万文件的工程打开也不卡。双击文件直接在编辑器里打开（走和拖放、文件关联同一条 `LoadFile` 通路，编码/行尾/语法高亮全都照常）。打开过的工程根记在 `Software\LegacyNotepad\ProjectRoot`，下次启动自动恢复；`关闭文件夹` 收起面板、编辑器回满宽。
+- **文件树上的工程级操作**：右键菜单或键盘 —— `新建文件`/`新建文件夹`（自定义输入框，同名会拦）、`重命名`（`F2`）、`删除`（`Delete`，走系统回收站可撤销）、`刷新`（`F5`）、`在资源管理器中显示`。图标取系统小图标，深色模式下树用 `DarkMode_Explorer` 主题。
+- **跨文件全局查找 / 替换**：`工程 → 工程内查找…`（`Ctrl+Shift+F`）打开模态窗口，递归扫描工程内文本文件（跳过 `.git`、`node_modules`、`build`、`out`、回收站目录，跳过二进制扩展名与含 NUL 的文件，单文件上限 8 MB），按 **文件 / 行 / 内容** 三列列出命中（最多 1 万条，虚拟列表按需取行），支持区分大小写。双击或回车**跳转到对应文件的那一行并定位光标**。`全部替换` 会逐文件按**原有编码与行尾**写回（UTF-8/BOM、UTF-16、ANSI、CRLF/LF 都保持原样）。
+- 版本号规则自本版起改为 **`大版本号.小版本号.分版本号.年月_序号`**（序号按 a~z 排）；本版是里程碑功能，所以大版本号 1→2。
 
 ### 1.7.0
 - **新增 `Ctrl+U` 符号键盘**：弹出一个小面板，把 Unicode 全表约 3.9 万个可见符号按 **10 列 × 5 行、每格 30×30** 排成网格，格子内上半画字形、下半画 4 位十六进制编号，多出来的竖着滚。搜索框支持**编号或名称**：`2192`、`U+2192`、`0x2192` 直接按编号命中，`ARROW`、`HEART` 按名称子串命中；空查询列出 0020 起的全部。悬停或方向键移动时，状态栏和气泡显示完整名称（如 `U+2192   RIGHTWARDS ARROW`）。单击插入到光标处，回车插入、Esc 关闭，方向键 / PageUp / PageDown 移动并自动滚动。
