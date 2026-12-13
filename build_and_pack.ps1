@@ -5,7 +5,7 @@
 #   pwsh -File build_and_pack.ps1 -Version 1.2.1  # 出新版本
 #   pwsh -File build_and_pack.ps1 -SkipBuild      # 不重新编译，只重打包
 param(
-    [string]$Version = "3.4.0.202612_a",
+    [string]$Version = "3.5.0.202612_a",
     [switch]$SkipBuild,
     [string]$BuildDir = "build"   # 主程序正在运行时可用备用构建目录（如 build_v）
 )
@@ -24,6 +24,7 @@ $cmake     = "D:\CMake\bin\cmake.exe"
 # 新版 Builder 会把中间产物放在 %TEMP%，旧版（Program Files 里那个）会往
 # Program Files 写，非管理员必失败，所以优先用源码目录里的新版。
 $builder = @(
+    "E:\codes\installer\t2\Builder.exe",
     "E:\codes\installer\dist\Builder\Builder.exe",
     "C:\Program Files\安装包构建器\Builder.exe"
 ) | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
@@ -91,7 +92,11 @@ Remove-Item -LiteralPath $cliLog -Force -ErrorAction SilentlyContinue
 # 参数带空格必须自己加引号，Start-Process 不会替你转义。
 # 安装包内部版本只吃 x.y.z（带年月_序号会被构建器卡住），完整版本号只用于文件名/网站
 $verInstaller = (@($Version -split '\.') | Select-Object -First 3) -join '.'
-$argLine = '-cli -dir "{0}" -main "qingxinotepad.exe" -name "qingxinotepad" -ver "{1}" -desc "{2}" -icon "icon.ico" -assoc "{3}" -assocprog "qingxinotepad.exe"' -f $srcDir, $verInstaller, $desc, $assocExts
+# 用户配置全部放安装目录下的 data 文件夹：装到 %LOCALAPPDATA%（普通用户可写），
+# 更新时 keepDirs=data 不覆盖已有文件，卸载时 keepData=data 不删。
+# 备份旧版本目录，升级可回退。
+$installCfg = 'defaultDir=%LOCALAPPDATA%\qingxinotepad;keepData=data;keepDirs=data;backupOld=1'
+$argLine = '-cli -dir "{0}" -main "qingxinotepad.exe" -name "qingxinotepad" -ver "{1}" -desc "{2}" -icon "icon.ico" -assoc "{3}" -assocprog "qingxinotepad.exe" -cfg "{4}"' -f $srcDir, $verInstaller, $desc, $assocExts, $installCfg
 $proc = Start-Process -FilePath $builder -WorkingDirectory $logDir -Wait -PassThru -NoNewWindow -ArgumentList $argLine
 $code = $proc.ExitCode
 for ($i = 0; $i -lt 20 -and -not (Test-Path -LiteralPath $cliLog); $i++) { Start-Sleep -Milliseconds 200 }

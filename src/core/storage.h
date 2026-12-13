@@ -6,13 +6,17 @@
 /*
    Single place that decides where user state lives.
 
-   Installed build:  HKEY_CURRENT_USER\Software\LegacyNotepad  +  %LOCALAPPDATA%\LegacyNotepad
-   Portable build:   <folder of the exe>\qingxinotepad.ini      +  <folder of the exe>\data
+   Everything user-owned lives in a writable "data" folder next to the exe:
 
-   Portable mode is switched on by dropping a marker file next to the exe
-   (qingxinotepad.portable or portable.txt), so the very same binary can be
-   shipped twice: as a green copy that carries its settings with it, and as
-   the installed version driven by the installer.
+     <exe folder>\data\settings.ini   all settings (UTF-16 INI)
+     <exe folder>\data\...            downloaded compilers / libraries / symbol cache
+
+   Both the installed build and the portable build use that folder. The installer
+   installs into %LOCALAPPDATA%\qingxinotepad (writable without admin), keeps
+   "data" on update (keepDirs) and on uninstall (keepData).
+
+   Settings used to live in HKCU\Software\LegacyNotepad; on first start they are
+   imported into settings.ini once, so upgrades keep their configuration.
 */
 
 bool StorageIsPortable();

@@ -2,8 +2,24 @@
 #include <windows.h>
 #include <cwchar>
 
+/*
+   Settings live next to the program, inside a writable "data" folder:
+
+     <exe folder>\data\settings.ini      all user settings (UTF-16 INI)
+     <exe folder>\data\...               downloaded compilers / libraries / symbol cache
+
+   The installer puts the program in %LOCALAPPDATA%\qingxinotepad (writable for the
+   current user) and keeps "data" across updates (keepDirs) and uninstalls (keepData),
+   so settings survive both. The portable build behaves the same way.
+
+   Old installs kept everything in HKCU\Software\LegacyNotepad; the first run after
+   this change imports those values into settings.ini once.
+*/
+
 static std::wstring g_exeDir;
+static std::wstring g_dataRoot;
 static int g_portable = -1;
+static int g_migrated = -1;
 
 std::wstring StorageExeDir()
 {
@@ -36,13 +52,23 @@ bool StorageIsPortable()
     return g_portable != 0;
 }
 
-std::wstring StorageIniPath()
+std::wstring StorageDataRoot()
 {
-    return StorageExeDir() + L"\\qingxinotepad.ini";
+    if (!g_dataRoot.empty())
+        return g_dataRoot;
+    const std::wstring dir = StorageExeDir() + L"\\data";
+    CreateDirectoryW(dir.c_str(), nullptr);
+    g_dataRoot = dir;
+    return g_dataRoot;
 }
 
-// The registry key is kept as-is so an upgraded install keeps its settings.
-// In portable mode the part after the last backslash becomes the INI section.
+std::wstring StorageIniPath()
+{
+    return StorageDataRoot() + L"\\settings.ini";
+}
+
+// Only one key is ever used by the program ("Software\LegacyNotepad"); the part after
+// the last backslash becomes the INI section name.
 static std::wstring SectionOf(const wchar_t *key)
 {
     std::wstring k = (key && *key) ? key : L"Software\\LegacyNotepad";
@@ -52,62 +78,88 @@ static std::wstring SectionOf(const wchar_t *key)
     return k;
 }
 
+// Create settings.ini as UTF-16LE (with BOM) so the profile APIs store real Unicode,
+// and import the old registry values exactly once.
+static void EnsureSettingsFile()
+{
+    if (g_migrated >= 0)
+        return;
+    g_migrated = 1;
+    const std::wstring ini = StorageIniPath();
+    if (FileExistsAt(ini))
+        return;
+
+    HANDLE h = CreateFileW(ini.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (h != INVALID_HANDLE_VALUE)
+    {
+        const unsigned char bom[2] = {0xFF, 0xFE};
+        DWORD written = 0;
+        WriteFile(h, bom, 2, &written, nullptr);
+        CloseHandle(h);
+    }
+
+    HKEY hKey = nullptr;
+    if (RegOpenKeyExW(HKEY_CURRENT_USER, L"Software\\LegacyNotepad", 0, KEY_READ, &hKey) != ERROR_SUCCESS)
+        return;
+    const std::wstring sec = L"LegacyNotepad";
+    for (DWORD idx = 0;; ++idx)
+    {
+        wchar_t name[512] = {};
+        DWORD nameLen = 512;
+        DWORD type = 0;
+        BYTE data[8192] = {};
+        DWORD dataLen = sizeof(data);
+        const LONG r = RegEnumValueW(hKey, idx, name, &nameLen, nullptr, &type, data, &dataLen);
+        if (r == ERROR_NO_MORE_ITEMS)
+            break;
+        if (r != ERROR_SUCCESS)
+            continue;
+        if (type == REG_DWORD && dataLen == sizeof(DWORD))
+        {
+            DWORD v = 0;
+            memcpy(&v, data, sizeof(v));
+            wchar_t buf[32] = {};
+            _ultow_s(static_cast<unsigned long>(v), buf, 32, 10);
+            WritePrivateProfileStringW(sec.c_str(), name, buf, ini.c_str());
+        }
+        else if ((type == REG_SZ || type == REG_EXPAND_SZ) && dataLen >= sizeof(wchar_t))
+        {
+            std::wstring s(reinterpret_cast<const wchar_t *>(data));
+            WritePrivateProfileStringW(sec.c_str(), name, s.c_str(), ini.c_str());
+        }
+    }
+    RegCloseKey(hKey);
+}
+
 bool StorageGetDword(const wchar_t *key, const wchar_t *name, DWORD *out)
 {
     if (!name || !out)
         return false;
-    if (StorageIsPortable())
-    {
-        std::wstring sec = SectionOf(key);
-        wchar_t buf[64] = {};
-        GetPrivateProfileStringW(sec.c_str(), name, L"", buf, 64, StorageIniPath().c_str());
-        if (!buf[0])
-            return false;
-        wchar_t *end = nullptr;
-        const unsigned long v = wcstoul(buf, &end, 10);
-        if (!end || *end != L'\0')
-            return false;
-        *out = static_cast<DWORD>(v);
-        return true;
-    }
-    HKEY hKey = nullptr;
-    if (RegOpenKeyExW(HKEY_CURRENT_USER, key, 0, KEY_READ, &hKey) != ERROR_SUCCESS)
+    EnsureSettingsFile();
+    std::wstring sec = SectionOf(key);
+    wchar_t buf[64] = {};
+    GetPrivateProfileStringW(sec.c_str(), name, L"", buf, 64, StorageIniPath().c_str());
+    if (!buf[0])
         return false;
-    DWORD v = 0;
-    DWORD size = sizeof(v);
-    const bool ok = RegQueryValueExW(hKey, name, nullptr, nullptr,
-                                     reinterpret_cast<LPBYTE>(&v), &size) == ERROR_SUCCESS;
-    RegCloseKey(hKey);
-    if (ok)
-        *out = v;
-    return ok;
+    wchar_t *end = nullptr;
+    const unsigned long v = wcstoul(buf, &end, 10);
+    if (!end || *end != L'\0')
+        return false;
+    *out = static_cast<DWORD>(v);
+    return true;
 }
 
 bool StorageGetString(const wchar_t *key, const wchar_t *name, std::wstring *out)
 {
     if (!name || !out)
         return false;
-    if (StorageIsPortable())
-    {
-        std::wstring sec = SectionOf(key);
-        wchar_t buf[8192] = {};
-        const DWORD got = GetPrivateProfileStringW(sec.c_str(), name, L"", buf, 8192, StorageIniPath().c_str());
-        if (got == 0)
-            return false;
-        out->assign(buf, static_cast<size_t>(got));
-        return true;
-    }
-    HKEY hKey = nullptr;
-    if (RegOpenKeyExW(HKEY_CURRENT_USER, key, 0, KEY_READ, &hKey) != ERROR_SUCCESS)
-        return false;
+    EnsureSettingsFile();
+    std::wstring sec = SectionOf(key);
     wchar_t buf[8192] = {};
-    DWORD size = sizeof(buf);
-    const bool ok = RegQueryValueExW(hKey, name, nullptr, nullptr,
-                                     reinterpret_cast<LPBYTE>(buf), &size) == ERROR_SUCCESS;
-    RegCloseKey(hKey);
-    if (!ok)
+    const DWORD got = GetPrivateProfileStringW(sec.c_str(), name, L"", buf, 8192, StorageIniPath().c_str());
+    if (got == 0)
         return false;
-    out->assign(buf);
+    out->assign(buf, static_cast<size_t>(got));
     return true;
 }
 
@@ -115,47 +167,18 @@ void StorageSetDword(const wchar_t *key, const wchar_t *name, DWORD value)
 {
     if (!name)
         return;
-    if (StorageIsPortable())
-    {
-        std::wstring sec = SectionOf(key);
-        wchar_t buf[32] = {};
-        _ultow_s(static_cast<unsigned long>(value), buf, 32, 10);
-        WritePrivateProfileStringW(sec.c_str(), name, buf, StorageIniPath().c_str());
-        return;
-    }
-    HKEY hKey = nullptr;
-    if (RegCreateKeyExW(HKEY_CURRENT_USER, key, 0, nullptr, 0, KEY_WRITE, nullptr, &hKey, nullptr) != ERROR_SUCCESS)
-        return;
-    RegSetValueExW(hKey, name, 0, REG_DWORD,
-                   reinterpret_cast<const BYTE *>(&value), sizeof(value));
-    RegCloseKey(hKey);
+    EnsureSettingsFile();
+    std::wstring sec = SectionOf(key);
+    wchar_t buf[32] = {};
+    _ultow_s(static_cast<unsigned long>(value), buf, 32, 10);
+    WritePrivateProfileStringW(sec.c_str(), name, buf, StorageIniPath().c_str());
 }
 
 void StorageSetString(const wchar_t *key, const wchar_t *name, const std::wstring &value)
 {
     if (!name)
         return;
-    if (StorageIsPortable())
-    {
-        std::wstring sec = SectionOf(key);
-        WritePrivateProfileStringW(sec.c_str(), name, value.c_str(), StorageIniPath().c_str());
-        return;
-    }
-    HKEY hKey = nullptr;
-    if (RegCreateKeyExW(HKEY_CURRENT_USER, key, 0, nullptr, 0, KEY_WRITE, nullptr, &hKey, nullptr) != ERROR_SUCCESS)
-        return;
-    RegSetValueExW(hKey, name, 0, REG_SZ,
-                   reinterpret_cast<const BYTE *>(value.c_str()),
-                   static_cast<DWORD>((value.size() + 1) * sizeof(wchar_t)));
-    RegCloseKey(hKey);
-}
-
-std::wstring StorageDataRoot()
-{
-    if (StorageIsPortable())
-        return StorageExeDir() + L"\\data";
-    wchar_t buf[MAX_PATH] = {};
-    if (GetEnvironmentVariableW(L"LOCALAPPDATA", buf, MAX_PATH) > 0)
-        return std::wstring(buf) + L"\\LegacyNotepad";
-    return L"C:\\LegacyNotepad";
+    EnsureSettingsFile();
+    std::wstring sec = SectionOf(key);
+    WritePrivateProfileStringW(sec.c_str(), name, value.c_str(), StorageIniPath().c_str());
 }

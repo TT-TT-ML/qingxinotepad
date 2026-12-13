@@ -3,7 +3,7 @@
 > 规则：每次动手前先读这份文件，把「计划日期」和今天对比。到期的先做、没到期的别提前开工；
 > 顺手发现的新问题立刻补进下面的表，别只记在脑子里。
 > 版本号规则：`大.小.分.年月_序号`（序号 a→z）；修 bug 分版本 +1，新功能小版本 +1，致命 bug / 里程碑才动大版本。
-> 当前已发布：**3.4.0.202612_a**（工程面板 Git 工具条 + 一键补充项目文件），Windows x64。
+> 当前已发布：**3.5.0.202612_a**（用户配置全部改为存 exe 旁的 data 文件夹），Windows x64。
 
 ## 待办表
 
@@ -32,6 +32,7 @@
 - VS 可能装在 D 盘，找 MSBuild 要先问 `vswhere.exe -latest -products * -requires Microsoft.Component.MSBuild -find "MSBuild\**\Bin\MSBuild.exe"`，再扫 `ProgramFiles`/`ProgramFiles(x86)`/`ProgramW6432` 兜底。
 ## 已完成（近期）
 
+- `3.5.0.202612_a`（2026-12-13）：用户配置从注册表搬到 exe 同目录 `data\settings.ini`（UTF-16 INI），库 / 编译器 / 符号缓存同归 `data`；首启自动导入旧注册表值；安装包改用新版构建器（t2），带 defaultDir=%LOCALAPPDATA%\qingxinotepad、keepDirs=data、keepData=data、backupOld=1。
 - `3.4.0.202612_a`（2026-12-13）：工程面板构建条下新增 Git 工具条（补充文件/初始化/状态/日志/提交/推送/拉取/绑定账号）；「一键补充项目文件」按 add_executable / add_library 递归收集源码插入，GLOB 工程提示无需改；Git 自动找 git.exe、init/status/log/commit/push/pull 全流程、绑定账号写 local config + origin remote 令牌。
 - `3.3.0.202612_a`（2026-12-13）：新建项目属性向导，模板库「创建」后弹 4 页 × 3 项向导（项目名/目标文件夹/主文件、语言/标准/项目类型、作者/版本/许可证、配置/平台/创建后打开），全部预填、上一步/下一步、末页「创建」；名称与标准写入 CMake / tasks.json / vcxproj，README 按属性重写。
 - `3.2.0.202612_a`（2026-12-13）：解决方案管理器三级树（解决方案根 → 项目 → 真实文件夹），.slnx / .sln / CMake / .vcxproj 自动识别并在根标题标注类型，CMake 取 project() 名；目录节点带 TVIF_CHILDREN，展开箭头 / 双击 / 回车 / 右方向键都能懒加载子项；打开工程默认展开解决方案与项目两层。
