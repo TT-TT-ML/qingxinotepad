@@ -20,6 +20,7 @@
 #include "ui.h"
 #include "tabs.h"
 #include "menu_skin.h"
+#include "plugin.h"
 #include "resource.h"
 #include <shlwapi.h>
 #include <algorithm>
@@ -282,6 +283,7 @@ void LoadFile(const std::wstring &path)
     UpdateTitle();
     UpdateStatus();
     AddRecentFile(path);
+    PluginsFireEvent(QNP_EV_OPEN, path);
 }
 
 bool SaveToPath(const std::wstring &path)
@@ -319,6 +321,7 @@ bool SaveToPath(const std::wstring &path)
     UpdateTitle();
     UpdateStatus();
     AddRecentFile(path);
+    PluginsFireEvent(QNP_EV_SAVE, path);
     return true;
 }
 

@@ -23,6 +23,7 @@
 #include "modules/commands.h"
 #include "modules/settings.h"
 #include "modules/menu.h"
+#include "modules/plugin.h"
 #include "modules/compiler.h"
 #include "modules/consolewindow.h"
 #include "modules/buildprops.h"
@@ -160,6 +161,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
         UpdateTitle();
         UpdateStatus();
         ApplyTheme();
+        PluginsInit(hwnd);
         SetFocus(g_hwndEditor);
         return 0;
     }
@@ -351,6 +353,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
                 UpdateTitle();
             }
             UpdateStatus();
+            PluginsFireEvent(QNP_EV_CHANGE, g_state.filePath);
             return 0;
         }
         if (cmd == IDC_EDITOR && HIWORD(wParam) == EN_SELCHANGE)
@@ -368,6 +371,8 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
             }
             return 0;
         }
+        if (PluginsHandleCommand(cmd))
+            return 0;
         switch (cmd)
         {
         case IDM_FILE_NEW:

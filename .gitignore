@@ -31,3 +31,5 @@ build_v/
 build_check/
 .scratch/
 src/data/
+build_x86/
+plugins/*/build/

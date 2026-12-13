@@ -1,4 +1,4 @@
-# 晴溪notepad · Qingxi Notepad 3.5.1.202612_a
+# 晴溪notepad · Qingxi Notepad 4.2.0.202612_a
 
 轻量、原生的 Windows 文本 / 代码编辑器，用 C++17 + Win32 API 手写，**界面全部自绘**，不依赖 RichEdit / Qt / .NET，单文件 exe 无第三方运行时。
 
@@ -10,22 +10,22 @@ A lightweight native Windows text & code editor written in C++17 with the Win32 
 
 | 渠道 | 地址 |
 | --- | --- |
-| 官方下载中心 | <https://ttqx.cc.cd/d/> → 「晴溪notepad文本编辑器 / 3.5.1.202612_a」 |
-| 安装版直链 | <https://ttqx.cc.cd/d/get/%E6%99%B4%E6%BA%AAnotepad%E6%96%87%E6%9C%AC%E7%BC%96%E8%BE%91%E5%99%A8/3.5.1.202612_a/qingxinotepad_install.exe> |
-| 绿色版直链 | <https://ttqx.cc.cd/d/get/%E6%99%B4%E6%BA%AAnotepad%E6%96%87%E6%9C%AC%E7%BC%96%E8%BE%91%E5%99%A8/3.5.1.202612_a/qingxinotepad-portable-3.5.1.202612_a.zip> |
+| 官方下载中心 | <https://ttqx.cc.cd/d/> → 「晴溪notepad文本编辑器 / 4.2.0.202612_a」 |
+| 安装版直链 | <https://ttqx.cc.cd/d/get/%E6%99%B4%E6%BA%AAnotepad%E6%96%87%E6%9C%AC%E7%BC%96%E8%BE%91%E5%99%A8/4.2.0.202612_a/qingxinotepad_install.exe> |
+| 绿色版直链 | <https://ttqx.cc.cd/d/get/%E6%99%B4%E6%BA%AAnotepad%E6%96%87%E6%9C%AC%E7%BC%96%E8%BE%91%E5%99%A8/4.2.0.202612_a/qingxinotepad-portable-4.2.0.202612_a.zip> |
 | 源码 | 本仓库（`main` 分支） |
 
 - **安装版**：单个 `qingxinotepad_install.exe`，安装时可选要注册的文件关联扩展名。默认装到 `%LOCALAPPDATA%\qingxinotepad`，**所有用户配置都在安装目录的 `data\settings.ini`**（更新安装不覆盖 `data`、卸载也保留 `data`）。
-- **绿色版**：`qingxinotepad-portable-3.5.1.202612_a.zip` 解压后直接运行 `qingxinotepad.exe`，配置同样写在 exe 同目录的 `data\settings.ini`，不往系统里写任何东西。
+- **绿色版**：`qingxinotepad-portable-4.2.0.202612_a.zip` 解压后直接运行 `qingxinotepad.exe`，配置同样写在 exe 同目录的 `data\settings.ini`，不往系统里写任何东西。
 
 **各平台构建（每个大版本的第一版出全平台，其余版本只出 Windows x64）**
 
 | 目标 | 文件 | 说明 |
 | --- | --- | --- |
-| Windows x64 | `qingxinotepad_install.exe` / `qingxinotepad-portable-3.5.1.202612_a.zip` | MSVC 2026，静态 CRT，Win7+，官方主推（本版唯一构建） |
-| Windows x86 | `qingxinotepad-portable-1.7.0-win32-x86.zip` | 32 位，老机器（沿用 1.7.0 全平台版产物） |
-| Windows x64（MinGW） | `qingxinotepad-portable-1.7.0-mingw-x64.zip` | GCC 静态构建，不依赖 VC++ 运行库（沿用 1.7.0） |
-| Windows on ARM64 | `qingxinotepad-portable-1.7.0-arm64.zip` | llvm-mingw clang 交叉编译（沿用 1.7.0） |
+| Windows x64 | `qingxinotepad_install.exe` / `qingxinotepad-portable-4.2.0.202612_a.zip` | MSVC 2026，静态 CRT，Win7+，官方主推 |
+| Windows x86 | `qingxinotepad-portable-4.2.0.202612_a-win32-x86.zip` | MSVC 2026 32 位，老机器 |
+| Windows x64（MinGW） | `qingxinotepad-portable-4.2.0.202612_a-mingw-x64.zip` | GCC 静态构建，不依赖 VC++ 运行库 |
+| Windows on ARM64 | `qingxinotepad-portable-4.2.0.202612_a-arm64.zip` | llvm-mingw clang 交叉编译，Windows on ARM |
 
 绿色包里的 `qingxinotepad.portable` 标记文件让程序走便携模式（配置与数据都留在 exe 旁边）。
 
@@ -76,10 +76,10 @@ A lightweight native Windows text & code editor written in C++17 with the Win32 
 
 **工程（文件夹）模式**
 - `工程 → 打开文件夹…` 后左侧出现文件树：双击打开、右键新建/重命名/删除/刷新、`F2`/`Delete`/`F5` 快捷键，删除进回收站可撤销。
-- `工程内查找…` 跨文件全文搜索，结果按文件 / 行 / 内容三列列出，双击跳到对应行；`全部替换` 保持每个文件原来的编码与行尾。
+- `工程内查找…` 跨文件全文搜索，结果按文件 / 行 / 内容三列列出，双击跳到对应行；勾选「按文件分组」可按文件折叠成组；`全部替换` 保持每个文件原来的编码与行尾。
 - **顶部一键构建条**：工程模式左侧面板最上面一条 ——  `Debug / Release` 下拉 + `x64 / x86` 下拉 + **▶ 构建产物** 大按钮，点一下就按选中的配置和平台编译，输出直接进命令行窗口（工作目录是工程根）。构建命令仍然按工程自身的定义来（CMake 用 CMakeLists，MSBuild 用 `.sln` / `.slnx`），C++ 标准等由工程文件决定。
 - **编译器跟着「编译环境」走**：CMake 工程会把「编译环境」里给 C++ 配的编译器（绝对路径的 `g++` / `clang++`）自动塞进 `-DCMAKE_CXX_COMPILER=`；VS 工程找不到 MSVC 时会先问一句，同意就打开「编译环境」自动检测/配置 MSVC（本机装过 Visual Studio 会直接认出来，下载的编译器也放在程序旁的 `cp` 目录里，会一并搜索）。
-- 工程根写入 `data\settings.ini` 的 `ProjectRoot`，下次启动自动恢复；`关闭文件夹` 一键收起。
+- 工程根与面板宽度写入 `data\settings.ini`（`ProjectRoot` / `PanelWidth`）；为保持「打开软件就是纯文本模式」，启动不再自动恢复上次工程，需要时从 `文件 → 打开项目…` 重新打开。
 
 **项目模板库（新建工程向导）**
 - `工程 → 新建项目（模板）…`（`Ctrl+Alt+N`）打开模板库：左边 16 个模板，右边是说明、适用 IDE 与将要生成的文件清单，底部填目标文件夹（默认上次的工程根，可 `浏览…`）。
@@ -87,6 +87,11 @@ A lightweight native Windows text & code editor written in C++17 with the Win32 
 - 每个模板都带 `.gitignore`，C/C++ 带 `.vscode/tasks.json` + `launch.json` + `c_cpp_properties.json`，生成的代码能直接编译跑起来。
 - 模板是**程序内置**的纯文本，不联网；点 `创建` 后逐级建目录、写 UTF-8 文件，自动切到工程模式并把主文件打开（如 `src/main.cpp`）。
 - 目标文件夹已存在会先问一句「继续会覆盖同名文件」，确认后按文件覆盖，不会删除原有内容。
+
+**插件（4.1.0 起）**
+- 程序目录 `plugins\` 下的 `*.dll` 启动时自动加载，导出 `QNP_PluginInit()` 即可；注册的菜单项挂在菜单栏最后的「插件」下，菜单底部显示已加载数量。
+- 宿主 API：`QNP_AddMenuItem`（加命令）、`QNP_AddEventHook`（打开 / 保存 / 内容变化 / 切换标签）、`QNP_AddHighlight`（某语言某单词换色）、`QNP_InsertText`、`QNP_CurrentFile`、`QNP_Log`。
+- 菜单回调用 SEH 隔离：插件崩了只弹一次提示，主程序继续跑。示例插件源码在 `plugins\sample\`，说明见 `plugins\README.md`。
 
 ## 构建
 
@@ -143,21 +148,25 @@ pwsh -File build_and_pack.ps1 -SkipBuild   # 只重新打包，不重编译
 | 目标 | 编译器 | 命令 | 产物 |
 | --- | --- | --- | --- |
 | Windows x64（官方） | MSVC 19.x（VS 2026 生成器） | `cmake --build build --config Release` | `build\Release\qingxinotepad.exe`，静态 CRT，Win7+ |
+| Windows x86 | MSVC 2026 `-A Win32` | `build_matrix.ps1 -Only msvc-x86` | `qingxinotepad-portable-4.2.0.202612_a-win32-x86.zip` |
+| Windows x64（MinGW） | GCC 16（`F:\MinGW`） | `build_matrix.ps1 -Only mingw-x64` | `qingxinotepad-portable-4.2.0.202612_a-mingw-x64.zip` |
+| Windows ARM64 | llvm-mingw clang（`F:\Qt\Tools\llvm-mingw2217_64`） | `build_matrix.ps1 -Only arm64` | `qingxinotepad-portable-4.2.0.202612_a-arm64.zip` |
 > 编译前请先关掉正在运行的 `qingxinotepad.exe`，否则链接器无法覆盖同名文件。
 
-一条命令可同时产出两个 Windows 构建：
+一条命令可同时产出四个 Windows 构建：
 
 ```powershell
-pwsh -File build_matrix.ps1 -Version 1.4.4
-# 只跑某一个：-SkipMinGW / -SkipMSVC
+pwsh -File build_matrix.ps1 -Only msvc-x86
+pwsh -File build_matrix.ps1 -Only mingw-x64
+pwsh -File build_matrix.ps1 -Only arm64
 ```
 
 ### Windows 兼容性
 
 - `src/notepad.manifest` 内嵌为 RT_MANIFEST：声明 Win7/8/8.1/10/11 `supportedOS`、`longPathAware`、`asInvoker`、Common-Controls v6；MSVC 侧以 `/MANIFEST:NO` 关闭链接器自动清单，避免 CVT1100 资源重复。
-- `src/notepad.rc` 内嵌 `VERSIONINFO`（1.4.4.0）：资源管理器属性页可见 `Qingxi Notepad` 与版本号。
+- `src/notepad.rc` 内嵌 `VERSIONINFO`（4.2.0.0）：资源管理器属性页可见 `Qingxi Notepad` 与版本号。
 - DPI：`main.cpp` 运行时调用 `SetProcessDpiAwarenessContext(PER_MONITOR_AWARE_V2)`（Win10 1703+，旧系统自动回退），因此清单里不声明 `dpiAware`，避免冲突。
-- x86（32 位）与 ARM64 目标：本机 `F:\MinGW` 只有 `x86_64-w64-mingw32` 一套，暂未构建；需要另行安装 `i686`/`aarch64` 工具链后加进 `build_matrix.ps1`。
+- x86（32 位）用 MSVC `-A Win32`，ARM64 用 `F:\Qt\Tools\llvm-mingw2217_64` 的 clang 交叉编译（连同 `.rc` 资源一起编）；`F:\MinGW` 只有 x86_64 一套，只出 64 位 MinGW 包。
 
 ### Linux（Wine 承载，已发布）
 
@@ -225,7 +234,9 @@ src/
     textfit     # 按实测文字宽度排布控件（高 DPI 安全）
     symbolpad   # Ctrl+U 符号键盘（Unicode 全表网格 + 编号/名称搜索）
 project     # 工程模式：左侧文件树 + 跨文件查找/替换
+    plugin      # 插件宿主：plugins 目录扫描、菜单/事件/高亮 API、崩溃隔离
   data/         # unicode_symbols.txt：内嵌的紧凑符号表（编号<TAB>名称）
+plugins/        # 插件说明与示例工程（sample）
   main.cpp      # 窗口类、消息循环、模块装配
   notepad.rc    # 菜单、加速键、图标
 CMakeLists.txt
@@ -234,6 +245,10 @@ build_and_pack.ps1
 
 ## 版本历史
 
+### 4.2.0.202612_a（里程碑）
+- **插件系统（4.1.0）**：程序目录 `plugins\` 下的 DLL 启动时自动扫描加载，导出 `QNP_PluginInit` 即可；宿主提供 `QNP_AddMenuItem`（「插件」菜单加命令）、`QNP_AddEventHook`（打开 / 保存 / 内容变化 / 切换标签）、`QNP_AddHighlight`（按语言 + 单词自定义颜色）、`QNP_InsertText`、`QNP_CurrentFile`、`QNP_Log`。菜单回调用 SEH 隔离，插件崩溃不带走主程序；示例插件在 `plugins\sample\`，编译说明见 `plugins\README.md`。
+- **全平台出包**：本大版本首版同时给出 Windows x64 / x86 / MinGW x64 / ARM64 四个绿色包与 x64 安装包。
+- **工程模式第二轮打磨（4.0.0）**：工程面板宽度可拖拽（右侧 5px 分割条，180–760 像素，松手记进 `data\settings.ini` 的 `PanelWidth`）；文件树按 `git status --porcelain` 打 Git 状态点（新增绿、修改橙、删除红、未跟踪灰）；全局查找支持「按文件分组」折叠。
 ### 3.5.1.202612_a
 - **修 INI 单行限制导致的多行设置被截断**：`settings.ini` 里的值现在做转义（`\` → `\\`、换行 → `\n`）再写入、读回时还原成 CRLF；工程属性（`ProjProps_*`）、外部工具命令这类多行文本不会再只剩第一行。
 - **修「导入 / 导出设置」还在操作注册表**：改为直接复制 `data\settings.ini`，默认文件名从 `data` + `settings.reg` 的错拼接改成 `data\settings_export.ini`。

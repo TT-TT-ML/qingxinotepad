@@ -8,6 +8,7 @@
 #include "syntax.h"
 #include "presets.h"
 #include "symbols.h"
+#include "plugin.h"
 #include "resource.h"
 #include <richedit.h>
 #include <windowsx.h>
@@ -3783,7 +3784,15 @@ LRESULT CALLBACK CodeEditorWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
                     int x0 = st->gutterW + (colX[ts] - st->leftChar - baseDc) * st->charW;
                     if (x0 + st->charW <= st->gutterW)
                         continue;
-                    SetTextColor(dc, ColTok(t.type));
+                    COLORREF tc = ColTok(t.type);
+                    if (t.type == TokType::Default && st->lang)
+                    {
+                        COLORREF pc = 0;
+                        if (PluginsHighlight(st->lang->id,
+                                             std::wstring(content, ts, te - ts), &pc))
+                            tc = pc;
+                    }
+                    SetTextColor(dc, tc);
                     TextOutW(dc, x0, y, content.c_str() + static_cast<ptrdiff_t>(ts),
                              static_cast<int>(te - ts));
                 }

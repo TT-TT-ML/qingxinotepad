@@ -23,6 +23,7 @@
 #include <cstdio>
 #include <string>
 #include <vector>
+#include <map>
 #include <algorithm>
 
 #ifndef TVM_SETBKCOLOR
@@ -104,6 +105,8 @@ const wchar_t *kSearchClass = L"QingxiProjectSearch";
 const wchar_t *kInputClass = L"QingxiProjectInput";
 
 const int kPanelWidth = 320;
+int g_panelW = kPanelWidth;
+bool g_dragSplit = false;
 const int kHeadH = 26;
 
 const int kIdTree = 2001;
@@ -114,6 +117,7 @@ const int kIdSearch = 2014;
 const int kIdReplaceAll = 2015;
 const int kIdList = 2016;
 const int kIdInfo = 2017;
+const int kIdGroup = 2018;
 const int kIdInputEdit = 2021;
 
 // 右键菜单命令
@@ -534,17 +538,32 @@ std::wstring SolutionDisplayName(const std::wstring &root)
     return LeafName(root);
 }
 
+std::map<std::wstring, wchar_t> g_gitMarks;
+
+std::wstring GitRelLower(const std::wstring &full)
+{
+    std::wstring rel = full;
+    if (!g_root.empty() && rel.size() > g_root.size() + 1)
+        rel = rel.substr(g_root.size() + 1);
+    for (wchar_t &c : rel)
+        c = static_cast<wchar_t>(towlower(c));
+    for (wchar_t &c : rel)
+        if (c == L'/')
+            c = L'\\';
+    return rel;
+}
+
+wchar_t GitMarkOf(const std::wstring &fullPath)
+{
+    if (g_gitMarks.empty())
+        return 0;
+    auto it = g_gitMarks.find(GitRelLower(fullPath));
+    return it == g_gitMarks.end() ? 0 : it->second;
+}
+
 HTREEITEM TreeInsert(HTREEITEM parent, const std::wstring &path, bool isDir,
                      const std::wstring &label = std::wstring(), int kind = 0)
 {
-    Node n;
-    n.path = path;
-    n.isDir = isDir;
-    n.kind = kind;
-    g_nodes.push_back(n);
-    const INT_PTR idx = static_cast<INT_PTR>(g_nodes.size() - 1);
-    g_filled.push_back(0);
-
     std::wstring text = label;
     if (text.empty())
     {
@@ -552,6 +571,19 @@ HTREEITEM TreeInsert(HTREEITEM parent, const std::wstring &path, bool isDir,
         if (text.empty())
             text = path;
     }
+    if (!isDir && kind == 0)
+    {
+        const wchar_t mk = GitMarkOf(path);
+        if (mk != 0)
+            text = std::wstring(L"\x25CF ") + text;
+    }
+    Node n;
+    n.path = path;
+    n.isDir = isDir;
+    n.kind = kind;
+    g_nodes.push_back(n);
+    const INT_PTR idx = static_cast<INT_PTR>(g_nodes.size() - 1);
+    g_filled.push_back(0);
     TVINSERTSTRUCTW ins = {};
     ins.hParent = parent;
     ins.hInsertAfter = TVI_LAST;
@@ -622,10 +654,13 @@ void ClearChildren(HTREEITEM item)
     }
 }
 
+void RefreshGitMarks();
+
 void RebuildTree()
 {
     if (!g_tree)
         return;
+    RefreshGitMarks();
     TreeView_DeleteAllItems(g_tree);
     g_nodes.clear();
     g_filled.clear();
@@ -1155,6 +1190,45 @@ bool IsGitRepo(const std::wstring &root)
     return GetFileAttributesW((root + L"\\.git").c_str()) != INVALID_FILE_ATTRIBUTES;
 }
 
+// git status --porcelain → 相对路径（小写、反斜杠）→ 首字符状态。
+void RefreshGitMarks()
+{
+    g_gitMarks.clear();
+    if (g_root.empty() || !IsGitRepo(g_root))
+        return;
+    bool ok = false;
+    std::wstring out = GitRun(g_root, L"status --porcelain -uall", &ok);
+    if (!ok || out.empty())
+        return;
+    size_t pos = 0;
+    while (pos < out.size())
+    {
+        size_t eol = out.find(L'\n', pos);
+        if (eol == std::wstring::npos)
+            eol = out.size();
+        std::wstring line = out.substr(pos, eol - pos);
+        pos = eol + 1;
+        while (!line.empty() && (line.back() == L'\r' || line.back() == L' '))
+            line.pop_back();
+        if (line.size() < 4)
+            continue;
+        wchar_t code = line[0];
+        if (code == L' ')
+            code = line[1];
+        std::wstring rel = line.substr(3);
+        if (!rel.empty() && rel.front() == L'"' && rel.back() == L'"')
+            rel = rel.substr(1, rel.size() - 2);
+        for (wchar_t &c : rel)
+            if (c == L'/')
+                c = L'\\';
+        for (wchar_t &c : rel)
+            c = static_cast<wchar_t>(towlower(c));
+        if (rel.empty())
+            continue;
+        g_gitMarks[rel] = code;
+    }
+}
+
 void ShowGitOut(HWND hwnd, const std::wstring &title, const std::wstring &text)
 {
     std::wstring t = text;
@@ -1541,6 +1615,26 @@ void PaintPanel(HWND hwnd)
     SelectObject(dc, old);
     DeleteObject(pen);
 
+    // 可拖拽的分割条（面板右边 5px，中间三个小点提示）
+    {
+        HBRUSH db = CreateSolidBrush(IsDarkMode() ? RGB(42, 44, 49) : RGB(236, 239, 245));
+        RECT drr = {rc.right - 5, kHeadH, rc.right, rc.bottom};
+        FillRect(dc, &drr, db);
+        DeleteObject(db);
+        if (!g_dragSplit)
+        {
+            const COLORREF dot = IsDarkMode() ? RGB(88, 92, 101) : RGB(168, 174, 186);
+            HBRUSH bd = CreateSolidBrush(dot);
+            const int cy = kHeadH + 60;
+            for (int i = 0; i < 3; ++i)
+            {
+                RECT dotR = {rc.right - 4, cy + i * 9, rc.right - 1, cy + i * 9 + 4};
+                FillRect(dc, &dotR, bd);
+            }
+            DeleteObject(bd);
+        }
+    }
+
     if (g_root.empty())
     {
         RECT er = rc;
@@ -1575,9 +1669,55 @@ LRESULT CALLBACK PanelProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
     }
     case WM_COMMAND:
         if (GitToolCommand(hwnd, static_cast<int>(LOWORD(wParam))))
+        {
+            RebuildTree();
             return 0;
+        }
         if (BuildPropsCommand(hwnd, wParam))
             return 0;
+        break;
+    case WM_SETCURSOR:
+    {
+        POINT pt = {};
+        GetCursorPos(&pt);
+        ScreenToClient(hwnd, &pt);
+        RECT rc = {};
+        GetClientRect(hwnd, &rc);
+        if (pt.x >= rc.right - 6 && pt.y > kHeadH)
+        {
+            SetCursor(LoadCursorW(nullptr, IDC_SIZEWE));
+            return TRUE;
+        }
+        break;
+    }
+    case WM_MOUSEMOVE:
+        if (g_dragSplit)
+        {
+            POINT pt = {};
+            GetCursorPos(&pt);
+            ScreenToClient(hwnd, &pt);
+            int w = static_cast<int>(pt.x);
+            if (w < 180)
+                w = 180;
+            if (w > 760)
+                w = 760;
+            if (w != g_panelW)
+            {
+                g_panelW = w;
+                if (g_hwndMain)
+                    SendMessageW(g_hwndMain, WM_SIZE, 0, 0);
+            }
+            return 0;
+        }
+        break;
+    case WM_LBUTTONUP:
+        if (g_dragSplit)
+        {
+            g_dragSplit = false;
+            ReleaseCapture();
+            StorageSetDword(L"Software\\LegacyNotepad", L"PanelWidth", static_cast<DWORD>(g_panelW));
+            return 0;
+        }
         break;
     case WM_CTLCOLOREDIT:
     case WM_CTLCOLORSTATIC:
@@ -1626,6 +1766,36 @@ LRESULT CALLBACK PanelProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
     case WM_NOTIFY:
     {
         LPNMHDR hdr = reinterpret_cast<LPNMHDR>(lParam);
+        if (hdr && hdr->hwndFrom == g_tree && hdr->code == NM_CUSTOMDRAW)
+        {
+            LPNMTVCUSTOMDRAW cd = reinterpret_cast<LPNMTVCUSTOMDRAW>(lParam);
+            if (cd->nmcd.dwDrawStage == CDDS_PREPAINT)
+                return CDRF_NOTIFYITEMDRAW;
+            if (cd->nmcd.dwDrawStage == CDDS_ITEMPREPAINT)
+            {
+                const size_t idx = static_cast<size_t>(cd->nmcd.lItemlParam);
+                if (idx < g_nodes.size())
+                {
+                    const wchar_t mk = GitMarkOf(g_nodes[idx].path);
+                    if (mk != 0)
+                    {
+                        COLORREF c = RGB(200, 120, 40);
+                        if (mk == L'A')
+                            c = RGB(60, 160, 80);
+                        else if (mk == L'D')
+                            c = RGB(190, 70, 70);
+                        else if (mk == L'?')
+                            c = IsDarkMode() ? RGB(150, 156, 168) : RGB(120, 126, 138);
+                        else if (IsDarkMode())
+                            c = RGB(230, 170, 70);
+                        cd->clrText = c;
+                        return CDRF_NEWFONT;
+                    }
+                }
+                return CDRF_DODEFAULT;
+            }
+            return CDRF_DODEFAULT;
+        }
         if (!hdr || hdr->hwndFrom != g_tree)
             break;
 
@@ -1730,8 +1900,20 @@ LRESULT CALLBACK PanelProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
         break;
     }
     case WM_LBUTTONDOWN:
+    {
+        RECT rc = {};
+        GetClientRect(hwnd, &rc);
+        const int mx = static_cast<int>(static_cast<short>(LOWORD(lParam)));
+        const int my = static_cast<int>(static_cast<short>(HIWORD(lParam)));
+        if (mx >= rc.right - 6 && my > kHeadH)
+        {
+            g_dragSplit = true;
+            SetCapture(hwnd);
+            return 0;
+        }
         SetFocus(g_tree);
         return 0;
+    }
     }
     return DefWindowProcW(hwnd, msg, wParam, lParam);
 }
@@ -1748,6 +1930,8 @@ struct Result
 };
 
 std::vector<Result> g_results;
+std::vector<int> g_groupOf;
+bool g_groupByFile = false;
 HWND g_searchDlg = nullptr;
 std::wstring g_jumpPath;
 int g_jumpLine = 0;
@@ -1890,6 +2074,43 @@ int ScanText(const std::wstring &path, const std::wstring &text, const std::wstr
     return found;
 }
 
+void BuildResultGroups(HWND list)
+{
+    g_groupOf.assign(g_results.size(), -1);
+    if (!list)
+        return;
+    ListView_EnableGroupView(list, g_groupByFile);
+    if (!g_groupByFile)
+        return;
+    std::vector<std::wstring> order;
+    for (const Result &r : g_results)
+    {
+        bool seen = false;
+        for (const std::wstring &p : order)
+            if (p == r.path)
+            {
+                seen = true;
+                break;
+            }
+        if (seen)
+            continue;
+        order.push_back(r.path);
+        LVGROUP grp = {};
+        grp.mask = LVGF_HEADER | LVGF_GROUPID | LVGF_ALIGN;
+        grp.uAlign = LVGA_HEADER_LEFT;
+        grp.iGroupId = static_cast<int>(order.size()) - 1;
+        std::wstring head = LeafName(r.path) + L"  —  " + r.path;
+        grp.pszHeader = const_cast<LPWSTR>(head.c_str());
+        grp.cchHeader = static_cast<int>(head.size());
+        ListView_InsertGroup(list, -1, &grp);
+    }
+    std::map<std::wstring, int> ids;
+    for (size_t i = 0; i < order.size(); ++i)
+        ids[order[i]] = static_cast<int>(i);
+    for (size_t i = 0; i < g_results.size(); ++i)
+        g_groupOf[i] = ids[g_results[i].path];
+}
+
 void DoSearch(HWND dlg, bool matchCase)
 {
     g_results.clear();
@@ -1925,6 +2146,7 @@ void DoSearch(HWND dlg, bool matchCase)
     }
     SetCursor(LoadCursorW(nullptr, IDC_ARROW));
 
+    BuildResultGroups(list);
     if (list)
     {
         ListView_SetItemCount(list, static_cast<int>(g_results.size()));
@@ -2024,6 +2246,8 @@ void OnListGetDispInfo(LPNMLVDISPINFOW di)
     const int idx = di->item.iItem;
     if (idx < 0 || idx >= static_cast<int>(g_results.size()))
         return;
+    if (g_groupByFile && (di->item.mask & LVIF_GROUPID))
+        di->item.iGroupId = idx < static_cast<int>(g_groupOf.size()) ? g_groupOf[idx] : -1;
     const Result &r = g_results[static_cast<size_t>(idx)];
     static std::wstring buf;
     switch (di->item.iSubItem)
@@ -2097,6 +2321,11 @@ LRESULT CALLBACK SearchProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
                                   reinterpret_cast<HMENU>(static_cast<INT_PTR>(kIdQuery)), nullptr, nullptr);
         HWND hCase = CreateWindowExW(0, L"BUTTON", T(K_MatchCase), WS_CHILD | WS_VISIBLE | BS_AUTOCHECKBOX,
                                      324, 33, 160, 22, hwnd, reinterpret_cast<HMENU>(static_cast<INT_PTR>(kIdCase)), nullptr, nullptr);
+        HWND hGroup = CreateWindowExW(0, L"BUTTON", ChineseUi() ? L"按文件分组" : L"Group by file",
+                                      WS_CHILD | WS_VISIBLE | BS_AUTOCHECKBOX, 492, 33, 120, 22, hwnd,
+                                      reinterpret_cast<HMENU>(static_cast<INT_PTR>(kIdGroup)), nullptr, nullptr);
+        if (g_groupByFile)
+            SendMessageW(hGroup, BM_SETCHECK, BST_CHECKED, 0);
         HWND hR = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"",
                                   WS_CHILD | WS_VISIBLE | ES_AUTOHSCROLL, 12, 62, 470, 24, hwnd,
                                   reinterpret_cast<HMENU>(static_cast<INT_PTR>(kIdReplace)), nullptr, nullptr);
@@ -2106,7 +2335,7 @@ LRESULT CALLBACK SearchProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
                                     586, 61, 100, 26, hwnd, reinterpret_cast<HMENU>(static_cast<INT_PTR>(kIdReplaceAll)), nullptr, nullptr);
         HWND hInfo = CreateWindowExW(0, L"STATIC", L"", WS_CHILD | WS_VISIBLE | SS_LEFTNOWORDWRAP,
                                      12, 404, 660, 20, hwnd, reinterpret_cast<HMENU>(static_cast<INT_PTR>(kIdInfo)), nullptr, nullptr);
-        for (HWND h : {hQ, hCase, hR, hFind, hRep, hInfo})
+        for (HWND h : {hQ, hCase, hGroup, hR, hFind, hRep, hInfo})
             SendMessageW(h, WM_SETFONT, reinterpret_cast<WPARAM>(f), TRUE);
         SetFocus(hQ);
         return 0;
@@ -2128,6 +2357,18 @@ LRESULT CALLBACK SearchProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
         if (id == kIdReplaceAll)
         {
             DoReplaceAll(hwnd, matchCase);
+            return 0;
+        }
+        if (id == kIdGroup)
+        {
+            g_groupByFile = SendDlgItemMessageW(hwnd, kIdGroup, BM_GETCHECK, 0, 0) == BST_CHECKED;
+            HWND list = GetDlgItem(hwnd, kIdList);
+            BuildResultGroups(list);
+            if (list)
+            {
+                ListView_DeleteAllItems(list);
+                ListView_SetItemCount(list, static_cast<int>(g_results.size()));
+            }
             return 0;
         }
         break;
@@ -2227,7 +2468,7 @@ bool ProjectVisible()
 
 int ProjectWidth()
 {
-    return kPanelWidth;
+    return g_panelW;
 }
 
 void ProjectLayout(int x, int y, int w, int h)
@@ -2284,6 +2525,9 @@ static void SetRoot(const std::wstring &path)
     g_root = path;
     g_visible = true;
     LoadExcluded();
+    DWORD pw = 0;
+    if (StorageGetDword(L"Software\\LegacyNotepad", L"PanelWidth", &pw) && pw >= 180 && pw <= 760)
+        g_panelW = static_cast<int>(pw);
     StorageSetString(L"Software\\LegacyNotepad", L"ProjectRoot", g_root);
     if (!g_panel)
     {
