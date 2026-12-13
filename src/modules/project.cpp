@@ -1042,6 +1042,436 @@ void ApplyTreeColors()
     InvalidateRect(g_tree, nullptr, TRUE);
 }
 
+/* ------------------------------------------------------------------ */
+/*  Git 工具条 + 一键补充工程文件                                       */
+/* ------------------------------------------------------------------ */
+
+const int kGitBarH = 58;
+const int kGitSup = 3301;
+const int kGitInit = 3302;
+const int kGitStatus = 3303;
+const int kGitLog = 3304;
+const int kGitCommit = 3305;
+const int kGitPush = 3306;
+const int kGitPull = 3307;
+const int kGitBind = 3308;
+
+HWND g_gitBtns[8] = {};
+
+std::wstring FindGitExe()
+{
+    std::wstring p;
+    if (StorageGetString(L"Software\\LegacyNotepad", L"GitPath", &p) &&
+        GetFileAttributesW(p.c_str()) != INVALID_FILE_ATTRIBUTES)
+        return p;
+    const wchar_t *cands[] = {
+        L"E:\\tools\\MinGit\\cmd\\git.exe",
+        L"C:\\Program Files\\Git\\cmd\\git.exe",
+        L"C:\\Program Files (x86)\\Git\\cmd\\git.exe",
+        L"C:\\Program Files (x86)\\Microsoft Visual Studio\\2019\\BuildTools\\Common7\\IDE\\CommonExtensions\\Microsoft\\TeamFoundation\\Team Explorer\\Git\\cmd\\git.exe",
+    };
+    for (const wchar_t *c : cands)
+        if (GetFileAttributesW(c) != INVALID_FILE_ATTRIBUTES)
+            return c;
+    wchar_t buf[MAX_PATH] = {};
+    if (SearchPathW(nullptr, L"git.exe", nullptr, MAX_PATH, buf, nullptr) > 0)
+        return buf;
+    return std::wstring();
+}
+
+bool CaptureCmd(const std::wstring &cmdLine, std::wstring &out)
+{
+    SECURITY_ATTRIBUTES sa = {};
+    sa.nLength = sizeof(sa);
+    sa.bInheritHandle = TRUE;
+    HANDLE rd = nullptr, wr = nullptr;
+    if (!CreatePipe(&rd, &wr, &sa, 0))
+        return false;
+    SetHandleInformation(rd, HANDLE_FLAG_INHERIT, 0);
+
+    STARTUPINFOW si = {};
+    si.cb = sizeof(si);
+    si.dwFlags = STARTF_USESTDHANDLES | STARTF_USESHOWWINDOW;
+    si.wShowWindow = SW_HIDE;
+    si.hStdOutput = wr;
+    si.hStdError = wr;
+    PROCESS_INFORMATION pi = {};
+    std::wstring line = cmdLine;
+    std::vector<wchar_t> buf(line.begin(), line.end());
+    buf.push_back(0);
+    const BOOL ok = CreateProcessW(nullptr, buf.data(), nullptr, nullptr, TRUE,
+                                   CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi);
+    CloseHandle(wr);
+    if (!ok)
+    {
+        CloseHandle(rd);
+        return false;
+    }
+    out.clear();
+    char tmp[4096];
+    DWORD got = 0;
+    while (ReadFile(rd, tmp, sizeof(tmp), &got, nullptr) && got > 0)
+    {
+        int n = MultiByteToWideChar(CP_UTF8, 0, tmp, static_cast<int>(got), nullptr, 0);
+        if (n <= 0)
+            n = MultiByteToWideChar(CP_ACP, 0, tmp, static_cast<int>(got), nullptr, 0);
+        if (n > 0)
+        {
+            std::wstring w(static_cast<size_t>(n), L'\0');
+            MultiByteToWideChar(CP_UTF8, 0, tmp, static_cast<int>(got), w.data(), n);
+            out += w;
+        }
+    }
+    CloseHandle(rd);
+    WaitForSingleObject(pi.hProcess, INFINITE);
+    DWORD code = 1;
+    GetExitCodeProcess(pi.hProcess, &code);
+    CloseHandle(pi.hProcess);
+    CloseHandle(pi.hThread);
+    return code == 0;
+}
+
+std::wstring GitRun(const std::wstring &root, const std::wstring &args, bool *okOut = nullptr)
+{
+    const std::wstring git = FindGitExe();
+    if (git.empty())
+    {
+        if (okOut)
+            *okOut = false;
+        return L"没找到 git.exe：请安装 Git，或把 git 路径写进 HKCU\\Software\\LegacyNotepad\\GitPath。";
+    }
+    std::wstring cmd = L"\"" + git + L"\" -C \"" + root + L"\" " + args;
+    std::wstring out;
+    const bool ok = CaptureCmd(cmd, out);
+    if (okOut)
+        *okOut = ok;
+    if (out.empty())
+        out = ok ? L"(完成，无输出)" : L"(命令失败，无输出)";
+    return out;
+}
+
+bool IsGitRepo(const std::wstring &root)
+{
+    return GetFileAttributesW((root + L"\\.git").c_str()) != INVALID_FILE_ATTRIBUTES;
+}
+
+void ShowGitOut(HWND hwnd, const std::wstring &title, const std::wstring &text)
+{
+    std::wstring t = text;
+    if (t.size() > 3000)
+        t = t.substr(0, 3000) + L"\r\n…";
+    MessageBoxW(hwnd, t.c_str(), title.c_str(), MB_ICONINFORMATION);
+}
+
+std::wstring ReadAllTextW(const std::wstring &path)
+{
+    HANDLE h = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr,
+                           OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (h == INVALID_HANDLE_VALUE)
+        return std::wstring();
+    std::string data;
+    char tmp[8192];
+    DWORD got = 0;
+    while (ReadFile(h, tmp, sizeof(tmp), &got, nullptr) && got > 0)
+        data.append(tmp, got);
+    CloseHandle(h);
+    if (data.empty())
+        return std::wstring();
+    int n = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, data.data(),
+                                static_cast<int>(data.size()), nullptr, 0);
+    if (n <= 0)
+        n = MultiByteToWideChar(CP_ACP, 0, data.data(), static_cast<int>(data.size()), nullptr, 0);
+    std::wstring w(static_cast<size_t>(n), L'\0');
+    MultiByteToWideChar(n > 0 && data.size() > 3 ? CP_UTF8 : CP_ACP, 0, data.data(),
+                        static_cast<int>(data.size()), w.data(), n);
+    return w;
+}
+
+bool WriteAllTextW(const std::wstring &path, const std::wstring &text)
+{
+    std::string utf8;
+    int n = WideCharToMultiByte(CP_UTF8, 0, text.data(), static_cast<int>(text.size()),
+                                nullptr, 0, nullptr, nullptr);
+    if (n > 0)
+    {
+        utf8.resize(static_cast<size_t>(n));
+        WideCharToMultiByte(CP_UTF8, 0, text.data(), static_cast<int>(text.size()),
+                            utf8.data(), n, nullptr, nullptr);
+    }
+    HANDLE h = CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS,
+                           FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (h == INVALID_HANDLE_VALUE)
+        return false;
+    DWORD wrote = 0;
+    const bool ok = WriteFile(h, utf8.data(), static_cast<DWORD>(utf8.size()), &wrote, nullptr) != 0;
+    CloseHandle(h);
+    return ok;
+}
+
+void CollectSources(const std::wstring &dir, const std::wstring &rel,
+                    std::vector<std::wstring> &out)
+{
+    WIN32_FIND_DATAW fd = {};
+    const std::wstring all = dir + L"\\*";
+    HANDLE h = FindFirstFileW(all.c_str(), &fd);
+    if (h == INVALID_HANDLE_VALUE)
+        return;
+    do
+    {
+        if (wcscmp(fd.cFileName, L".") == 0 || wcscmp(fd.cFileName, L"..") == 0)
+            continue;
+        const std::wstring name = fd.cFileName;
+        if (name == L".git" || name == L"build" || name == L"out" || name == L".vs" ||
+            name == L"bin" || name == L"obj")
+            continue;
+        const std::wstring full = dir + L"\\" + name;
+        const std::wstring r = rel.empty() ? name : rel + L"\\" + name;
+        if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)
+        {
+            CollectSources(full, r, out);
+            continue;
+        }
+        const size_t dot = name.find_last_of(L'.');
+        if (dot == std::wstring::npos)
+            continue;
+        std::wstring ext = name.substr(dot);
+        for (wchar_t &c : ext)
+            c = static_cast<wchar_t>(towlower(c));
+        if (ext == L".cpp" || ext == L".c" || ext == L".cc" || ext == L".cxx" ||
+            ext == L".h" || ext == L".hpp" || ext == L".hxx")
+            out.push_back(r);
+    } while (FindNextFileW(h, &fd));
+    FindClose(h);
+}
+
+void SupplementProjectFiles(HWND hwnd)
+{
+    if (g_root.empty())
+        return;
+    const std::wstring cmake = g_root;
+    std::wstring file = cmake;
+    file += L"\\CMakeLists.txt";
+    if (GetFileAttributesW(file.c_str()) == INVALID_FILE_ATTRIBUTES)
+    {
+        MessageBoxW(hwnd, L"这个工程没有 CMakeLists.txt。\n（*.slnx / *.vcxproj 的工程文件由 VS 维护，这里不动。）",
+                    L"一键补充项目文件", MB_ICONINFORMATION);
+        return;
+    }
+    std::wstring text = ReadAllTextW(file);
+    if (text.empty())
+    {
+        MessageBoxW(hwnd, L"读不出 CMakeLists.txt。", L"一键补充项目文件", MB_ICONERROR);
+        return;
+    }
+    if (text.find(L"GLOB") != std::wstring::npos || text.find(L"CONFIGURE_DEPENDS") != std::wstring::npos)
+    {
+        MessageBoxW(hwnd, L"CMakeLists.txt 已经用 file(GLOB ... CONFIGURE_DEPENDS) 自动收集源码，\n"
+                          L"新增文件不用改它，重新 configure 就自动生效。",
+                    L"一键补充项目文件", MB_ICONINFORMATION);
+        return;
+    }
+    size_t pos = text.find(L"add_executable(");
+    if (pos == std::wstring::npos)
+        pos = text.find(L"add_library(");
+    if (pos == std::wstring::npos)
+    {
+        MessageBoxW(hwnd, L"没找到 add_executable(...) 或 add_library(...)，无法自动补文件。",
+                    L"一键补充项目文件", MB_ICONINFORMATION);
+        return;
+    }
+    const size_t close = text.find(L')', pos);
+    if (close == std::wstring::npos)
+        return;
+    std::wstring body = text.substr(pos, close - pos);
+    std::vector<std::wstring> files;
+    CollectSources(g_root, L"", files);
+    int added = 0;
+    std::wstring ins;
+    for (const std::wstring &f : files)
+    {
+        std::wstring rel = f;
+        for (wchar_t &ch : rel)
+            if (ch == L'\\')
+                ch = L'/';
+        for (wchar_t &ch : body)
+            if (ch == L'\\')
+                ch = L'/';
+        if (body.find(rel) != std::wstring::npos)
+            continue;
+        ins += L"    " + rel + L"\r\n";
+        ++added;
+    }
+    if (added == 0)
+    {
+        MessageBoxW(hwnd, L"没有缺失的源码文件，CMakeLists.txt 已经是最新。",
+                    L"一键补充项目文件", MB_ICONINFORMATION);
+        return;
+    }
+    // 尽量把新条目插到那一行 ")" 之前，保持右括号单独成行
+    size_t lineStart = text.rfind(L'\n', close);
+    bool ownLine = false;
+    if (lineStart != std::wstring::npos)
+    {
+        ownLine = true;
+        for (size_t i = lineStart + 1; i < close; ++i)
+            if (text[i] != L' ' && text[i] != L'\t')
+                ownLine = false;
+    }
+    if (ownLine)
+        text.insert(lineStart + 1, ins);
+    else
+        text.insert(close, L"\r\n" + ins);
+    if (!WriteAllTextW(file, text))
+    {
+        MessageBoxW(hwnd, L"写入 CMakeLists.txt 失败。", L"一键补充项目文件", MB_ICONERROR);
+        return;
+    }
+    wchar_t msg[256] = {};
+    _snwprintf_s(msg, _countof(msg), _TRUNCATE, L"已把 %d 个文件补进 CMakeLists.txt。\n重新构建时会自动用上。", added);
+    MessageBoxW(hwnd, msg, L"一键补充项目文件", MB_ICONINFORMATION);
+}
+
+void AddGitButtons(HWND panel)
+{
+    struct Item
+    {
+        int id;
+        const wchar_t *text;
+    } items[8] = {
+        {kGitSup, L"补充文件"}, {kGitInit, L"初始化"}, {kGitStatus, L"状态"}, {kGitLog, L"日志"},
+        {kGitCommit, L"提交"}, {kGitPush, L"推送"}, {kGitPull, L"拉取"}, {kGitBind, L"绑定账号"},
+    };
+    HFONT f = UiFont();
+    for (int i = 0; i < 8; ++i)
+    {
+        int row = i / 4;
+        int col = i % 4;
+        g_gitBtns[i] = CreateWindowExW(0, L"BUTTON", items[i].text, WS_CHILD | WS_VISIBLE,
+                                      6 + col * 72, kHeadH + 30 + row * 27, 68, 24, panel,
+                                      reinterpret_cast<HMENU>(static_cast<INT_PTR>(items[i].id)),
+                                      nullptr, nullptr);
+        SendMessageW(g_gitBtns[i], WM_SETFONT, reinterpret_cast<WPARAM>(f), TRUE);
+    }
+}
+
+void LayoutGitButtons(HWND, int width, int top)
+{
+    const int bw = (std::max)(40, (width - 12) / 4 - 2);
+    for (int i = 0; i < 8; ++i)
+    {
+        if (!g_gitBtns[i])
+            continue;
+        int row = i / 4, col = i % 4;
+        MoveWindow(g_gitBtns[i], 4 + col * (bw + 2), top + 1 + row * 27, bw, 24, TRUE);
+    }
+}
+
+bool GitToolCommand(HWND hwnd, int id)
+{
+    if (id < kGitSup || id > kGitBind)
+        return false;
+    if (g_root.empty())
+        return true;
+    const std::wstring root = g_root;
+    if (id == kGitSup)
+    {
+        SupplementProjectFiles(hwnd);
+        return true;
+    }
+    if (id == kGitBind)
+    {
+        std::wstring name, email, token, url;
+        StorageGetString(L"Software\\LegacyNotepad", L"GitUser", &name);
+        StorageGetString(L"Software\\LegacyNotepad", L"GitEmail", &email);
+        if (!AskName(hwnd, L"绑定 Git 账号 · 1/4", L"user.name", name, name))
+            return true;
+        if (!AskName(hwnd, L"绑定 Git 账号 · 2/4", L"user.email", email, email))
+            return true;
+        std::wstring remote;
+        bool ok = false;
+        remote = GitRun(root, L"remote get-url origin", &ok);
+        while (!remote.empty() && (remote.back() == L'\r' || remote.back() == L'\n'))
+            remote.pop_back();
+        if (!ok)
+            remote.clear();
+        if (!AskName(hwnd, L"绑定 Git 账号 · 3/4", L"仓库地址（https://...）", remote, url))
+            return true;
+        if (!AskName(hwnd, L"绑定 Git 账号 · 4/4", L"访问令牌（留空则用已存的凭据）", L"", token))
+            return true;
+        StorageSetString(L"Software\\LegacyNotepad", L"GitUser", name);
+        StorageSetString(L"Software\\LegacyNotepad", L"GitEmail", email);
+        std::wstring msg;
+        if (!name.empty())
+            msg += GitRun(root, L"config user.name \"" + name + L"\"") + L"\r\n";
+        if (!email.empty())
+            msg += GitRun(root, L"config user.email \"" + email + L"\"") + L"\r\n";
+        if (!url.empty())
+        {
+            std::wstring u = url;
+            if (!token.empty() && u.find(L"https://") == 0)
+            {
+                std::wstring hostPart = u.substr(8);
+                u = L"https://x-access-token:" + token + L"@" + hostPart;
+                StorageSetString(L"Software\\LegacyNotepad", L"GitToken", token);
+            }
+            bool setOk = false;
+            std::wstring r = GitRun(root, L"remote set-url origin \"" + u + L"\"", &setOk);
+            if (!setOk)
+                r = GitRun(root, L"remote add origin \"" + u + L"\"");
+            msg += r;
+            StorageSetString(L"Software\\LegacyNotepad", L"GitRemote", url);
+        }
+        ShowGitOut(hwnd, L"绑定 Git 账号", msg);
+        return true;
+    }
+    if (id == kGitInit)
+    {
+        bool okInit = false;
+        if (IsGitRepo(root))
+            MessageBoxW(hwnd, L"已经是 Git 仓库了。", L"Git 工具", MB_ICONINFORMATION);
+        else
+            ShowGitOut(hwnd, L"Git 初始化", GitRun(root, L"init", &okInit));
+        return true;
+    }
+    if (!IsGitRepo(root))
+    {
+        MessageBoxW(hwnd, L"这个工程还不是 Git 仓库，先点「初始化」。", L"Git 工具", MB_ICONINFORMATION);
+        return true;
+    }
+    bool ok = false;
+    std::wstring out;
+    switch (id)
+    {
+    case kGitStatus:
+        out = GitRun(root, L"status --porcelain -b", &ok);
+        ShowGitOut(hwnd, ok ? L"Git 状态" : L"Git 状态（失败）", out);
+        return true;
+    case kGitLog:
+        out = GitRun(root, L"log --oneline -10", &ok);
+        ShowGitOut(hwnd, L"最近提交", out);
+        return true;
+    case kGitCommit:
+    {
+        std::wstring msg = L"update";
+        if (!AskName(hwnd, L"提交", L"提交说明", msg, msg))
+            return true;
+        out = GitRun(root, L"add -A", &ok);
+        out += GitRun(root, L"commit -m \"" + msg + L"\"", &ok);
+        ShowGitOut(hwnd, L"提交", out);
+        return true;
+    }
+    case kGitPush:
+        out = GitRun(root, L"push -u origin HEAD", &ok);
+        ShowGitOut(hwnd, ok ? L"推送完成" : L"推送失败", out);
+        return true;
+    case kGitPull:
+        out = GitRun(root, L"pull --ff-only", &ok);
+        ShowGitOut(hwnd, ok ? L"拉取完成" : L"拉取失败", out);
+        return true;
+    }
+    return true;
+}
+
 void PaintPanel(HWND hwnd)
 {
     PAINTSTRUCT ps = {};
@@ -1080,6 +1510,16 @@ void PaintPanel(HWND hwnd)
         RECT sr2 = {0, kHeadH + barH - 1, rc.right, kHeadH + barH};
         FillRect(dc, &sr2, sb2);
         DeleteObject(sb2);
+
+        // Git 工具条底色
+        RECT git = {0, kHeadH + barH, rc.right, kHeadH + barH + kGitBarH};
+        HBRUSH gb = CreateSolidBrush(IsDarkMode() ? RGB(33, 34, 38) : RGB(238, 241, 246));
+        FillRect(dc, &git, gb);
+        DeleteObject(gb);
+        HBRUSH gs = CreateSolidBrush(IsDarkMode() ? RGB(52, 54, 60) : RGB(222, 226, 234));
+        RECT gr = {0, kHeadH + barH + kGitBarH - 1, rc.right, kHeadH + barH + kGitBarH};
+        FillRect(dc, &gr, gs);
+        DeleteObject(gs);
     }
 
     // 属性区上方一条分隔线（只有工程模式才有属性区）
@@ -1130,9 +1570,12 @@ LRESULT CALLBACK PanelProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
         ApplyTreeColors();
         RebuildTree();
         BuildPropsCreate(hwnd);
+        AddGitButtons(hwnd);
         return 0;
     }
     case WM_COMMAND:
+        if (GitToolCommand(hwnd, static_cast<int>(LOWORD(wParam))))
+            return 0;
         if (BuildPropsCommand(hwnd, wParam))
             return 0;
         break;
@@ -1162,8 +1605,12 @@ LRESULT CALLBACK PanelProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
         const int propsH = hasProject ? BuildPropsHeight(h) : 0;
         const int barH = hasProject ? BuildPropsBarHeight() : 0;
         if (g_tree)
-            MoveWindow(g_tree, 0, kHeadH + barH, rc.right,
-                       (std::max)(1, h - kHeadH - barH - propsH), TRUE);
+            MoveWindow(g_tree, 0, kHeadH + barH + (hasProject ? kGitBarH : 0), rc.right,
+                       (std::max)(1, h - kHeadH - barH - (hasProject ? kGitBarH : 0) - propsH), TRUE);
+        LayoutGitButtons(hwnd, static_cast<int>(rc.right), kHeadH + barH);
+        for (HWND gb : g_gitBtns)
+            if (gb)
+                ShowWindow(gb, hasProject ? SW_SHOW : SW_HIDE);
         if (hasProject)
         {
             BuildPropsBarLayout(static_cast<int>(rc.right), kHeadH);

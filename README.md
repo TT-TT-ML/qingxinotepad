@@ -1,4 +1,4 @@
-# 晴溪notepad · Qingxi Notepad 3.3.0.202612_a
+# 晴溪notepad · Qingxi Notepad 3.4.0.202612_a
 
 轻量、原生的 Windows 文本 / 代码编辑器，用 C++17 + Win32 API 手写，**界面全部自绘**，不依赖 RichEdit / Qt / .NET，单文件 exe 无第三方运行时。
 
@@ -10,19 +10,19 @@ A lightweight native Windows text & code editor written in C++17 with the Win32 
 
 | 渠道 | 地址 |
 | --- | --- |
-| 官方下载中心 | <https://ttqx.cc.cd/d/> → 「晴溪notepad文本编辑器 / 3.3.0.202612_a」 |
-| 安装版直链 | <https://ttqx.cc.cd/d/get/%E6%99%B4%E6%BA%AAnotepad%E6%96%87%E6%9C%AC%E7%BC%96%E8%BE%91%E5%99%A8/3.3.0.202612_a/qingxinotepad_install.exe> |
-| 绿色版直链 | <https://ttqx.cc.cd/d/get/%E6%99%B4%E6%BA%AAnotepad%E6%96%87%E6%9C%AC%E7%BC%96%E8%BE%91%E5%99%A8/3.3.0.202612_a/qingxinotepad-portable-3.3.0.202612_a.zip> |
+| 官方下载中心 | <https://ttqx.cc.cd/d/> → 「晴溪notepad文本编辑器 / 3.4.0.202612_a」 |
+| 安装版直链 | <https://ttqx.cc.cd/d/get/%E6%99%B4%E6%BA%AAnotepad%E6%96%87%E6%9C%AC%E7%BC%96%E8%BE%91%E5%99%A8/3.4.0.202612_a/qingxinotepad_install.exe> |
+| 绿色版直链 | <https://ttqx.cc.cd/d/get/%E6%99%B4%E6%BA%AAnotepad%E6%96%87%E6%9C%AC%E7%BC%96%E8%BE%91%E5%99%A8/3.4.0.202612_a/qingxinotepad-portable-3.4.0.202612_a.zip> |
 | 源码 | 本仓库（`main` 分支） |
 
 - **安装版**：单个 `qingxinotepad_install.exe`，安装时可选要注册的文件关联扩展名。
-- **绿色版**：`qingxinotepad-portable-3.3.0.202612_a.zip` 解压后直接运行 `qingxinotepad.exe`，配置写在 exe 同目录的 `qingxinotepad.ini`，不往系统里写任何东西。
+- **绿色版**：`qingxinotepad-portable-3.4.0.202612_a.zip` 解压后直接运行 `qingxinotepad.exe`，配置写在 exe 同目录的 `qingxinotepad.ini`，不往系统里写任何东西。
 
 **各平台构建（每个大版本的第一版出全平台，其余版本只出 Windows x64）**
 
 | 目标 | 文件 | 说明 |
 | --- | --- | --- |
-| Windows x64 | `qingxinotepad_install.exe` / `qingxinotepad-portable-3.3.0.202612_a.zip` | MSVC 2026，静态 CRT，Win7+，官方主推（本版唯一构建） |
+| Windows x64 | `qingxinotepad_install.exe` / `qingxinotepad-portable-3.4.0.202612_a.zip` | MSVC 2026，静态 CRT，Win7+，官方主推（本版唯一构建） |
 | Windows x86 | `qingxinotepad-portable-1.7.0-win32-x86.zip` | 32 位，老机器（沿用 1.7.0 全平台版产物） |
 | Windows x64（MinGW） | `qingxinotepad-portable-1.7.0-mingw-x64.zip` | GCC 静态构建，不依赖 VC++ 运行库（沿用 1.7.0） |
 | Windows on ARM64 | `qingxinotepad-portable-1.7.0-arm64.zip` | llvm-mingw clang 交叉编译（沿用 1.7.0） |
@@ -228,6 +228,11 @@ build_and_pack.ps1
 
 ## 版本历史
 
+### 3.4.0.202612_a
+- **工程面板新增 Git 工具条**：构建条下面一条两行共 8 个按钮 —— 补充文件 / 初始化 / 状态 / 日志 / 提交 / 推送 / 拉取 / 绑定账号，面板就在编辑器左边，每个工程都有一条。
+- **一键补充项目文件**：CMakeLists.txt 里是显式列文件（`add_executable(...)` / `add_library(...)`）时，递归扫描 `src/include` 之类的源码目录，把漏掉的 `.cpp/.c/.h/.hpp` 按相对路径插到右括号前（右括号仍单独成行、自动去重、反斜杠统一成 `/`）；已经用 `file(GLOB ... CONFIGURE_DEPENDS)` 自动收集的工程直接提示不用改。
+- **Git 全流程**：自动找 `git.exe`（注册表 GitPath → MinGit → Program Files Git → VS 内置 git → PATH），初始化仓库、看 `status --porcelain -b`、看最近 10 条 `log --oneline`、`add -A` + 提交、`push -u origin HEAD`、`pull --ff-only`；输出都在自绘窗口里给出，不是黑框一闪。
+- **绑定账号**：依次填 user.name、user.email、仓库地址（默认取 `remote get-url origin`）、访问令牌，写进仓库的 local config 并设置 origin remote，令牌拼成 `https://x-access-token:<token>@host/...` 形式，下次推送不用再输密码。
 ### 3.3.0.202612_a
 - **新建项目属性向导**：模板库点「创建」不再直接写文件，而是弹出「新建项目 · 项目属性」窗口，4 页、每页 3 项，全部带预填值，可「上一步 / 下一步」翻页，最后一页按钮变成「创建」。
 - 第 1 页：项目名称、目标文件夹、主文件（模板默认，只读）。
