@@ -124,6 +124,10 @@ struct EditorState
     // current file path, used to resolve local #include "..." headers
     std::wstring filePath;
 
+    // 多光标：Alt+单击加出来的插入点（额外光标），以及「查看空白」开关。
+    std::vector<size_t> extraCursors;
+    bool showWs = false;
+
     // Off-screen back buffer: the whole client area is composed into this
     // bitmap and blitted once, so scrolling never shows a half-painted frame.
     HDC backDC = nullptr;
@@ -2431,6 +2435,19 @@ void CE_SetWordWrap(HWND hwnd, bool wrap)
     InvalidateRect(hwnd, nullptr, TRUE);
 }
 
+bool CE_GetWordWrap(HWND hwnd)
+{
+    EditorState *st = GetState(hwnd);
+    return st ? st->wrap : false;
+}
+
+bool CE_WhitespaceVisible(HWND hwnd)
+{
+    EditorState *st = GetState(hwnd);
+    return st ? st->showWs : false;
+}
+
+
 void CE_Refresh(HWND hwnd)
 {
     InvalidateRect(hwnd, nullptr, TRUE);
@@ -2662,6 +2679,700 @@ void CE_ChangeCase(HWND hwnd, bool upper)
     InvalidateRect(hwnd, nullptr, FALSE);
 }
 
+/* ------------------------------------------------------------------ */
+/*  行级编辑（缩进 / 排序 / 联行 / 格式化 / 块注释 …）                  */
+/* ------------------------------------------------------------------ */
+
+// 取「选中行」的字符范围：无选区时就是光标所在的那一行。
+static void SelLineRange(const EditorState *st, int &l1, int &l2, size_t &a, size_t &b)
+{
+    const size_t s = st->hasSel ? (std::min)(st->anchor, st->caret) : st->caret;
+    const size_t e = st->hasSel ? (std::max)(st->anchor, st->caret) : st->caret;
+    l1 = LineOfOffset(st, s);
+    l2 = LineOfOffset(st, e);
+    if (e > s && l2 > l1 && e == LineStart(st, l2))
+        --l2;
+    l1 = (std::max)(0, (std::min)(l1, LineCount(st) - 1));
+    l2 = (std::max)(l1, (std::min)(l2, LineCount(st) - 1));
+    a = LineStart(st, l1);
+    b = (l2 + 1 < LineCount(st)) ? LineStart(st, l2 + 1) : st->text.size();
+}
+
+// 把一段文本按行切开，行尾（\r\n / \n）单独记，重建时才不会把 CRLF 弄丢。
+static void SplitRegion(const std::wstring &r, std::vector<std::wstring> &lines,
+                        std::vector<std::wstring> &eols)
+{
+    lines.clear();
+    eols.clear();
+    size_t pos = 0;
+    while (pos <= r.size())
+    {
+        const size_t nl = r.find(L'\n', pos);
+        if (nl == std::wstring::npos)
+        {
+            lines.push_back(r.substr(pos));
+            eols.push_back(std::wstring());
+            break;
+        }
+        size_t end = nl;
+        if (end > pos && r[end - 1] == L'\r')
+        {
+            lines.push_back(r.substr(pos, end - pos - 1));
+            eols.push_back(L"\r\n");
+        }
+        else
+        {
+            lines.push_back(r.substr(pos, end - pos));
+            eols.push_back(L"\n");
+        }
+        pos = nl + 1;
+    }
+}
+
+static std::wstring JoinRegion(const std::vector<std::wstring> &lines, const std::vector<std::wstring> &eols)
+{
+    std::wstring out;
+    for (size_t i = 0; i < lines.size(); ++i)
+    {
+        out += lines[i];
+        out += eols[i];
+    }
+    return out;
+}
+
+static std::wstring LeadingWs(const std::wstring &s)
+{
+    size_t k = 0;
+    while (k < s.size() && (s[k] == L' ' || s[k] == L'\t'))
+        ++k;
+    return s.substr(0, k);
+}
+
+// 用一次 DoInsert 替换整段选中行，保持选区落在替换后的行块上。
+static void ReplaceLines(HWND hwnd, EditorState *st, size_t a, size_t b, const std::wstring &repl,
+                         bool keepSel)
+{
+    DoInsert(hwnd, st, a, b, repl);
+    if (keepSel)
+    {
+        st->anchor = a;
+        st->caret = a + repl.size();
+        st->hasSel = (st->caret != st->anchor);
+    }
+    EnsureCaretVisible(hwnd, st);
+    NotifySelChange(hwnd);
+    InvalidateRect(hwnd, nullptr, FALSE);
+}
+
+void CE_IndentLines(HWND hwnd, int delta)
+{
+    EditorState *st = GetState(hwnd);
+    if (!st || delta == 0)
+        return;
+    int l1, l2;
+    size_t a, b;
+    SelLineRange(st, l1, l2, a, b);
+
+    std::vector<std::wstring> lines, eols;
+    SplitRegion(st->text.substr(a, b - a), lines, eols);
+    for (size_t i = 0; i < lines.size(); ++i)
+    {
+        if (eols[i].empty() && lines[i].empty())
+            continue; // 末尾空行不加缩进
+        if (delta > 0)
+        {
+            lines[i] = std::wstring(static_cast<size_t>(delta), L' ') + lines[i];
+        }
+        else
+        {
+            size_t k = 0;
+            while (k < lines[i].size() && k < static_cast<size_t>(-delta) && lines[i][k] == L' ')
+                ++k;
+            if (k > 0)
+                lines[i].erase(0, k);
+            else if (!lines[i].empty() && lines[i][0] == L'\t')
+                lines[i].erase(0, 1);
+        }
+    }
+    ReplaceLines(hwnd, st, a, b, JoinRegion(lines, eols), true);
+}
+
+void CE_MoveLines(HWND hwnd, int dir)
+{
+    EditorState *st = GetState(hwnd);
+    if (!st || dir == 0)
+        return;
+    int l1, l2;
+    size_t a, b;
+    SelLineRange(st, l1, l2, a, b);
+
+    if (dir < 0)
+    {
+        if (l1 <= 0)
+            return;
+        const size_t prev = LineStart(st, l1 - 1);
+        const std::wstring prevText = st->text.substr(prev, a - prev);
+        const std::wstring block = st->text.substr(a, b - a);
+        ReplaceLines(hwnd, st, prev, b, block + prevText, true);
+    }
+    else
+    {
+        if (l2 + 1 >= LineCount(st))
+            return;
+        const size_t nextEnd = (l2 + 2 < LineCount(st)) ? LineStart(st, l2 + 2) : st->text.size();
+        const std::wstring block = st->text.substr(a, b - a);
+        const std::wstring nextText = st->text.substr(b, nextEnd - b);
+        ReplaceLines(hwnd, st, a, nextEnd, nextText + block, true);
+    }
+}
+
+void CE_SortLines(HWND hwnd)
+{
+    EditorState *st = GetState(hwnd);
+    if (!st)
+        return;
+    int l1, l2;
+    size_t a, b;
+    SelLineRange(st, l1, l2, a, b);
+    if (l1 >= l2)
+        return;
+    std::vector<std::wstring> lines, eols;
+    SplitRegion(st->text.substr(a, b - a), lines, eols);
+    bool trailingNewline = !eols.empty() && !eols.back().empty();
+    std::vector<std::wstring> body;
+    std::wstring lastEol;
+    if (trailingNewline)
+    {
+        body.assign(lines.begin(), lines.end() - 1);
+        lastEol = eols.back();
+    }
+    else
+    {
+        body = lines;
+        lastEol.clear();
+    }
+    std::sort(body.begin(), body.end());
+    std::wstring out;
+    for (size_t i = 0; i < body.size(); ++i)
+    {
+        out += body[i];
+        out += L"\r\n";
+    }
+    if (!trailingNewline && !out.empty())
+        out.resize(out.size() - 2);
+    (void)lastEol;
+    ReplaceLines(hwnd, st, a, b, out, true);
+}
+
+void CE_JoinLines(HWND hwnd)
+{
+    EditorState *st = GetState(hwnd);
+    if (!st)
+        return;
+    int l1, l2;
+    size_t a, b;
+    SelLineRange(st, l1, l2, a, b);
+    if (l1 >= l2)
+        return;
+    std::vector<std::wstring> lines, eols;
+    SplitRegion(st->text.substr(a, b - a), lines, eols);
+    std::wstring joined;
+    for (size_t i = 0; i < lines.size(); ++i)
+    {
+        std::wstring t = lines[i];
+        size_t head = 0;
+        while (head < t.size() && (t[head] == L' ' || t[head] == L'\t'))
+            ++head;
+        t = t.substr(head);
+        while (!t.empty() && (t.back() == L' ' || t.back() == L'\t'))
+            t.pop_back();
+        if (t.empty())
+            continue;
+        if (!joined.empty())
+            joined += L" ";
+        joined += t;
+    }
+    std::wstring out = joined;
+    if (!eols.empty() && !eols.back().empty())
+        out += eols.back();
+    ReplaceLines(hwnd, st, a, b, out, true);
+}
+
+void CE_TrimTrailing(HWND hwnd)
+{
+    EditorState *st = GetState(hwnd);
+    if (!st)
+        return;
+    int l1, l2;
+    size_t a, b;
+    SelLineRange(st, l1, l2, a, b);
+    std::vector<std::wstring> lines, eols;
+    SplitRegion(st->text.substr(a, b - a), lines, eols);
+    for (size_t i = 0; i < lines.size(); ++i)
+        while (!lines[i].empty() && (lines[i].back() == L' ' || lines[i].back() == L'\t'))
+            lines[i].pop_back();
+    ReplaceLines(hwnd, st, a, b, JoinRegion(lines, eols), true);
+}
+
+void CE_ConvertIndent(HWND hwnd, bool toTabs)
+{
+    EditorState *st = GetState(hwnd);
+    if (!st)
+        return;
+    int l1, l2;
+    size_t a, b;
+    SelLineRange(st, l1, l2, a, b);
+    std::vector<std::wstring> lines, eols;
+    SplitRegion(st->text.substr(a, b - a), lines, eols);
+    for (size_t i = 0; i < lines.size(); ++i)
+    {
+        const size_t lw = LeadingWs(lines[i]).size();
+        std::wstring lead = lines[i].substr(0, lw);
+        if (toTabs)
+        {
+            std::wstring t;
+            int col = 0;
+            for (wchar_t c : lead)
+            {
+                if (c == L' ')
+                {
+                    ++col;
+                    if (col == 4)
+                    {
+                        t += L'\t';
+                        col = 0;
+                    }
+                }
+                else
+                {
+                    t += L'\t';
+                    col = 0;
+                }
+            }
+            if (col > 0)
+                t += std::wstring(static_cast<size_t>(col), L' ');
+            lines[i] = t + lines[i].substr(lw);
+        }
+        else
+        {
+            std::wstring t;
+            for (wchar_t c : lead)
+                t += (c == L'\t') ? std::wstring(4, L' ') : std::wstring(1, c);
+            lines[i] = t + lines[i].substr(lw);
+        }
+    }
+    ReplaceLines(hwnd, st, a, b, JoinRegion(lines, eols), true);
+}
+
+// 简单的花括号缩进器：字符串 / 注释里的括号不算数，'}' 所在行先减一级。
+void CE_FormatDocument(HWND hwnd, bool selectionOnly)
+{
+    EditorState *st = GetState(hwnd);
+    if (!st)
+        return;
+    int l1, l2;
+    size_t a, b;
+    if (selectionOnly && st->hasSel)
+        SelLineRange(st, l1, l2, a, b);
+    else
+    {
+        l1 = 0;
+        l2 = LineCount(st) - 1;
+        a = 0;
+        b = st->text.size();
+    }
+
+    std::vector<std::wstring> lines, eols;
+    SplitRegion(st->text.substr(a, b - a), lines, eols);
+
+    int depth = 0;
+    bool inBlock = false;
+    for (size_t i = 0; i < lines.size(); ++i)
+    {
+        std::wstring &l = lines[i];
+        const std::wstring lead = LeadingWs(l);
+        std::wstring body = l.substr(lead.size());
+        if (body.empty())
+        {
+            l.clear();
+            continue;
+        }
+        bool startsClose = !inBlock && body[0] == L'}';
+        int level = depth - (startsClose ? 1 : 0);
+        if (level < 0)
+            level = 0;
+        l = std::wstring(static_cast<size_t>(level) * 4, L' ') + body;
+
+        // 扫这一行，更新下一行的深度（跳过字符串与行注释）
+        bool inStr = false, inChr = false;
+        wchar_t quote = 0;
+        for (size_t k = 0; k < body.size(); ++k)
+        {
+            wchar_t c = body[k];
+            if (inBlock)
+            {
+                if (c == L'*' && k + 1 < body.size() && body[k + 1] == L'/')
+                {
+                    inBlock = false;
+                    ++k;
+                }
+                continue;
+            }
+            if (inStr)
+            {
+                if (c == L'\\')
+                {
+                    ++k;
+                    continue;
+                }
+                if (c == quote)
+                    inStr = false;
+                continue;
+            }
+            if (inChr)
+            {
+                if (c == L'\\')
+                {
+                    ++k;
+                    continue;
+                }
+                if (c == L'\'')
+                    inChr = false;
+                continue;
+            }
+            if (c == L'/' && k + 1 < body.size() && body[k + 1] == L'/')
+                break;
+            if (c == L'/' && k + 1 < body.size() && body[k + 1] == L'*')
+            {
+                inBlock = true;
+                ++k;
+                continue;
+            }
+            if (c == L'"' || c == L'\'')
+            {
+                inStr = true;
+                quote = c;
+                continue;
+            }
+            if (c == L'{')
+                ++depth;
+            else if (c == L'}')
+                depth = (depth > 0) ? depth - 1 : 0;
+        }
+    }
+    ReplaceLines(hwnd, st, a, b, JoinRegion(lines, eols), true);
+}
+
+void CE_ToggleBlockComment(HWND hwnd)
+{
+    EditorState *st = GetState(hwnd);
+    if (!st || !st->lang || !st->lang->blockStart || !st->lang->blockEnd)
+        return;
+    const std::wstring bs = st->lang->blockStart;
+    const std::wstring be = st->lang->blockEnd;
+    if (!st->hasSel)
+    {
+        // 没选区：注释光标所在整行
+        int l1, l2;
+        size_t a, b;
+        SelLineRange(st, l1, l2, a, b);
+        const std::wstring inner = st->text.substr(a, b - a);
+        ReplaceLines(hwnd, st, a, b, bs + inner + be, true);
+        return;
+    }
+    size_t a = (std::min)(st->anchor, st->caret);
+    size_t b = (std::max)(st->anchor, st->caret);
+    // 已经包在注释里就脱掉
+    if (a >= bs.size() && b + be.size() <= st->text.size() &&
+        st->text.compare(a - bs.size(), bs.size(), bs) == 0 &&
+        st->text.compare(b, be.size(), be) == 0)
+    {
+        st->anchor = a - bs.size();
+        st->caret = b + be.size();
+        DoInsert(hwnd, st, st->anchor, st->caret, st->text.substr(a, b - a));
+        st->anchor = a - bs.size();
+        st->caret = st->anchor + (b - a);
+        st->hasSel = true;
+    }
+    else
+    {
+        const std::wstring inner = st->text.substr(a, b - a);
+        DoInsert(hwnd, st, a, b, bs + inner + be);
+        st->anchor = a;
+        st->caret = a + bs.size() + inner.size() + be.size();
+        st->hasSel = true;
+    }
+    EnsureCaretVisible(hwnd, st);
+    NotifySelChange(hwnd);
+    InvalidateRect(hwnd, nullptr, FALSE);
+}
+
+static bool IsWordChar(wchar_t c)
+{
+    return iswalnum(c) || c == L'_';
+}
+
+void CE_ExpandSelection(HWND hwnd, int mode) // 0=行 1=词 2=包含块
+{
+    EditorState *st = GetState(hwnd);
+    if (!st)
+        return;
+    if (mode == 0)
+    {
+        int l1, l2;
+        size_t a, b;
+        SelLineRange(st, l1, l2, a, b);
+        st->anchor = a;
+        st->caret = b;
+        st->hasSel = true;
+    }
+    else if (mode == 1)
+    {
+        size_t p = st->caret;
+        size_t a = p, b = p;
+        while (a > 0 && IsWordChar(st->text[a - 1]))
+            --a;
+        while (b < st->text.size() && IsWordChar(st->text[b]))
+            ++b;
+        if (a == b)
+            return;
+        st->anchor = a;
+        st->caret = b;
+        st->hasSel = true;
+    }
+    else
+    {
+        const size_t p = st->caret;
+        int depth = 0;
+        size_t a = std::wstring::npos;
+        for (size_t i = p; i > 0; --i)
+        {
+            if (st->text[i - 1] == L'}')
+                ++depth;
+            else if (st->text[i - 1] == L'{')
+            {
+                if (depth == 0)
+                {
+                    a = i - 1;
+                    break;
+                }
+                --depth;
+            }
+        }
+        if (a == std::wstring::npos)
+            return;
+        int d2 = 0;
+        size_t b = std::wstring::npos;
+        for (size_t i = a; i < st->text.size(); ++i)
+        {
+            if (st->text[i] == L'{')
+                ++d2;
+            else if (st->text[i] == L'}')
+            {
+                --d2;
+                if (d2 == 0)
+                {
+                    b = i + 1;
+                    break;
+                }
+            }
+        }
+        if (b == std::wstring::npos)
+            return;
+        st->anchor = a;
+        st->caret = b;
+        st->hasSel = true;
+    }
+    EnsureCaretVisible(hwnd, st);
+    NotifySelChange(hwnd);
+    InvalidateRect(hwnd, nullptr, FALSE);
+}
+
+void CE_ShrinkSelection(HWND hwnd)
+{
+    EditorState *st = GetState(hwnd);
+    if (!st || !st->hasSel)
+        return;
+    size_t a = (std::min)(st->anchor, st->caret);
+    size_t b = (std::max)(st->anchor, st->caret);
+    // 先缩到选中内容的首尾空白之内；已经贴着内容就缩到光标所在的行
+    while (a < b && (st->text[a] == L' ' || st->text[a] == L'\t' || st->text[a] == L'\r' || st->text[a] == L'\n'))
+        ++a;
+    while (b > a && (st->text[b - 1] == L' ' || st->text[b - 1] == L'\t' || st->text[b - 1] == L'\r' || st->text[b - 1] == L'\n'))
+        --b;
+    if (a == b)
+    {
+        const int l = LineOfOffset(st, st->caret);
+        a = LineStart(st, l);
+        b = (l + 1 < LineCount(st)) ? LineStart(st, l + 1) : st->text.size();
+    }
+    else if (a <= (std::min)(st->anchor, st->caret) && b >= (std::max)(st->anchor, st->caret))
+    {
+        // 没有可再缩的空白：退到当前行
+        const int l = LineOfOffset(st, st->caret);
+        a = LineStart(st, l);
+        b = (l + 1 < LineCount(st)) ? LineStart(st, l + 1) : st->text.size();
+    }
+    st->anchor = a;
+    st->caret = b;
+    st->hasSel = (a != b);
+    EnsureCaretVisible(hwnd, st);
+    NotifySelChange(hwnd);
+    InvalidateRect(hwnd, nullptr, FALSE);
+}
+
+void CE_ToggleWhitespace(HWND hwnd)
+{
+    EditorState *st = GetState(hwnd);
+    if (!st)
+        return;
+    st->showWs = !st->showWs;
+    InvalidateRect(hwnd, nullptr, FALSE);
+}
+
+// 下一个 / 上一个方法：按「行里有 (...) 且不是以 ; 结尾的声明行」粗判。
+static void CollectMethodLines(const EditorState *st, std::vector<int> &out)
+{
+    out.clear();
+    const int n = LineCount(st);
+    for (int i = 0; i < n; ++i)
+    {
+        const std::wstring raw = LineContent(st, i);
+        std::wstring t = raw;
+        size_t k = 0;
+        while (k < t.size() && (t[k] == L' ' || t[k] == L'\t'))
+            ++k;
+        t = t.substr(k);
+        if (t.empty() || t[0] == L'#' || t[0] == L'/' || t[0] == L'*')
+            continue;
+        if (t.find(L'(') == std::wstring::npos || t.find(L')') == std::wstring::npos)
+            continue;
+        if (t.back() == L';')
+            continue;
+        if (t.compare(0, 3, L"if ") == 0 || t.compare(0, 4, L"for ") == 0 ||
+            t.compare(0, 6, L"while ") == 0 || t.compare(0, 5, L"else ") == 0 ||
+            t.compare(0, 6, L"switch") == 0 || t.compare(0, 7, L"return ") == 0)
+            continue;
+        out.push_back(i);
+    }
+}
+
+void CE_GotoMethod(HWND hwnd, bool next)
+{
+    EditorState *st = GetState(hwnd);
+    if (!st)
+        return;
+    std::vector<int> lines;
+    CollectMethodLines(st, lines);
+    if (lines.empty())
+        return;
+    const int cur = LineOfOffset(st, st->caret);
+    int target = -1;
+    if (next)
+    {
+        for (int l : lines)
+            if (l > cur) { target = l; break; }
+        if (target < 0)
+            target = lines.front();
+    }
+    else
+    {
+        for (int l : lines)
+            if (l < cur) target = l;
+        if (target < 0)
+            target = lines.back();
+    }
+    st->caret = LineStart(st, target);
+    st->anchor = st->caret;
+    st->hasSel = false;
+    EnsureCaretVisible(hwnd, st);
+    NotifySelChange(hwnd);
+    InvalidateRect(hwnd, nullptr, FALSE);
+}
+
+// 大纲：函数 / 方法 / 类 / 结构体 / 命名空间，供「大纲显示」小窗用。
+void CE_CollectOutline(HWND hwnd, std::vector<std::wstring> &names, std::vector<int> &lines)
+{
+    names.clear();
+    lines.clear();
+    EditorState *st = GetState(hwnd);
+    if (!st)
+        return;
+    std::vector<int> methods;
+    CollectMethodLines(st, methods);
+    const int n = LineCount(st);
+    for (int i = 0; i < n; ++i)
+    {
+        const std::wstring raw = LineContent(st, i);
+        std::wstring t = raw;
+        size_t k = 0;
+        while (k < t.size() && (t[k] == L' ' || t[k] == L'\t'))
+            ++k;
+        t = t.substr(k);
+        bool isType = t.compare(0, 6, L"class ") == 0 || t.compare(0, 7, L"struct ") == 0 ||
+                      t.compare(0, 10, L"namespace ") == 0 || t.compare(0, 5, L"enum ") == 0;
+        if (isType || std::find(methods.begin(), methods.end(), i) != methods.end())
+        {
+            names.push_back(t);
+            lines.push_back(i);
+        }
+    }
+}
+
+// 子字（camelCase / 下划线）跳转，Ctrl+Alt+方向键用。
+void CE_MoveSubword(HWND hwnd, bool forward)
+{
+    EditorState *st = GetState(hwnd);
+    if (!st)
+        return;
+    size_t p = st->caret;
+    if (forward)
+    {
+        while (p < st->text.size() && !IsWordChar(st->text[p]))
+            ++p;
+        while (p + 1 < st->text.size() && IsWordChar(st->text[p + 1]))
+        {
+            if (iswupper(st->text[p + 1]) && iswlower(st->text[p]))
+                break;
+            ++p;
+        }
+        if (p < st->text.size())
+            ++p;
+    }
+    else
+    {
+        while (p > 0 && !IsWordChar(st->text[p - 1]))
+            --p;
+        while (p > 0 && IsWordChar(st->text[p - 1]))
+        {
+            if (p >= 2 && iswupper(st->text[p - 1]) && iswlower(st->text[p - 2]))
+                break;
+            --p;
+        }
+    }
+    st->caret = p;
+    st->anchor = p;
+    st->hasSel = false;
+    EnsureCaretVisible(hwnd, st);
+    NotifySelChange(hwnd);
+    InvalidateRect(hwnd, nullptr, FALSE);
+}
+
+void CE_ClearExtraCursors(HWND hwnd)
+{
+    EditorState *st = GetState(hwnd);
+    if (!st)
+        return;
+    st->extraCursors.clear();
+    InvalidateRect(hwnd, nullptr, FALSE);
+}
+
+int CE_ExtraCursorCount(HWND hwnd)
+{
+    EditorState *st = GetState(hwnd);
+    return st ? static_cast<int>(st->extraCursors.size()) : 0;
+}
+
 void CE_SuppressPendingCheck(HWND hwnd)
 {
     EditorState *st = GetState(hwnd);
@@ -2736,6 +3447,73 @@ static HDC EnsureBackBuffer(EditorState *st, HDC refDC, int width, int height)
         st->backH = height;
     }
     return st->backDC;
+}
+
+// 多光标编辑：把同一笔操作应用到主光标 + 所有额外光标上。
+static void MultiEdit(HWND hwnd, EditorState *st, const std::wstring &ins, bool backspace, bool delForward)
+{
+    std::vector<size_t> all = st->extraCursors;
+    all.push_back(st->caret);
+    std::sort(all.begin(), all.end());
+
+    struct Op { size_t start, end; std::wstring repl; };
+    std::vector<Op> ops;
+    for (size_t p : all)
+    {
+        if (backspace)
+        {
+            if (p > 0)
+                ops.push_back({p - 1, p, L""});
+        }
+        else if (delForward)
+        {
+            if (p < st->text.size())
+                ops.push_back({p, p + 1, L""});
+        }
+        else
+        {
+            ops.push_back({p, p, ins});
+        }
+    }
+    if (ops.empty())
+        return;
+
+    // 自后向前改，前面的偏移量就不会被后面的编辑带偏。
+    for (size_t i = ops.size(); i-- > 0;)
+    {
+        const Op &o = ops[i];
+        if (o.start <= st->text.size() && o.end <= st->text.size())
+            DoInsert(hwnd, st, o.start, o.end, o.repl);
+    }
+
+    size_t mainPos = all.back();
+    size_t newMain = mainPos;
+    std::vector<size_t> newExtras;
+    for (size_t p : all)
+    {
+        long long np = static_cast<long long>(p);
+        for (const Op &o : ops)
+        {
+            if (o.start <= p)
+                np += static_cast<long long>(o.repl.size()) - static_cast<long long>(o.end - o.start);
+        }
+        if (np < 0)
+            np = 0;
+        if (np > static_cast<long long>(st->text.size()))
+            np = static_cast<long long>(st->text.size());
+        if (p == mainPos)
+            newMain = static_cast<size_t>(np);
+        else
+            newExtras.push_back(static_cast<size_t>(np));
+    }
+    st->caret = newMain;
+    st->anchor = newMain;
+    st->hasSel = false;
+    st->extraCursors = newExtras;
+    st->candidatesDirty = true;
+    EnsureCaretVisible(hwnd, st);
+    NotifySelChange(hwnd);
+    InvalidateRect(hwnd, nullptr, FALSE);
 }
 
 LRESULT CALLBACK CodeEditorWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
@@ -3009,6 +3787,34 @@ LRESULT CALLBACK CodeEditorWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
                     TextOutW(dc, x0, y, content.c_str() + static_cast<ptrdiff_t>(ts),
                              static_cast<int>(te - ts));
                 }
+
+                // 「查看空白」：空格画灰点，制表符画一段带箭头的横线。
+                if (st->showWs)
+                {
+                    HBRUSH wb = CreateSolidBrush(IsDarkMode() ? RGB(95, 95, 95) : RGB(175, 175, 175));
+                    for (size_t k = rowStartIdx; k < rowEndIdx && k < content.size(); ++k)
+                    {
+                        if (content[k] != L' ' && content[k] != L'\t')
+                            continue;
+                        int x = st->gutterW + (colX[k] - st->leftChar - baseDc) * st->charW;
+                        if (x + st->charW <= st->gutterW)
+                            continue;
+                        const int cy = y + st->lineH - 3;
+                        if (content[k] == L' ')
+                        {
+                            RECT dr = {x + st->charW / 2 - 1, cy, x + st->charW / 2 + 1, cy + 2};
+                            FillRect(dc, &dr, wb);
+                        }
+                        else
+                        {
+                            RECT tr2 = {x + 1, cy - 1, x + st->charW - 2, cy + 1};
+                            FillRect(dc, &tr2, wb);
+                            RECT ah = {x + st->charW - 3, cy - 3, x + st->charW - 1, cy + 3};
+                            FillRect(dc, &ah, wb);
+                        }
+                    }
+                    DeleteObject(wb);
+                }
             }
         }
 
@@ -3027,6 +3833,27 @@ LRESULT CALLBACK CodeEditorWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
                 RECT cr = {x, y, x + 2, y + st->lineH};
                 FillRect(dc, &cr, cb);
                 DeleteObject(cb);
+            }
+        }
+
+        // 额外光标（多光标）
+        if (!st->extraCursors.empty())
+        {
+            for (size_t p : st->extraCursors)
+            {
+                int row = RowOfOffset(hwnd, st, p);
+                if (row < st->topRow || row >= st->topRow + vis)
+                    continue;
+                int col = DispColAtOffset(st, p);
+                int baseDc = 0;
+                if (st->wrap)
+                    baseDc = LineColOfRow(hwnd, st, row).second;
+                int x = st->gutterW + (col - st->leftChar - baseDc) * st->charW;
+                int y = (row - st->topRow) * st->lineH;
+                HBRUSH eb = CreateSolidBrush(RGB(220, 120, 60));
+                RECT er = {x, y, x + 2, y + st->lineH};
+                FillRect(dc, &er, eb);
+                DeleteObject(eb);
             }
         }
 
@@ -3190,6 +4017,12 @@ LRESULT CALLBACK CodeEditorWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
         }
         if (c < 32)
             return 0; // editing controls are handled in WM_KEYDOWN
+        if (!st->extraCursors.empty())
+        {
+            HideCompletion(hwnd, st);
+            MultiEdit(hwnd, st, std::wstring(1, c), false, false);
+            return 0;
+        }
         bool idChar = IsIdentifierChar(c);
         if (st->compActive && !idChar)
             HideCompletion(hwnd, st);
@@ -3324,6 +4157,15 @@ LRESULT CALLBACK CodeEditorWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
         if (ctrl && vk == 'X') { DoCut(hwnd, st); return 0; }
         if (ctrl && vk == 'V') { DoPaste(hwnd, st); return 0; }
         if (ctrl && vk == 'A') { CE_SelectAll(hwnd); return 0; }
+        if (!st->extraCursors.empty())
+        {
+            if (vk == VK_ESCAPE) { CE_ClearExtraCursors(hwnd); return 0; }
+            if ((vk == VK_BACK || vk == VK_DELETE) && !ctrl && !shift)
+            {
+                MultiEdit(hwnd, st, L"", vk == VK_BACK, vk == VK_DELETE);
+                return 0;
+            }
+        }
         if (vk == VK_F2)
         {
             if (ctrl && shift)
@@ -3493,6 +4335,20 @@ LRESULT CALLBACK CodeEditorWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
         int x = GET_X_LPARAM(lParam);
         int y = GET_Y_LPARAM(lParam);
         size_t pos = ClickCaretOffset(hwnd, st, x, y);
+
+        // Alt+单击：把现在的位置留成一个额外光标，主光标落到点击处（多光标）。
+        if (GetKeyState(VK_MENU) & 0x8000)
+        {
+            if (st->caret != pos)
+                st->extraCursors.push_back(st->caret);
+            st->caret = pos;
+            st->anchor = pos;
+            st->hasSel = false;
+            EnsureCaretVisible(hwnd, st);
+            NotifySelChange(hwnd);
+            InvalidateRect(hwnd, nullptr, FALSE);
+            return 0;
+        }
 
         // 按在已有选区里面：先不破坏选区，等鼠标动起来再决定是"拖动移动文字"
         // 还是"只想把光标挪到这里"。
@@ -3855,3 +4711,4 @@ HWND CreateCodeEditor(HWND parent, HMENU id, HINSTANCE hInstance)
                            WS_CHILD | WS_VISIBLE | WS_VSCROLL | WS_HSCROLL,
                            0, 0, 100, 100, parent, id, hInstance, nullptr);
 }
+

@@ -26,6 +26,9 @@ void BuildPropsShow(bool visible);                    // 非项目模式整块�
 void BuildPropsDetect(HWND owner);                    // 「重新检测」
 void BuildPropsBuild(HWND owner, bool clean);         // 一键构建 / 清理
 void BuildPropsBuildArtifacts(HWND owner);            // 顶部构建条：按选中的配置/平台出产物
+std::wstring BuildPropsGetConfig();                   // 当前构建条上的配置 / 平台
+std::wstring BuildPropsGetPlatform();
+void BuildPropsSetSelection(const std::wstring &cfg, const std::wstring &plat);
 void BuildPropsApplyTheme();
 
 // 面板收到子控件命令时转进来；处理了就返回 true。

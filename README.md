@@ -1,4 +1,4 @@
-# 晴溪notepad · Qingxi Notepad 3.0.0.202612_a
+# 晴溪notepad · Qingxi Notepad 3.1.0.202612_a
 
 轻量、原生的 Windows 文本 / 代码编辑器，用 C++17 + Win32 API 手写，**界面全部自绘**，不依赖 RichEdit / Qt / .NET，单文件 exe 无第三方运行时。
 
@@ -10,19 +10,19 @@ A lightweight native Windows text & code editor written in C++17 with the Win32 
 
 | 渠道 | 地址 |
 | --- | --- |
-| 官方下载中心 | <https://ttqx.cc.cd/d/> → 「晴溪notepad文本编辑器 / 3.0.0.202612_a」 |
-| 安装版直链 | <https://ttqx.cc.cd/d/get/%E6%99%B4%E6%BA%AAnotepad%E6%96%87%E6%9C%AC%E7%BC%96%E8%BE%91%E5%99%A8/3.0.0.202612_a/qingxinotepad_install.exe> |
-| 绿色版直链 | <https://ttqx.cc.cd/d/get/%E6%99%B4%E6%BA%AAnotepad%E6%96%87%E6%9C%AC%E7%BC%96%E8%BE%91%E5%99%A8/3.0.0.202612_a/qingxinotepad-portable-3.0.0.202612_a.zip> |
+| 官方下载中心 | <https://ttqx.cc.cd/d/> → 「晴溪notepad文本编辑器 / 3.1.0.202612_a」 |
+| 安装版直链 | <https://ttqx.cc.cd/d/get/%E6%99%B4%E6%BA%AAnotepad%E6%96%87%E6%9C%AC%E7%BC%96%E8%BE%91%E5%99%A8/3.1.0.202612_a/qingxinotepad_install.exe> |
+| 绿色版直链 | <https://ttqx.cc.cd/d/get/%E6%99%B4%E6%BA%AAnotepad%E6%96%87%E6%9C%AC%E7%BC%96%E8%BE%91%E5%99%A8/3.1.0.202612_a/qingxinotepad-portable-3.1.0.202612_a.zip> |
 | 源码 | 本仓库（`main` 分支） |
 
 - **安装版**：单个 `qingxinotepad_install.exe`，安装时可选要注册的文件关联扩展名。
-- **绿色版**：`qingxinotepad-portable-3.0.0.202612_a.zip` 解压后直接运行 `qingxinotepad.exe`，配置写在 exe 同目录的 `qingxinotepad.ini`，不往系统里写任何东西。
+- **绿色版**：`qingxinotepad-portable-3.1.0.202612_a.zip` 解压后直接运行 `qingxinotepad.exe`，配置写在 exe 同目录的 `qingxinotepad.ini`，不往系统里写任何东西。
 
 **各平台构建（每个大版本的第一版出全平台，其余版本只出 Windows x64）**
 
 | 目标 | 文件 | 说明 |
 | --- | --- | --- |
-| Windows x64 | `qingxinotepad_install.exe` / `qingxinotepad-portable-3.0.0.202612_a.zip` | MSVC 2026，静态 CRT，Win7+，官方主推（本版唯一构建） |
+| Windows x64 | `qingxinotepad_install.exe` / `qingxinotepad-portable-3.1.0.202612_a.zip` | MSVC 2026，静态 CRT，Win7+，官方主推（本版唯一构建） |
 | Windows x86 | `qingxinotepad-portable-1.7.0-win32-x86.zip` | 32 位，老机器（沿用 1.7.0 全平台版产物） |
 | Windows x64（MinGW） | `qingxinotepad-portable-1.7.0-mingw-x64.zip` | GCC 静态构建，不依赖 VC++ 运行库（沿用 1.7.0） |
 | Windows on ARM64 | `qingxinotepad-portable-1.7.0-arm64.zip` | llvm-mingw clang 交叉编译（沿用 1.7.0） |
@@ -228,6 +228,14 @@ build_and_pack.ps1
 
 ## 版本历史
 
+### 3.1.0.202612_a
+- **编辑 → 高级整组（对齐 VS 2026）**：设置文档 / 选定内容格式、删除水平空白、空格↔制表符、行上移/下移、对行排序、联行、增加/减少缩进、切换块注释、扩展到行/词/包含块、收缩选区、查看空白、自动换行、上/下一个子字。
+- **多光标**：`Alt+单击` 落下额外光标，输入 / 退格 / Delete 会同时作用在所有光标上，`Esc` 或菜单「多个光标：清除」收回；额外光标画成橙色竖线。
+- **大纲显示（`Ctrl+Alt+O`）**：列出当前文件的类 / 结构 / 命名空间 / 枚举 / 函数与所在行，双击直接跳过去；`下一个方法 / 上一个方法` 按定义行跳转。
+- **新增「生成」菜单**：生成解决方案 `F7`、重新生成 `Ctrl+Alt+F7`、清理、编译 `Ctrl+F7`、编译并运行、代码分析、批生成（Debug/Release × x64/x86 依次跑）、配置管理器（改构建条上的配置/平台）、完整程序数据库 / Build Insights 说明入口。
+- **新增「环境」菜单**：代码片段管理器（`Ctrl+K,Ctrl+B`，双击插入 for/if/class 等骨架）、创建 GUID、命令行、外部工具（工程目录里执行任意命令）、主题（浅色/深色）、编辑器外观（空白 / 换行 / 字体）、导入导出设置（reg 文件）、选项（深色 / 自动换行 / 显示空白 / 代码检查）、Spy++、ILDasm，以及与文本编辑无关的 VS 项的统一说明入口。
+- **工程右键补齐**：从项目中排除（目录整棵跳过，按工程路径存设置）、显示所有文件（隐藏/系统文件开关）、设为启动项目；工程菜单加 属性 `Alt+F7`、代码清理（格式化 + 去尾空白）、重定目标（`.vcxproj` 旧工具集统一改 `v143`）、导出模板（复制到数据目录 templates）、管理 NuGet 包。
+- 顶层菜单现在是 **文件 / 编辑 / 格式 / 查看 / 语言 / 帮助 / 编译 / 控制台 / 工程 / 生成 / 环境**，中文菜单覆盖到新增项。
 ### 3.0.0.202612_a
 - **书签体系（里程碑）**：`Ctrl+F2` 切换书签、`F2` 下一个、`Shift+F2` 上一个、`Ctrl+Shift+F2` 清除本文件书签，`编辑 → 书签` 里另有「清除所有书签」；gutter 左侧用蓝色小方块标出书签行，按文件路径存进设置（便携版写 ini），重开仍在。
 - **编辑菜单补齐 VS 2026 那几项**：注释 / 取消注释（按当前语言的行注释符，`Ctrl+/`）、转为大写、转为小写。

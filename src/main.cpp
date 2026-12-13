@@ -34,6 +34,7 @@
 #include "modules/symbolpad.h"
 #include "modules/project.h"
 #include "modules/templates.h"
+#include "modules/advanced.h"
 #include "lang/lang.h"
 
 // ---- 单实例 ------------------------------------------------------------
@@ -672,6 +673,190 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
         case IDM_PROJECT_DETECT:
             BuildPropsDetect(g_hwndMain);
             ProjectUpdateMenuText();
+            break;
+        case IDM_EDIT_ADV_FORMATDOC:
+            if (g_hwndEditor) CE_FormatDocument(g_hwndEditor, false);
+            break;
+        case IDM_EDIT_ADV_FORMATSEL:
+            if (g_hwndEditor) CE_FormatDocument(g_hwndEditor, true);
+            break;
+        case IDM_EDIT_ADV_TRIMWS:
+            if (g_hwndEditor) CE_TrimTrailing(g_hwndEditor);
+            break;
+        case IDM_EDIT_ADV_SPACES2TABS:
+            if (g_hwndEditor) CE_ConvertIndent(g_hwndEditor, true);
+            break;
+        case IDM_EDIT_ADV_TABS2SPACES:
+            if (g_hwndEditor) CE_ConvertIndent(g_hwndEditor, false);
+            break;
+        case IDM_EDIT_ADV_MOVEUP:
+            if (g_hwndEditor) CE_MoveLines(g_hwndEditor, -1);
+            break;
+        case IDM_EDIT_ADV_MOVEDOWN:
+            if (g_hwndEditor) CE_MoveLines(g_hwndEditor, 1);
+            break;
+        case IDM_EDIT_ADV_SORT:
+            if (g_hwndEditor) CE_SortLines(g_hwndEditor);
+            break;
+        case IDM_EDIT_ADV_JOIN:
+            if (g_hwndEditor) CE_JoinLines(g_hwndEditor);
+            break;
+        case IDM_EDIT_ADV_INDENT_INC:
+            if (g_hwndEditor) CE_IndentLines(g_hwndEditor, 4);
+            break;
+        case IDM_EDIT_ADV_INDENT_DEC:
+            if (g_hwndEditor) CE_IndentLines(g_hwndEditor, -4);
+            break;
+        case IDM_EDIT_ADV_TOGGLEBLOCK:
+            if (g_hwndEditor) CE_ToggleBlockComment(g_hwndEditor);
+            break;
+        case IDM_EDIT_ADV_EXPAND_LINE:
+            if (g_hwndEditor) CE_ExpandSelection(g_hwndEditor, 0);
+            break;
+        case IDM_EDIT_ADV_EXPAND_WORD:
+            if (g_hwndEditor) CE_ExpandSelection(g_hwndEditor, 1);
+            break;
+        case IDM_EDIT_ADV_EXPAND_BLOCK:
+            if (g_hwndEditor) CE_ExpandSelection(g_hwndEditor, 2);
+            break;
+        case IDM_EDIT_ADV_SHRINK:
+            if (g_hwndEditor) CE_ShrinkSelection(g_hwndEditor);
+            break;
+        case IDM_EDIT_ADV_TOGGLEWS:
+            if (g_hwndEditor) CE_ToggleWhitespace(g_hwndEditor);
+            break;
+        case IDM_EDIT_ADV_WRAP:
+            if (g_hwndEditor) CE_SetWordWrap(g_hwndEditor, !CE_GetWordWrap(g_hwndEditor));
+            break;
+        case IDM_EDIT_ADV_SUBWORD_NEXT:
+            if (g_hwndEditor) CE_MoveSubword(g_hwndEditor, true);
+            break;
+        case IDM_EDIT_ADV_SUBWORD_PREV:
+            if (g_hwndEditor) CE_MoveSubword(g_hwndEditor, false);
+            break;
+        case IDM_EDIT_ADV_OUTLINE:
+            AdvancedOutline(g_hwndMain, g_hwndEditor);
+            break;
+        case IDM_EDIT_ADV_NEXTMETHOD:
+            if (g_hwndEditor) CE_GotoMethod(g_hwndEditor, true);
+            break;
+        case IDM_EDIT_ADV_PREVMETHOD:
+            if (g_hwndEditor) CE_GotoMethod(g_hwndEditor, false);
+            break;
+        case IDM_EDIT_ADV_MULTICURSOR_CLEAR:
+            if (g_hwndEditor) CE_ClearExtraCursors(g_hwndEditor);
+            break;
+        case IDM_BUILD_SOLUTION:
+            BuildPropsBuildArtifacts(g_hwndMain);
+            break;
+        case IDM_BUILD_REBUILD:
+            BuildPropsBuild(g_hwndMain, true);
+            BuildPropsBuildArtifacts(g_hwndMain);
+            break;
+        case IDM_BUILD_CLEAN:
+            BuildPropsBuild(g_hwndMain, true);
+            break;
+        case IDM_BUILD_ANALYZE:
+            BuildCompile();
+            break;
+        case IDM_BUILD_BATCH:
+            AdvancedBatchBuild(g_hwndMain);
+            break;
+        case IDM_BUILD_CONFIGMGR:
+            AdvancedConfigManager(g_hwndMain);
+            break;
+        case IDM_BUILD_PDB:
+        case IDM_BUILD_INSIGHTS:
+            AdvancedInfo(g_hwndMain, 8);
+            break;
+        case IDM_PROJECT_EXCLUDE:
+            ProjectExcludeSelected(g_hwndMain);
+            break;
+        case IDM_PROJECT_SHOWALL:
+            ProjectToggleShowAll(g_hwndMain);
+            break;
+        case IDM_PROJECT_STARTUP:
+            ProjectSetStartup(g_hwndMain);
+            break;
+        case IDM_PROJECT_PROPS:
+            AdvancedShowProps(g_hwndMain);
+            break;
+        case IDM_PROJECT_CODECLEAN:
+            AdvancedCodeCleanup(g_hwndEditor);
+            break;
+        case IDM_PROJECT_RETARGET:
+            AdvancedRetarget(g_hwndMain);
+            break;
+        case IDM_PROJECT_EXPORTTPL:
+            AdvancedExportTemplate(g_hwndMain);
+            break;
+        case IDM_PROJECT_NUGET:
+            AdvancedNuGet(g_hwndMain);
+            break;
+        case IDM_ENV_SNIPPETS:
+            AdvancedSnippets(g_hwndMain, g_hwndEditor);
+            break;
+        case IDM_ENV_GUID:
+            AdvancedCreateGuid(g_hwndMain);
+            break;
+        case IDM_ENV_CMDLINE:
+            ConsoleShow(g_hwndMain);
+            break;
+        case IDM_ENV_EXTERNAL:
+            AdvancedExternalTools(g_hwndMain);
+            break;
+        case IDM_ENV_THEME_LIGHT:
+        case IDM_ENV_THEME_DARK:
+            if (IsDarkMode() == (cmd == IDM_ENV_THEME_DARK))
+                break;
+            ToggleDarkMode();
+            break;
+        case IDM_ENV_APPEAR_WS:
+            if (g_hwndEditor) CE_ToggleWhitespace(g_hwndEditor);
+            break;
+        case IDM_ENV_APPEAR_WRAP:
+            if (g_hwndEditor) CE_SetWordWrap(g_hwndEditor, !CE_GetWordWrap(g_hwndEditor));
+            break;
+        case IDM_ENV_APPEAR_FONT:
+            FormatFont();
+            break;
+        case IDM_ENV_IMPEXP:
+            if (MessageBoxW(g_hwndMain, L"导出当前设置？\n选「否」改为从文件导入。",
+                            L"导入和导出设置", MB_YESNO | MB_ICONQUESTION) == IDYES)
+                AdvancedExportSettings(g_hwndMain);
+            else
+                AdvancedImportSettings(g_hwndMain);
+            break;
+        case IDM_ENV_OPTIONS:
+            AdvancedOptions(g_hwndMain, g_hwndEditor);
+            break;
+        case IDM_ENV_GETTOOLS:
+            AdvancedInfo(g_hwndMain, 0);
+            break;
+        case IDM_ENV_PREVIEW:
+            AdvancedInfo(g_hwndMain, 1);
+            break;
+        case IDM_ENV_TOOLBOX:
+            AdvancedInfo(g_hwndMain, 4);
+            break;
+        case IDM_ENV_CONNDB:
+            AdvancedInfo(g_hwndMain, 2);
+            break;
+        case IDM_ENV_CONNSRV:
+            AdvancedInfo(g_hwndMain, 3);
+            break;
+        case IDM_ENV_SQL:
+        case IDM_ENV_LAKE:
+            AdvancedInfo(g_hwndMain, 2);
+            break;
+        case IDM_ENV_CONNMGR:
+            AdvancedInfo(g_hwndMain, 3);
+            break;
+        case IDM_ENV_SPY:
+            AdvancedRunSpy(g_hwndMain);
+            break;
+        case IDM_ENV_ILDASM:
+            AdvancedRunIldasm(g_hwndMain);
             break;
         case IDM_CONSOLE_CLEAR:
             ConsoleClear();

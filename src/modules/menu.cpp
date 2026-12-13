@@ -107,6 +107,120 @@ void UpdateMenuStrings()
             ModifyMenuW(hEditMenu, IDM_EDIT_TOGGLECOMMENT, MF_BYCOMMAND | MF_STRING, IDM_EDIT_TOGGLECOMMENT, L"注释/取消注释(&M)\tCtrl+/");
             ModifyMenuW(hEditMenu, IDM_EDIT_UPPER, MF_BYCOMMAND | MF_STRING, IDM_EDIT_UPPER, L"转为大写(&U)");
             ModifyMenuW(hEditMenu, IDM_EDIT_LOWER, MF_BYCOMMAND | MF_STRING, IDM_EDIT_LOWER, L"转为小写(&L)");
+
+            // 「高级」子菜单
+            for (int i = 0; i < GetMenuItemCount(hEditMenu); ++i)
+            {
+                HMENU sub = GetSubMenu(hEditMenu, i);
+                if (sub && GetMenuItemID(sub, 0) == IDM_EDIT_ADV_FORMATDOC)
+                {
+                    ModifyMenuW(hEditMenu, static_cast<UINT>(i), MF_BYPOSITION | MF_STRING | MF_POPUP,
+                                reinterpret_cast<UINT_PTR>(sub), L"高级(&A)");
+                    break;
+                }
+            }
+            struct AdvItem { UINT id; const wchar_t *text; };
+            const AdvItem adv[] = {
+                {IDM_EDIT_ADV_FORMATDOC, L"设置文档的格式\tCtrl+K,Ctrl+D"},
+                {IDM_EDIT_ADV_FORMATSEL, L"设置选定内容的格式\tCtrl+K,Ctrl+F"},
+                {IDM_EDIT_ADV_TRIMWS, L"删除水平空白"},
+                {IDM_EDIT_ADV_SPACES2TABS, L"空格转制表符"},
+                {IDM_EDIT_ADV_TABS2SPACES, L"制表符转空格"},
+                {IDM_EDIT_ADV_MOVEUP, L"行上移\tAlt+Up"},
+                {IDM_EDIT_ADV_MOVEDOWN, L"行下移\tAlt+Down"},
+                {IDM_EDIT_ADV_SORT, L"对行排序"},
+                {IDM_EDIT_ADV_JOIN, L"联行"},
+                {IDM_EDIT_ADV_INDENT_INC, L"增加行缩进\tTab"},
+                {IDM_EDIT_ADV_INDENT_DEC, L"减少行缩进\tShift+Tab"},
+                {IDM_EDIT_ADV_TOGGLEBLOCK, L"切换块注释\tCtrl+Shift+/"},
+                {IDM_EDIT_ADV_EXPAND_LINE, L"所选内容扩展到行\tShift+Alt+E"},
+                {IDM_EDIT_ADV_EXPAND_WORD, L"所选内容扩展到词"},
+                {IDM_EDIT_ADV_EXPAND_BLOCK, L"扩展到包含块\tShift+Alt+]"},
+                {IDM_EDIT_ADV_SHRINK, L"收缩选定内容\tShift+Alt+-"},
+                {IDM_EDIT_ADV_TOGGLEWS, L"查看空白\tCtrl+R,Ctrl+W"},
+                {IDM_EDIT_ADV_WRAP, L"自动换行\tCtrl+E,Ctrl+W"},
+                {IDM_EDIT_ADV_SUBWORD_NEXT, L"下一个子字\tCtrl+Alt+Right"},
+                {IDM_EDIT_ADV_SUBWORD_PREV, L"上一个子字\tCtrl+Alt+Left"},
+            };
+            for (const AdvItem &it : adv)
+                ModifyMenuW(hEditMenu, it.id, MF_BYCOMMAND | MF_STRING, it.id, it.text);
+            ModifyMenuW(hEditMenu, IDM_EDIT_ADV_OUTLINE, MF_BYCOMMAND | MF_STRING, IDM_EDIT_ADV_OUTLINE, L"大纲显示(&O)\tCtrl+Alt+O");
+            ModifyMenuW(hEditMenu, IDM_EDIT_ADV_NEXTMETHOD, MF_BYCOMMAND | MF_STRING, IDM_EDIT_ADV_NEXTMETHOD, L"下一个方法");
+            ModifyMenuW(hEditMenu, IDM_EDIT_ADV_PREVMETHOD, MF_BYCOMMAND | MF_STRING, IDM_EDIT_ADV_PREVMETHOD, L"上一个方法");
+            ModifyMenuW(hEditMenu, IDM_EDIT_ADV_MULTICURSOR_CLEAR, MF_BYCOMMAND | MF_STRING,
+                        IDM_EDIT_ADV_MULTICURSOR_CLEAR, L"多个光标：清除\tEsc");
+
+            // 顶层菜单：编译 / 生成 / 环境
+            const UINT cnt = static_cast<UINT>(GetMenuItemCount(hMenu));
+            if (cnt >= 11)
+            {
+                ModifyMenuW(hMenu, 6, MF_BYPOSITION | MF_STRING | MF_POPUP,
+                            reinterpret_cast<UINT_PTR>(GetSubMenu(hMenu, 6)), L"编译(&C)");
+                ModifyMenuW(hMenu, 9, MF_BYPOSITION | MF_STRING | MF_POPUP,
+                            reinterpret_cast<UINT_PTR>(GetSubMenu(hMenu, 9)), L"生成(&B)");
+                ModifyMenuW(hMenu, 10, MF_BYPOSITION | MF_STRING | MF_POPUP,
+                            reinterpret_cast<UINT_PTR>(GetSubMenu(hMenu, 10)), L"环境(&E)");
+            }
+
+            struct CmdText { UINT id; const wchar_t *text; };
+            const CmdText build[] = {
+                {IDM_BUILD_SOLUTION, L"生成解决方案\tF7"},
+                {IDM_BUILD_REBUILD, L"重新生成解决方案\tCtrl+Alt+F7"},
+                {IDM_BUILD_CLEAN, L"清理解决方案"},
+                {IDM_BUILD_COMPILE, L"编译\tCtrl+F7"},
+                {IDM_BUILD_RUN, L"编译并运行"},
+                {IDM_BUILD_ANALYZE, L"代码分析"},
+                {IDM_BUILD_BATCH, L"批生成…"},
+                {IDM_BUILD_CONFIGMGR, L"配置管理器…"},
+                {IDM_BUILD_PDB, L"为解决方案生成完整程序数据库"},
+                {IDM_BUILD_INSIGHTS, L"在解决方案上运行 Build Insights"},
+            };
+            HMENU hBuildMenu = (cnt >= 11) ? GetSubMenu(hMenu, 9) : nullptr;
+            if (hBuildMenu)
+                for (const CmdText &it : build)
+                    ModifyMenuW(hBuildMenu, it.id, MF_BYCOMMAND | MF_STRING, it.id, it.text);
+
+            const CmdText env[] = {
+                {IDM_ENV_SNIPPETS, L"代码片段管理器…\tCtrl+K,Ctrl+B"},
+                {IDM_ENV_GUID, L"创建 GUID…"},
+                {IDM_ENV_CMDLINE, L"命令行"},
+                {IDM_ENV_EXTERNAL, L"外部工具…"},
+                {IDM_ENV_IMPEXP, L"导入和导出设置…"},
+                {IDM_ENV_OPTIONS, L"选项…"},
+                {IDM_ENV_GETTOOLS, L"获取工具和功能"},
+                {IDM_ENV_PREVIEW, L"管理预览功能"},
+                {IDM_ENV_TOOLBOX, L"选择工具箱项"},
+                {IDM_ENV_CONNDB, L"连接到数据库"},
+                {IDM_ENV_CONNSRV, L"连接到服务器"},
+                {IDM_ENV_SQL, L"SQL Server"},
+                {IDM_ENV_LAKE, L"Data Lake"},
+                {IDM_ENV_CONNMGR, L"连接管理器"},
+                {IDM_ENV_SPY, L"Spy++"},
+                {IDM_ENV_ILDASM, L"ILDasm"},
+            };
+            HMENU hEnvMenu = (cnt >= 11) ? GetSubMenu(hMenu, 10) : nullptr;
+            if (hEnvMenu)
+            {
+                for (const CmdText &it : env)
+                    ModifyMenuW(hEnvMenu, it.id, MF_BYCOMMAND | MF_STRING, it.id, it.text);
+                for (int i = 0; i < GetMenuItemCount(hEnvMenu); ++i)
+                {
+                    HMENU sub = GetSubMenu(hEnvMenu, i);
+                    if (!sub)
+                        continue;
+                    if (GetMenuItemID(sub, 0) == IDM_ENV_THEME_LIGHT)
+                        ModifyMenuW(hEnvMenu, static_cast<UINT>(i), MF_BYPOSITION | MF_STRING | MF_POPUP,
+                                    reinterpret_cast<UINT_PTR>(sub), L"主题");
+                    else if (GetMenuItemID(sub, 0) == IDM_ENV_APPEAR_WS)
+                        ModifyMenuW(hEnvMenu, static_cast<UINT>(i), MF_BYPOSITION | MF_STRING | MF_POPUP,
+                                    reinterpret_cast<UINT_PTR>(sub), L"编辑器外观");
+                }
+                ModifyMenuW(hEnvMenu, IDM_ENV_THEME_LIGHT, MF_BYCOMMAND | MF_STRING, IDM_ENV_THEME_LIGHT, L"浅色");
+                ModifyMenuW(hEnvMenu, IDM_ENV_THEME_DARK, MF_BYCOMMAND | MF_STRING, IDM_ENV_THEME_DARK, L"深色");
+                ModifyMenuW(hEnvMenu, IDM_ENV_APPEAR_WS, MF_BYCOMMAND | MF_STRING, IDM_ENV_APPEAR_WS, L"查看空白");
+                ModifyMenuW(hEnvMenu, IDM_ENV_APPEAR_WRAP, MF_BYCOMMAND | MF_STRING, IDM_ENV_APPEAR_WRAP, L"自动换行");
+                ModifyMenuW(hEnvMenu, IDM_ENV_APPEAR_FONT, MF_BYCOMMAND | MF_STRING, IDM_ENV_APPEAR_FONT, L"字体…");
+            }
         }
     }
 
