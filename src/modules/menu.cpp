@@ -83,6 +83,31 @@ void UpdateMenuStrings()
         ModifyMenuW(hEditMenu, 12, MF_BYPOSITION | MF_STRING, IDM_EDIT_GOTO, lang.menuGoTo.c_str());
         ModifyMenuW(hEditMenu, 14, MF_BYPOSITION | MF_STRING, IDM_EDIT_SELECTALL, lang.menuSelectAll.c_str());
         ModifyMenuW(hEditMenu, 15, MF_BYPOSITION | MF_STRING, IDM_EDIT_TIMEDATE, lang.menuTimeDate.c_str());
+
+        // 书签 / 注释 / 大小写（本轮新增，位置在「时间/日期」之后，不移动旧项）。
+        const LangID lid = GetCurrentLanguage();
+        const bool zh = (lid == LangID::ZH_CN || lid == LangID::ZH_TW);
+        if (zh)
+        {
+            for (int i = 0; i < GetMenuItemCount(hEditMenu); ++i)
+            {
+                HMENU sub = GetSubMenu(hEditMenu, i);
+                if (sub && GetMenuItemID(sub, 0) == IDM_EDIT_BKM_TOGGLE)
+                {
+                    ModifyMenuW(hEditMenu, static_cast<UINT>(i), MF_BYPOSITION | MF_STRING | MF_POPUP,
+                                reinterpret_cast<UINT_PTR>(sub), L"书签(&B)");
+                    break;
+                }
+            }
+            ModifyMenuW(hEditMenu, IDM_EDIT_BKM_TOGGLE, MF_BYCOMMAND | MF_STRING, IDM_EDIT_BKM_TOGGLE, L"切换书签(&T)\tCtrl+F2");
+            ModifyMenuW(hEditMenu, IDM_EDIT_BKM_NEXT, MF_BYCOMMAND | MF_STRING, IDM_EDIT_BKM_NEXT, L"下一个书签(&N)\tF2");
+            ModifyMenuW(hEditMenu, IDM_EDIT_BKM_PREV, MF_BYCOMMAND | MF_STRING, IDM_EDIT_BKM_PREV, L"上一个书签(&P)\tShift+F2");
+            ModifyMenuW(hEditMenu, IDM_EDIT_BKM_CLEARFILE, MF_BYCOMMAND | MF_STRING, IDM_EDIT_BKM_CLEARFILE, L"清除本文件书签(&C)\tCtrl+Shift+F2");
+            ModifyMenuW(hEditMenu, IDM_EDIT_BKM_CLEARALL, MF_BYCOMMAND | MF_STRING, IDM_EDIT_BKM_CLEARALL, L"清除所有书签(&A)");
+            ModifyMenuW(hEditMenu, IDM_EDIT_TOGGLECOMMENT, MF_BYCOMMAND | MF_STRING, IDM_EDIT_TOGGLECOMMENT, L"注释/取消注释(&M)\tCtrl+/");
+            ModifyMenuW(hEditMenu, IDM_EDIT_UPPER, MF_BYCOMMAND | MF_STRING, IDM_EDIT_UPPER, L"转为大写(&U)");
+            ModifyMenuW(hEditMenu, IDM_EDIT_LOWER, MF_BYCOMMAND | MF_STRING, IDM_EDIT_LOWER, L"转为小写(&L)");
+        }
     }
 
     HMENU hFormatMenu = GetSubMenu(hMenu, 2);

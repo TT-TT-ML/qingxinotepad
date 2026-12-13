@@ -621,6 +621,51 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
         case IDM_PROJECT_BUILD:
             BuildPropsBuildArtifacts(g_hwndMain);
             break;
+        case IDM_EDIT_BKM_TOGGLE:
+            if (g_hwndEditor)
+                CE_ToggleBookmark(g_hwndEditor);
+            break;
+        case IDM_EDIT_BKM_NEXT:
+            if (g_hwndEditor)
+                CE_NextBookmark(g_hwndEditor, false);
+            break;
+        case IDM_EDIT_BKM_PREV:
+            if (g_hwndEditor)
+                CE_NextBookmark(g_hwndEditor, true);
+            break;
+        case IDM_EDIT_BKM_CLEARFILE:
+            if (g_hwndEditor)
+                CE_ClearFileBookmarks(g_hwndEditor);
+            break;
+        case IDM_EDIT_BKM_CLEARALL:
+            CE_ClearAllBookmarks();
+            if (g_hwndEditor)
+                InvalidateRect(g_hwndEditor, nullptr, FALSE);
+            break;
+        case IDM_EDIT_TOGGLECOMMENT:
+            if (g_hwndEditor)
+                CE_ToggleComment(g_hwndEditor);
+            break;
+        case IDM_EDIT_UPPER:
+            if (g_hwndEditor)
+                CE_ChangeCase(g_hwndEditor, true);
+            break;
+        case IDM_EDIT_LOWER:
+            if (g_hwndEditor)
+                CE_ChangeCase(g_hwndEditor, false);
+            break;
+        case IDM_PROJECT_NEWCLASS:
+            ProjectAddClass(g_hwndMain);
+            ProjectUpdateMenuText();
+            break;
+        case IDM_PROJECT_NEWITEM:
+            ProjectAddNewItem(g_hwndMain);
+            ProjectUpdateMenuText();
+            break;
+        case IDM_PROJECT_ADDEXIST:
+            ProjectAddExistingItem(g_hwndMain);
+            ProjectUpdateMenuText();
+            break;
         case IDM_PROJECT_CLEAN:
             BuildPropsBuild(g_hwndMain, true);
             break;

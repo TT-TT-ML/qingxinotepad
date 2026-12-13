@@ -4,6 +4,7 @@
 #include "core/globals.h"
 #include "theme.h"
 #include "background.h"
+#include "core/storage.h"
 #include "syntax.h"
 #include "presets.h"
 #include "symbols.h"
@@ -16,6 +17,7 @@
 #include <string.h>
 #include <algorithm>
 #include <set>
+#include <map>
 #include <string_view>
 #include <vector>
 
@@ -1105,6 +1107,71 @@ static void RefreshSemantic(HWND hwnd, EditorState *st)
         st->diagPopupArmed = false;
     }
 }
+
+/* ------------------------------------------------------------------ */
+/*  Bookmarks（书签，按文件路径存；F2 系列快捷键）                      */
+/* ------------------------------------------------------------------ */
+
+static std::map<std::wstring, std::vector<int>> g_bmk; // 1-based? no: 0-based line
+
+static std::wstring BmkKey(const std::wstring &path)
+{
+    unsigned __int64 h = 1469598103934665603ULL;
+    for (wchar_t c : path)
+    {
+        h ^= static_cast<unsigned __int64>(c);
+        h *= 1099511628211ULL;
+    }
+    wchar_t buf[40] = {};
+    swprintf(buf, 40, L"Bmk_%016llX", h);
+    return buf;
+}
+
+static std::vector<int> &BmkOf(const std::wstring &path)
+{
+    auto it = g_bmk.find(path);
+    if (it != g_bmk.end())
+        return it->second;
+
+    std::vector<int> v;
+    std::wstring saved;
+    if (StorageGetString(L"Software\\LegacyNotepad", BmkKey(path).c_str(), &saved) && !saved.empty())
+    {
+        size_t pos = 0;
+        while (pos < saved.size())
+        {
+            size_t comma = saved.find(L',', pos);
+            if (comma == std::wstring::npos)
+                comma = saved.size();
+            const std::wstring num = saved.substr(pos, comma - pos);
+            if (!num.empty())
+                v.push_back(_wtoi(num.c_str()));
+            pos = comma + 1;
+        }
+    }
+    return g_bmk[path] = v;
+}
+
+static void BmkSave(const std::wstring &path)
+{
+    const std::vector<int> &v = BmkOf(path);
+    std::wstring s;
+    for (size_t i = 0; i < v.size(); ++i)
+    {
+        if (i)
+            s += L",";
+        s += std::to_wstring(v[i]);
+    }
+    StorageSetString(L"Software\\LegacyNotepad", BmkKey(path).c_str(), s);
+}
+
+static bool BmkHas(const std::wstring &path, int line)
+{
+    const std::vector<int> &v = BmkOf(path);
+    return std::find(v.begin(), v.end(), line) != v.end();
+}
+
+/* ------------------------------------------------------------------ */
 
 static void DoInsert(HWND hwnd, EditorState *st, size_t start, size_t end, const std::wstring &repl)
 {
@@ -2417,6 +2484,184 @@ void CE_SetFilePath(HWND hwnd, const std::wstring &path)
     }
 }
 
+int CE_CaretLine(HWND hwnd)
+{
+    EditorState *st = GetState(hwnd);
+    return st ? LineOfOffset(st, st->caret) : -1;
+}
+
+void CE_ToggleBookmark(HWND hwnd)
+{
+    EditorState *st = GetState(hwnd);
+    if (!st)
+        return;
+    std::vector<int> &v = BmkOf(st->filePath);
+    const int line = LineOfOffset(st, st->caret);
+    auto it = std::find(v.begin(), v.end(), line);
+    if (it != v.end())
+        v.erase(it);
+    else
+        v.push_back(line);
+    std::sort(v.begin(), v.end());
+    BmkSave(st->filePath);
+    InvalidateRect(hwnd, nullptr, FALSE);
+}
+
+// 跳到下一个 / 上一个书签；没有书签时返回 false（菜单可据此提示）。
+bool CE_NextBookmark(HWND hwnd, bool backward)
+{
+    EditorState *st = GetState(hwnd);
+    if (!st)
+        return false;
+    const std::vector<int> &v = BmkOf(st->filePath);
+    if (v.empty())
+        return false;
+    const int line = LineOfOffset(st, st->caret);
+    int target = -1;
+    if (!backward)
+    {
+        for (int l : v)
+            if (l > line) { target = l; break; }
+        if (target < 0)
+            target = v.front();
+    }
+    else
+    {
+        for (int l : v)
+            if (l < line) target = l;
+        if (target < 0)
+            target = v.back();
+    }
+    target = (std::max)(0, (std::min)(target, LineCount(st) - 1));
+    st->caret = LineStart(st, target);
+    st->anchor = st->caret;
+    st->hasSel = false;
+    EnsureCaretVisible(hwnd, st);
+    NotifySelChange(hwnd);
+    InvalidateRect(hwnd, nullptr, FALSE);
+    return true;
+}
+
+int CE_BookmarkCount(HWND hwnd)
+{
+    EditorState *st = GetState(hwnd);
+    return st ? static_cast<int>(BmkOf(st->filePath).size()) : 0;
+}
+
+void CE_ClearFileBookmarks(HWND hwnd)
+{
+    EditorState *st = GetState(hwnd);
+    if (!st)
+        return;
+    BmkOf(st->filePath).clear();
+    BmkSave(st->filePath);
+    InvalidateRect(hwnd, nullptr, FALSE);
+}
+
+void CE_ClearAllBookmarks()
+{
+    for (auto &kv : g_bmk)
+    {
+        kv.second.clear();
+        BmkSave(kv.first);
+    }
+}
+
+// 注释 / 取消注释当前选中行（无选中则为当前行），使用当前语言的行注释符。
+void CE_ToggleComment(HWND hwnd)
+{
+    EditorState *st = GetState(hwnd);
+    if (!st || !st->lang || !st->lang->lineComment || !*st->lang->lineComment)
+        return;
+    const std::wstring tok = st->lang->lineComment;
+
+    size_t a = st->caret, b = st->caret;
+    if (st->hasSel)
+    {
+        a = (std::min)(st->anchor, st->caret);
+        b = (std::max)(st->anchor, st->caret);
+    }
+    int l1 = LineOfOffset(st, a);
+    int l2 = LineOfOffset(st, b);
+    // 选区正好停在下一行行首时，那一行不该算进来
+    if (b > a && l2 > l1 && b == LineStart(st, l2))
+        --l2;
+
+    bool allCommented = true;
+    bool any = false;
+    for (int l = l1; l <= l2; ++l)
+    {
+        const std::wstring content = LineContent(st, l);
+        size_t k = 0;
+        while (k < content.size() && (content[k] == L' ' || content[k] == L'\t'))
+            ++k;
+        if (k >= content.size())
+            continue; // 空行不参与判断
+        any = true;
+        if (content.compare(k, tok.size(), tok) != 0)
+            allCommented = false;
+    }
+    if (!any)
+        return;
+
+    // 自下而上改，前面的偏移量就不会被后面的编辑影响
+    for (int l = l2; l >= l1; --l)
+    {
+        const std::wstring content = LineContent(st, l);
+        size_t k = 0;
+        while (k < content.size() && (content[k] == L' ' || content[k] == L'\t'))
+            ++k;
+        if (k >= content.size())
+            continue;
+        const size_t ls = LineStart(st, l);
+        if (!allCommented)
+        {
+            DoInsert(hwnd, st, ls + k, ls + k, tok + L" ");
+        }
+        else
+        {
+            size_t del = tok.size();
+            if (k + del < content.size() && content[k + del] == L' ')
+                ++del;
+            DoInsert(hwnd, st, ls + k, ls + k + del, L"");
+        }
+    }
+    st->anchor = LineStart(st, (std::min)(l1, LineCount(st) - 1));
+    st->caret = st->anchor;
+    st->hasSel = true;
+    EnsureCaretVisible(hwnd, st);
+    NotifySelChange(hwnd);
+    InvalidateRect(hwnd, nullptr, FALSE);
+}
+
+// 选中内容转大写 / 小写（无选中则转换整篇）。
+void CE_ChangeCase(HWND hwnd, bool upper)
+{
+    EditorState *st = GetState(hwnd);
+    if (!st || st->text.empty())
+        return;
+    size_t a = 0, b = st->text.size();
+    if (st->hasSel)
+    {
+        a = (std::min)(st->anchor, st->caret);
+        b = (std::max)(st->anchor, st->caret);
+    }
+    if (a >= b)
+        return;
+    std::wstring repl = st->text.substr(a, b - a);
+    for (size_t i = 0; i < repl.size(); ++i)
+        repl[i] = static_cast<wchar_t>(upper ? towupper(repl[i]) : towlower(repl[i]));
+    if (repl == st->text.substr(a, b - a))
+        return;
+    DoInsert(hwnd, st, a, b, repl);
+    st->anchor = a;
+    st->caret = a + repl.size();
+    st->hasSel = true;
+    EnsureCaretVisible(hwnd, st);
+    NotifySelChange(hwnd);
+    InvalidateRect(hwnd, nullptr, FALSE);
+}
+
 void CE_SuppressPendingCheck(HWND hwnd)
 {
     EditorState *st = GetState(hwnd);
@@ -2669,6 +2914,16 @@ LRESULT CALLBACK CodeEditorWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
             // the left with ┌ / │ / └ so it is obvious the rows belong together.
             int lineRows = LineRows(hwnd, st, line);
             {
+                // 书签标记画在编号左侧：一个蓝色小方块，折行块只在首行画一次。
+                if (within == 0 && BmkHas(st->filePath, line))
+                {
+                    HBRUSH bb = CreateSolidBrush(IsDarkMode() ? RGB(96, 165, 250) : RGB(37, 99, 235));
+                    int cy = y + st->lineH / 2;
+                    int half = (std::max)(2, (std::min)(4, st->lineH / 6));
+                    RECT br = {3, cy - half, 3 + half * 2, cy + half};
+                    FillRect(dc, &br, bb);
+                    DeleteObject(bb);
+                }
                 bool cur = (line == caretLine);
                 SetTextColor(dc, cur ? ColGutterCur() : ColGutterText());
                 wchar_t buf[24];
@@ -3069,6 +3324,16 @@ LRESULT CALLBACK CodeEditorWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
         if (ctrl && vk == 'X') { DoCut(hwnd, st); return 0; }
         if (ctrl && vk == 'V') { DoPaste(hwnd, st); return 0; }
         if (ctrl && vk == 'A') { CE_SelectAll(hwnd); return 0; }
+        if (vk == VK_F2)
+        {
+            if (ctrl && shift)
+                CE_ClearFileBookmarks(hwnd);
+            else if (ctrl)
+                CE_ToggleBookmark(hwnd);
+            else
+                CE_NextBookmark(hwnd, shift);
+            return 0;
+        }
         if (ctrl && vk == VK_SPACE)
         {
             st->suppressSpace = true;

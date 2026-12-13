@@ -29,5 +29,9 @@ void ProjectOpenFolderDialog(HWND owner);
 void ProjectOpenProjectFile(HWND owner);
 void ProjectOpenPath(const std::wstring &path);   // 直接打开某个目录（模板生成后用）
 void ProjectCloseFolder();
+// 添加类 / 添加新项 / 添加现有项（VS 里「添加…」那一组）。
+void ProjectAddClass(HWND owner);
+void ProjectAddNewItem(HWND owner);
+void ProjectAddExistingItem(HWND owner);
 void ProjectGlobalSearch(HWND owner);
 void ProjectUpdateMenuText();

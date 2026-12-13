@@ -1,4 +1,4 @@
-# 晴溪notepad · Qingxi Notepad 2.5.0.202612_a
+# 晴溪notepad · Qingxi Notepad 3.0.0.202612_a
 
 轻量、原生的 Windows 文本 / 代码编辑器，用 C++17 + Win32 API 手写，**界面全部自绘**，不依赖 RichEdit / Qt / .NET，单文件 exe 无第三方运行时。
 
@@ -10,19 +10,19 @@ A lightweight native Windows text & code editor written in C++17 with the Win32 
 
 | 渠道 | 地址 |
 | --- | --- |
-| 官方下载中心 | <https://ttqx.cc.cd/d/> → 「晴溪notepad文本编辑器 / 2.5.0.202612_a」 |
-| 安装版直链 | <https://ttqx.cc.cd/d/get/%E6%99%B4%E6%BA%AAnotepad%E6%96%87%E6%9C%AC%E7%BC%96%E8%BE%91%E5%99%A8/2.5.0.202612_a/qingxinotepad_install.exe> |
-| 绿色版直链 | <https://ttqx.cc.cd/d/get/%E6%99%B4%E6%BA%AAnotepad%E6%96%87%E6%9C%AC%E7%BC%96%E8%BE%91%E5%99%A8/2.5.0.202612_a/qingxinotepad-portable-2.5.0.202612_a.zip> |
+| 官方下载中心 | <https://ttqx.cc.cd/d/> → 「晴溪notepad文本编辑器 / 3.0.0.202612_a」 |
+| 安装版直链 | <https://ttqx.cc.cd/d/get/%E6%99%B4%E6%BA%AAnotepad%E6%96%87%E6%9C%AC%E7%BC%96%E8%BE%91%E5%99%A8/3.0.0.202612_a/qingxinotepad_install.exe> |
+| 绿色版直链 | <https://ttqx.cc.cd/d/get/%E6%99%B4%E6%BA%AAnotepad%E6%96%87%E6%9C%AC%E7%BC%96%E8%BE%91%E5%99%A8/3.0.0.202612_a/qingxinotepad-portable-3.0.0.202612_a.zip> |
 | 源码 | 本仓库（`main` 分支） |
 
 - **安装版**：单个 `qingxinotepad_install.exe`，安装时可选要注册的文件关联扩展名。
-- **绿色版**：`qingxinotepad-portable-2.5.0.202612_a.zip` 解压后直接运行 `qingxinotepad.exe`，配置写在 exe 同目录的 `qingxinotepad.ini`，不往系统里写任何东西。
+- **绿色版**：`qingxinotepad-portable-3.0.0.202612_a.zip` 解压后直接运行 `qingxinotepad.exe`，配置写在 exe 同目录的 `qingxinotepad.ini`，不往系统里写任何东西。
 
 **各平台构建（每个大版本的第一版出全平台，其余版本只出 Windows x64）**
 
 | 目标 | 文件 | 说明 |
 | --- | --- | --- |
-| Windows x64 | `qingxinotepad_install.exe` / `qingxinotepad-portable-2.5.0.202612_a.zip` | MSVC 2026，静态 CRT，Win7+，官方主推（本版唯一构建） |
+| Windows x64 | `qingxinotepad_install.exe` / `qingxinotepad-portable-3.0.0.202612_a.zip` | MSVC 2026，静态 CRT，Win7+，官方主推（本版唯一构建） |
 | Windows x86 | `qingxinotepad-portable-1.7.0-win32-x86.zip` | 32 位，老机器（沿用 1.7.0 全平台版产物） |
 | Windows x64（MinGW） | `qingxinotepad-portable-1.7.0-mingw-x64.zip` | GCC 静态构建，不依赖 VC++ 运行库（沿用 1.7.0） |
 | Windows on ARM64 | `qingxinotepad-portable-1.7.0-arm64.zip` | llvm-mingw clang 交叉编译（沿用 1.7.0） |
@@ -227,6 +227,12 @@ build_and_pack.ps1
 ```
 
 ## 版本历史
+
+### 3.0.0.202612_a
+- **书签体系（里程碑）**：`Ctrl+F2` 切换书签、`F2` 下一个、`Shift+F2` 上一个、`Ctrl+Shift+F2` 清除本文件书签，`编辑 → 书签` 里另有「清除所有书签」；gutter 左侧用蓝色小方块标出书签行，按文件路径存进设置（便携版写 ini），重开仍在。
+- **编辑菜单补齐 VS 2026 那几项**：注释 / 取消注释（按当前语言的行注释符，`Ctrl+/`）、转为大写、转为小写。
+- **工程「添加…」一组**：`工程 → 添加类…`（生成 `类名.h` + `类名.cpp` 并直接打开，有 `src/` 就放进 `src/`）、`添加新项…`（按扩展名出骨架：cpp/py/html/js/md 等，`Ctrl+Shift+A`）、`添加现有项…`（工程外的文件确认后复制进工程并打开）；文件树右键同样有「添加类… / 添加新项…」。
+- 顺带把 `todo.md` 里后续计划的版本号整体挪到 4 系（本次里程碑占用 3.0.0）。
 
 ### 2.5.0.202612_a
 - **新增工程模式顶部「一键构建产物」条**：左侧面板最上面一排 —— `Debug / Release`、`x64 / x86` 两个下拉加一个 **▶ 构建产物** 大按钮；换下拉会同步改写属性里的配置/平台并重算命令，点按钮直接出产物，输出进命令行窗口（cwd = 工程根）。`工程 → 构建项目`（`Ctrl+Shift+B`）走同一条通路。
