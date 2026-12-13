@@ -19,6 +19,7 @@
 #include <uxtheme.h>
 #pragma comment(lib, "uxtheme.lib")
 #include <cwctype>
+#include <cctype>
 #include <cstdio>
 #include <string>
 #include <vector>
@@ -135,6 +136,7 @@ struct Node
 {
     std::wstring path;
     bool isDir = false;
+    int kind = 0; // 0 目录 / 1 文件 / 2 解决方案根 / 3 项目节点
 };
 
 HWND g_panel = nullptr;
@@ -442,25 +444,123 @@ void CollectDir(const std::wstring &dir, std::vector<std::wstring> &dirs, std::v
     std::sort(files.begin(), files.end(), cmp);
 }
 
-HTREEITEM TreeInsert(HTREEITEM parent, const std::wstring &path, bool isDir)
+// 解决方案 / 项目显示名：优先 .sln/.slnx，其次 CMakeLists、.vcxproj。
+std::wstring FindRootProjectFile(const std::wstring &pattern)
+{
+    WIN32_FIND_DATAW fd = {};
+    HANDLE h = FindFirstFileW((g_root + L"\\" + pattern).c_str(), &fd);
+    std::wstring found;
+    if (h != INVALID_HANDLE_VALUE)
+    {
+        found = JoinPath(g_root, fd.cFileName);
+        FindClose(h);
+    }
+    return found;
+}
+
+std::wstring StemOf(const std::wstring &path)
+{
+    std::wstring leaf = LeafName(path);
+    const size_t dot = leaf.find_last_of(L'.');
+    return (dot == std::wstring::npos) ? leaf : leaf.substr(0, dot);
+}
+
+std::wstring CmakeProjectName(const std::wstring &path)
+{
+    HANDLE f = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr,
+                           OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (f == INVALID_HANDLE_VALUE)
+        return std::wstring();
+    std::string data;
+    char buf[4096];
+    DWORD read = 0;
+    while (ReadFile(f, buf, sizeof(buf), &read, nullptr) && read > 0)
+        data.append(buf, read);
+    CloseHandle(f);
+
+    std::string lowered = data;
+    for (char &c : lowered)
+        c = static_cast<char>(tolower(static_cast<unsigned char>(c)));
+    size_t p = lowered.find("project(");
+    if (p == std::string::npos)
+        return std::wstring();
+    p += 8;
+    while (p < data.size() && (data[p] == ' ' || data[p] == '\t' || data[p] == '\r' || data[p] == '\n'))
+        ++p;
+    size_t e = p;
+    while (e < data.size() && (isalnum(static_cast<unsigned char>(data[e])) || data[e] == '_' || data[e] == '-'))
+        ++e;
+    std::wstring name;
+    for (size_t i = p; i < e; ++i)
+        name.push_back(static_cast<wchar_t>(static_cast<unsigned char>(data[i])));
+    return name;
+}
+
+std::wstring ProjectDisplayName(const std::wstring &root)
+{
+    const std::wstring cmake = FindRootProjectFile(L"CMakeLists.txt");
+    if (!cmake.empty())
+    {
+        const std::wstring n = CmakeProjectName(cmake);
+        if (!n.empty())
+            return n;
+    }
+    for (const wchar_t *pat : {L"*.slnx", L"*.sln", L"*.vcxproj"})
+    {
+        const std::wstring f = FindRootProjectFile(pat);
+        if (!f.empty())
+            return StemOf(f);
+    }
+    return LeafName(root);
+}
+
+std::wstring SolutionDisplayName(const std::wstring &root)
+{
+    for (const wchar_t *pat : {L"*.slnx", L"*.sln"})
+    {
+        const std::wstring f = FindRootProjectFile(pat);
+        if (!f.empty())
+        {
+            const std::wstring ext = (pat[2] == L'l' && pat[3] == L'n' && pat[4] == L'x') ? L".slnx" : L".sln";
+            return StemOf(f) + L" (" + ext + L")";
+        }
+    }
+    const std::wstring cmake = FindRootProjectFile(L"CMakeLists.txt");
+    if (!cmake.empty())
+        return ProjectDisplayName(root) + L" (CMake)";
+    const std::wstring vcx = FindRootProjectFile(L"*.vcxproj");
+    if (!vcx.empty())
+        return StemOf(vcx) + L" (.vcxproj)";
+    return LeafName(root);
+}
+
+HTREEITEM TreeInsert(HTREEITEM parent, const std::wstring &path, bool isDir,
+                     const std::wstring &label = std::wstring(), int kind = 0)
 {
     Node n;
     n.path = path;
     n.isDir = isDir;
+    n.kind = kind;
     g_nodes.push_back(n);
     const INT_PTR idx = static_cast<INT_PTR>(g_nodes.size() - 1);
     g_filled.push_back(0);
 
-    std::wstring leaf = LeafName(path);
-    if (leaf.empty())
-        leaf = path;
+    std::wstring text = label;
+    if (text.empty())
+    {
+        text = LeafName(path);
+        if (text.empty())
+            text = path;
+    }
     TVINSERTSTRUCTW ins = {};
     ins.hParent = parent;
     ins.hInsertAfter = TVI_LAST;
-    ins.item.mask = TVIF_TEXT | TVIF_IMAGE | TVIF_SELECTEDIMAGE | TVIF_PARAM;
-    ins.item.pszText = const_cast<LPWSTR>(leaf.c_str());
-    ins.item.iImage = isDir ? 0 : 1;
+    ins.item.mask = TVIF_TEXT | TVIF_IMAGE | TVIF_SELECTEDIMAGE | TVIF_PARAM | TVIF_CHILDREN;
+    ins.item.pszText = const_cast<LPWSTR>(text.c_str());
+    ins.item.iImage = (kind == 2 || kind == 3 || isDir) ? 0 : 1;
     ins.item.iSelectedImage = ins.item.iImage;
+    // 目录 / 项目节点必须声明「有子项」，否则 TreeView 当成叶子，右键箭头与双击都打不开。
+    ins.item.cChildren = (kind == 2 || kind == 3 || isDir) ? 1 : 0;
     ins.item.lParam = idx;
     return TreeView_InsertItem(g_tree, &ins);
 }
@@ -480,6 +580,13 @@ void FillNode(HTREEITEM item)
     if (g_filled[idx])
         return;
     g_filled[idx] = 1;
+
+    if (g_nodes[idx].kind == 2)
+    {
+        // 解决方案根：只挂一个「项目」节点，项目节点展开才是真正的文件夹树。
+        TreeInsert(item, g_nodes[idx].path, true, ProjectDisplayName(g_root), 3);
+        return;
+    }
     if (!g_nodes[idx].isDir)
         return;
 
@@ -497,6 +604,12 @@ void FillNode(HTREEITEM item)
         if (!PathExcluded(full) && !PathHidden(full))
             TreeInsert(item, full, false);
     }
+    // 空目录收回「有子项」标记，避免一直显示可展开的箭头。
+    TVITEMW ch = {};
+    ch.mask = TVIF_CHILDREN;
+    ch.hItem = item;
+    ch.cChildren = TreeView_GetChild(g_tree, item) ? 1 : 0;
+    TreeView_SetItem(g_tree, &ch);
 }
 
 void ClearChildren(HTREEITEM item)
@@ -518,12 +631,23 @@ void RebuildTree()
     g_filled.clear();
     if (g_root.empty())
         return;
-    HTREEITEM root = TreeInsert(TVI_ROOT, g_root, true);
+    HTREEITEM root = TreeInsert(TVI_ROOT, g_root, true, SolutionDisplayName(g_root), 2);
     if (root)
     {
         FillNode(root);
         TreeView_Expand(g_tree, root, TVE_EXPAND);
-        TreeView_SelectItem(g_tree, root);
+        // 默认把项目节点也展开一层，直接看到文件。
+        HTREEITEM proj = TreeView_GetChild(g_tree, root);
+        if (proj)
+        {
+            FillNode(proj);
+            TreeView_Expand(g_tree, proj, TVE_EXPAND);
+            TreeView_SelectItem(g_tree, proj);
+        }
+        else
+        {
+            TreeView_SelectItem(g_tree, root);
+        }
     }
 }
 
@@ -1067,9 +1191,16 @@ LRESULT CALLBACK PanelProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
         }
         if (hdr->code == NM_DBLCLK || hdr->code == NM_RETURN)
         {
-            HTREEITEM sel = TreeView_GetSelection(g_tree);
-            if (sel)
-                OpenNode(sel);
+            HTREEITEM target = nullptr;
+            if (hdr->code == NM_DBLCLK)
+            {
+                const NMTREEVIEWW *tv = reinterpret_cast<const NMTREEVIEWW *>(lParam);
+                target = tv->itemNew.hItem;
+            }
+            if (!target)
+                target = TreeView_GetSelection(g_tree);
+            if (target)
+                OpenNode(target);
             return 0;
         }
         if (hdr->code == NM_RCLICK)
