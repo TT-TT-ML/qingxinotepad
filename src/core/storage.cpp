@@ -56,8 +56,30 @@ std::wstring StorageDataRoot()
 {
     if (!g_dataRoot.empty())
         return g_dataRoot;
-    const std::wstring dir = StorageExeDir() + L"\\data";
+
+    // <exe>\data is the normal home. If the program sits in a read-only place
+    // (e.g. an old install inside Program Files), fall back to %LOCALAPPDATA%
+    // so settings still persist.
+    std::wstring dir = StorageExeDir() + L"\\data";
     CreateDirectoryW(dir.c_str(), nullptr);
+    const std::wstring probe = dir + L"\\.write_test";
+    HANDLE h = CreateFileW(probe.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS,
+                           FILE_ATTRIBUTE_TEMPORARY, nullptr);
+    bool writable = (h != INVALID_HANDLE_VALUE);
+    if (h != INVALID_HANDLE_VALUE)
+    {
+        CloseHandle(h);
+        DeleteFileW(probe.c_str());
+    }
+    if (!writable)
+    {
+        wchar_t buf[MAX_PATH] = {};
+        if (GetEnvironmentVariableW(L"LOCALAPPDATA", buf, MAX_PATH) > 0)
+        {
+            dir = std::wstring(buf) + L"\\LegacyNotepad";
+            CreateDirectoryW(dir.c_str(), nullptr);
+        }
+    }
     g_dataRoot = dir;
     return g_dataRoot;
 }
@@ -65,6 +87,52 @@ std::wstring StorageDataRoot()
 std::wstring StorageIniPath()
 {
     return StorageDataRoot() + L"\\settings.ini";
+}
+
+// INI values live on a single line, so newlines and backslashes are escaped:
+//   "\" -> "\\",  newline -> "\n" (decoded back as CRLF).
+static std::wstring EncodeValue(const std::wstring &v)
+{
+    std::wstring out;
+    out.reserve(v.size() + 8);
+    for (wchar_t c : v)
+    {
+        if (c == L'\\')
+            out += L"\\\\";
+        else if (c == L'\r')
+            continue;
+        else if (c == L'\n')
+            out += L"\\n";
+        else
+            out += c;
+    }
+    return out;
+}
+
+static std::wstring DecodeValue(const std::wstring &v)
+{
+    std::wstring out;
+    out.reserve(v.size());
+    for (size_t i = 0; i < v.size(); ++i)
+    {
+        if (v[i] == L'\\' && i + 1 < v.size())
+        {
+            if (v[i + 1] == L'n')
+            {
+                out += L"\r\n";
+                ++i;
+                continue;
+            }
+            if (v[i + 1] == L'\\')
+            {
+                out += L'\\';
+                ++i;
+                continue;
+            }
+        }
+        out += v[i];
+    }
+    return out;
 }
 
 // Only one key is ever used by the program ("Software\LegacyNotepad"); the part after
@@ -125,7 +193,7 @@ static void EnsureSettingsFile()
         else if ((type == REG_SZ || type == REG_EXPAND_SZ) && dataLen >= sizeof(wchar_t))
         {
             std::wstring s(reinterpret_cast<const wchar_t *>(data));
-            WritePrivateProfileStringW(sec.c_str(), name, s.c_str(), ini.c_str());
+            WritePrivateProfileStringW(sec.c_str(), name, EncodeValue(s).c_str(), ini.c_str());
         }
     }
     RegCloseKey(hKey);
@@ -159,7 +227,7 @@ bool StorageGetString(const wchar_t *key, const wchar_t *name, std::wstring *out
     const DWORD got = GetPrivateProfileStringW(sec.c_str(), name, L"", buf, 8192, StorageIniPath().c_str());
     if (got == 0)
         return false;
-    out->assign(buf, static_cast<size_t>(got));
+    out->assign(DecodeValue(std::wstring(buf, static_cast<size_t>(got))));
     return true;
 }
 
@@ -180,5 +248,5 @@ void StorageSetString(const wchar_t *key, const wchar_t *name, const std::wstrin
         return;
     EnsureSettingsFile();
     std::wstring sec = SectionOf(key);
-    WritePrivateProfileStringW(sec.c_str(), name, value.c_str(), StorageIniPath().c_str());
+    WritePrivateProfileStringW(sec.c_str(), name, EncodeValue(value).c_str(), StorageIniPath().c_str());
 }

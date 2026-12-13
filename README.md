@@ -1,4 +1,4 @@
-# 晴溪notepad · Qingxi Notepad 3.5.0.202612_a
+# 晴溪notepad · Qingxi Notepad 3.5.1.202612_a
 
 轻量、原生的 Windows 文本 / 代码编辑器，用 C++17 + Win32 API 手写，**界面全部自绘**，不依赖 RichEdit / Qt / .NET，单文件 exe 无第三方运行时。
 
@@ -10,19 +10,19 @@ A lightweight native Windows text & code editor written in C++17 with the Win32 
 
 | 渠道 | 地址 |
 | --- | --- |
-| 官方下载中心 | <https://ttqx.cc.cd/d/> → 「晴溪notepad文本编辑器 / 3.5.0.202612_a」 |
-| 安装版直链 | <https://ttqx.cc.cd/d/get/%E6%99%B4%E6%BA%AAnotepad%E6%96%87%E6%9C%AC%E7%BC%96%E8%BE%91%E5%99%A8/3.5.0.202612_a/qingxinotepad_install.exe> |
-| 绿色版直链 | <https://ttqx.cc.cd/d/get/%E6%99%B4%E6%BA%AAnotepad%E6%96%87%E6%9C%AC%E7%BC%96%E8%BE%91%E5%99%A8/3.5.0.202612_a/qingxinotepad-portable-3.5.0.202612_a.zip> |
+| 官方下载中心 | <https://ttqx.cc.cd/d/> → 「晴溪notepad文本编辑器 / 3.5.1.202612_a」 |
+| 安装版直链 | <https://ttqx.cc.cd/d/get/%E6%99%B4%E6%BA%AAnotepad%E6%96%87%E6%9C%AC%E7%BC%96%E8%BE%91%E5%99%A8/3.5.1.202612_a/qingxinotepad_install.exe> |
+| 绿色版直链 | <https://ttqx.cc.cd/d/get/%E6%99%B4%E6%BA%AAnotepad%E6%96%87%E6%9C%AC%E7%BC%96%E8%BE%91%E5%99%A8/3.5.1.202612_a/qingxinotepad-portable-3.5.1.202612_a.zip> |
 | 源码 | 本仓库（`main` 分支） |
 
 - **安装版**：单个 `qingxinotepad_install.exe`，安装时可选要注册的文件关联扩展名。默认装到 `%LOCALAPPDATA%\qingxinotepad`，**所有用户配置都在安装目录的 `data\settings.ini`**（更新安装不覆盖 `data`、卸载也保留 `data`）。
-- **绿色版**：`qingxinotepad-portable-3.5.0.202612_a.zip` 解压后直接运行 `qingxinotepad.exe`，配置同样写在 exe 同目录的 `data\settings.ini`，不往系统里写任何东西。
+- **绿色版**：`qingxinotepad-portable-3.5.1.202612_a.zip` 解压后直接运行 `qingxinotepad.exe`，配置同样写在 exe 同目录的 `data\settings.ini`，不往系统里写任何东西。
 
 **各平台构建（每个大版本的第一版出全平台，其余版本只出 Windows x64）**
 
 | 目标 | 文件 | 说明 |
 | --- | --- | --- |
-| Windows x64 | `qingxinotepad_install.exe` / `qingxinotepad-portable-3.5.0.202612_a.zip` | MSVC 2026，静态 CRT，Win7+，官方主推（本版唯一构建） |
+| Windows x64 | `qingxinotepad_install.exe` / `qingxinotepad-portable-3.5.1.202612_a.zip` | MSVC 2026，静态 CRT，Win7+，官方主推（本版唯一构建） |
 | Windows x86 | `qingxinotepad-portable-1.7.0-win32-x86.zip` | 32 位，老机器（沿用 1.7.0 全平台版产物） |
 | Windows x64（MinGW） | `qingxinotepad-portable-1.7.0-mingw-x64.zip` | GCC 静态构建，不依赖 VC++ 运行库（沿用 1.7.0） |
 | Windows on ARM64 | `qingxinotepad-portable-1.7.0-arm64.zip` | llvm-mingw clang 交叉编译（沿用 1.7.0） |
@@ -234,6 +234,10 @@ build_and_pack.ps1
 
 ## 版本历史
 
+### 3.5.1.202612_a
+- **修 INI 单行限制导致的多行设置被截断**：`settings.ini` 里的值现在做转义（`\` → `\\`、换行 → `\n`）再写入、读回时还原成 CRLF；工程属性（`ProjProps_*`）、外部工具命令这类多行文本不会再只剩第一行。
+- **修「导入 / 导出设置」还在操作注册表**：改为直接复制 `data\settings.ini`，默认文件名从 `data` + `settings.reg` 的错拼接改成 `data\settings_export.ini`。
+- **只读位置兜底**：程序所在目录写不进 `data` 时（例如装在 Program Files 的旧安装），自动改用 `%LOCALAPPDATA%\LegacyNotepad` 存放，设置不会静默丢失。
 ### 3.5.0.202612_a
 - **用户配置全部搬到 `data` 文件夹**：设置从注册表 `HKCU\Software\LegacyNotepad` 迁到 exe 同目录 `data\settings.ini`（UTF-16 INI），库、编译器、符号表缓存也统一在 `data` 下；旧注册表值在首次启动时自动导入一次，升级不丢配置。
 - **安装包按新构建器配置**：`defaultDir=%LOCALAPPDATA%\qingxinotepad`（普通用户可写，无需管理员即可保存设置）、`keepDirs=data`（更新安装不覆盖 data 里已有的文件）、`keepData=data`（卸载/重装保留 data）、`backupOld=1`（覆盖安装前先备份旧目录）。

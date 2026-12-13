@@ -595,8 +595,7 @@ bool FindGithubArchive(const std::string &portfile, const std::string &version, 
 
 std::wstring LibCacheDir()
 {
-    // Installed build: %LOCALAPPDATA%\LegacyNotepad
-    // Portable build: <folder of the exe>\data
+    // Both builds keep their cache in <exe folder>\data (or the %LOCALAPPDATA% fallback)
     std::wstring root = StorageDataRoot();
     EnsureDir(root);
     return root;

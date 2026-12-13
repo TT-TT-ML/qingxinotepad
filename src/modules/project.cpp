@@ -1138,7 +1138,7 @@ std::wstring GitRun(const std::wstring &root, const std::wstring &args, bool *ok
     {
         if (okOut)
             *okOut = false;
-        return L"没找到 git.exe：请安装 Git，或把 git 路径写进 HKCU\\Software\\LegacyNotepad\\GitPath。";
+        return L"没找到 git.exe：请安装 Git，或在 data\\settings.ini 的 [LegacyNotepad] 段加一行 GitPath=<git.exe 路径>。";
     }
     std::wstring cmd = L"\"" + git + L"\" -C \"" + root + L"\" " + args;
     std::wstring out;

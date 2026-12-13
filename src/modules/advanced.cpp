@@ -913,28 +913,29 @@ void AdvancedShowProps(HWND owner)
 
 void AdvancedExportSettings(HWND owner)
 {
-    std::wstring path = StorageDataRoot() + L"settings.reg";
+    std::wstring path = StorageDataRoot() + L"\\settings_export.ini";
     if (!AskText(owner, T(L"导出设置", L"Export Settings"),
                  T(L"导出到文件（完整路径）：", L"Export to file (full path):"),
                  path))
         return;
     if (path.empty())
         return;
-    DWORD err = 0;
-    RunAndWaitHidden(L"reg.exe",
-                     L"export \"HKCU\\Software\\LegacyNotepad\" \"" + path + L"\" /y", &err);
+    if (!CopyFileW(StorageIniPath().c_str(), path.c_str(), FALSE))
+    {
+        MessageBoxW(owner, T(L"导出失败（无法写入目标文件）。", L"Export failed.").c_str(),
+                    T(L"导入和导出设置", L"Import and Export Settings").c_str(), MB_ICONWARNING);
+        return;
+    }
     MessageBoxW(owner,
-                (err == 0 ? T(L"设置已导出到：\n", L"Settings exported to:\n") + path
-                          : T(L"导出失败。", L"Export failed."))
-                    .c_str(),
+                (T(L"设置已导出到：\n", L"Settings exported to:\n") + path).c_str(),
                 T(L"导入和导出设置", L"Import and Export Settings").c_str(), MB_ICONINFORMATION);
 }
 
 void AdvancedImportSettings(HWND owner)
 {
-    std::wstring path = StorageDataRoot() + L"settings.reg";
+    std::wstring path = StorageDataRoot() + L"\\settings_export.ini";
     if (!AskText(owner, T(L"导入设置", L"Import Settings"),
-                 T(L"要导入的 .reg 文件：", L".reg file to import:"),
+                 T(L"要导入的设置文件：", L"Settings file to import:"),
                  path))
         return;
     if (path.empty())
@@ -942,11 +943,13 @@ void AdvancedImportSettings(HWND owner)
     if (MessageBoxW(owner, T(L"导入会覆盖当前设置，继续？", L"Importing overwrites current settings. Continue?").c_str(),
                     T(L"导入设置", L"Import Settings").c_str(), MB_YESNO | MB_ICONQUESTION) != IDYES)
         return;
-    DWORD err = 0;
-    RunAndWaitHidden(L"reg.exe", L"import \"" + path + L"\"", &err);
-    MessageBoxW(owner, (err == 0 ? T(L"设置已导入，重启后全部生效。", L"Settings imported.")
-                                 : T(L"导入失败。", L"Import failed."))
-                           .c_str(),
+    if (!CopyFileW(path.c_str(), StorageIniPath().c_str(), FALSE))
+    {
+        MessageBoxW(owner, T(L"导入失败（文件读不到或无法覆盖 settings.ini）。", L"Import failed.").c_str(),
+                    T(L"导入设置", L"Import Settings").c_str(), MB_ICONWARNING);
+        return;
+    }
+    MessageBoxW(owner, T(L"设置已导入，重启后全部生效。", L"Settings imported.").c_str(),
                 T(L"导入设置", L"Import Settings").c_str(), MB_ICONINFORMATION);
 }
 
