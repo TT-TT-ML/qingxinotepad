@@ -1,4 +1,4 @@
-﻿#include "resource.h"
+#include "resource.h"
 #include <windows.h>
 IDI_NOTEPAD ICON "icon.ico"
 IDR_MAINMENU MENU
@@ -37,6 +37,20 @@ BEGIN
         MENUITEM SEPARATOR
         MENUITEM "Select &All\tCtrl+A", IDM_EDIT_SELECTALL
         MENUITEM "Time/&Date\tF5", IDM_EDIT_TIMEDATE
+        MENUITEM SEPARATOR
+        POPUP "&Bookmarks"
+        BEGIN
+            MENUITEM "&Toggle Bookmark\tCtrl+F2", IDM_EDIT_BKM_TOGGLE
+            MENUITEM "&Next Bookmark\tF2", IDM_EDIT_BKM_NEXT
+            MENUITEM "&Previous Bookmark\tShift+F2", IDM_EDIT_BKM_PREV
+            MENUITEM SEPARATOR
+            MENUITEM "&Clear File Bookmarks\tCtrl+Shift+F2", IDM_EDIT_BKM_CLEARFILE
+            MENUITEM "Clear A&ll Bookmarks", IDM_EDIT_BKM_CLEARALL
+        END
+        MENUITEM SEPARATOR
+        MENUITEM "Toggle &Comment\tCtrl+/", IDM_EDIT_TOGGLECOMMENT
+        MENUITEM "To &Uppercase", IDM_EDIT_UPPER
+        MENUITEM "To L&owercase", IDM_EDIT_LOWER
     END
     POPUP "F&ormat"
     BEGIN
@@ -153,6 +167,10 @@ BEGIN
         MENUITEM "&Build Project\tCtrl+Shift+B", IDM_PROJECT_BUILD
         MENUITEM "&Clean Project", IDM_PROJECT_CLEAN
         MENUITEM "&Re-detect Project", IDM_PROJECT_DETECT
+        MENUITEM SEPARATOR
+        MENUITEM "Add &Class...", IDM_PROJECT_NEWCLASS
+        MENUITEM "Add New &Item...\tCtrl+Shift+A", IDM_PROJECT_NEWITEM
+        MENUITEM "Add E&xisting Item...", IDM_PROJECT_ADDEXIST
     END
 END
 IDR_ACCEL ACCELERATORS
@@ -185,14 +203,19 @@ BEGIN
     "F", IDM_PROJECT_SEARCH, VIRTKEY, CONTROL, SHIFT
     "N", IDM_PROJECT_TEMPLATE, VIRTKEY, CONTROL, ALT
     "B", IDM_PROJECT_BUILD, VIRTKEY, CONTROL, SHIFT
+    VK_F2, IDM_EDIT_BKM_NEXT, VIRTKEY
+    VK_F2, IDM_EDIT_BKM_PREV, VIRTKEY, SHIFT
+    VK_F2, IDM_EDIT_BKM_TOGGLE, VIRTKEY, CONTROL
+    VK_F2, IDM_EDIT_BKM_CLEARFILE, VIRTKEY, CONTROL, SHIFT
+    "A", IDM_PROJECT_NEWITEM, VIRTKEY, CONTROL, SHIFT
 END
 
 
 1 24 "notepad.manifest"
 
 VS_VERSION_INFO VERSIONINFO
- FILEVERSION 2,5,0,0
- PRODUCTVERSION 2,5,0,0
+ FILEVERSION 3,0,0,0
+ PRODUCTVERSION 3,0,0,0
  FILEFLAGSMASK 0x3fL
  FILEFLAGS 0x0L
  FILEOS 0x40004L
@@ -205,12 +228,12 @@ BEGIN
         BEGIN
             VALUE "CompanyName", "Qingxi Notepad"
             VALUE "FileDescription", "Qingxi Notepad"
-            VALUE "FileVersion", "2.5.0.202612_a"
+            VALUE "FileVersion", "3.0.0.202612_a"
             VALUE "InternalName", "qingxinotepad"
             VALUE "LegalCopyright", "Qingxi Notepad"
             VALUE "OriginalFilename", "qingxinotepad.exe"
             VALUE "ProductName", "Qingxi Notepad"
-            VALUE "ProductVersion", "2.5.0.202612_a"
+            VALUE "ProductVersion", "3.0.0.202612_a"
         END
     END
     BLOCK "VarFileInfo"

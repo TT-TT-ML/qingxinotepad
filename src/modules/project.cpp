@@ -13,6 +13,7 @@
 #include <windowsx.h>
 #include <commctrl.h>
 #include <shlobj.h>
+#include <commdlg.h>
 #include <shlwapi.h>
 #include <shellapi.h>
 #include <uxtheme.h>
@@ -122,7 +123,9 @@ enum
     CM_RENAME,
     CM_DELETE,
     CM_REFRESH,
-    CM_REVEAL
+    CM_REVEAL,
+    CM_NEWCLASS,
+    CM_ADDITEM
 };
 
 struct Node
@@ -534,8 +537,191 @@ void DoNewFolder(HWND owner, HTREEITEM parentItem)
     RefreshNode(parentItem);
 }
 
-void DoRename(HWND owner, HTREEITEM item)
+// 写 UTF-8（带 BOM）文本文件；失败返回 false。
+static bool WriteUtf8File(const std::wstring &path, const std::wstring &text)
 {
+    HANDLE h = CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS,
+                           FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (h == INVALID_HANDLE_VALUE)
+        return false;
+    const unsigned char bom[3] = {0xEF, 0xBB, 0xBF};
+    DWORD wrote = 0;
+    WriteFile(h, bom, 3, &wrote, nullptr);
+    std::string utf8;
+    if (!text.empty())
+    {
+        const int bytes = WideCharToMultiByte(CP_UTF8, 0, text.c_str(),
+                                              static_cast<int>(text.size()), nullptr, 0, nullptr, nullptr);
+        if (bytes > 0)
+        {
+            utf8.resize(static_cast<size_t>(bytes));
+            WideCharToMultiByte(CP_UTF8, 0, text.c_str(), static_cast<int>(text.size()),
+                                &utf8[0], bytes, nullptr, nullptr);
+        }
+    }
+    if (!utf8.empty())
+        WriteFile(h, utf8.data(), static_cast<DWORD>(utf8.size()), &wrote, nullptr);
+    CloseHandle(h);
+    return true;
+}
+
+static bool IsIdentName(const std::wstring &s)
+{
+    if (s.empty() || !(iswalpha(s[0]) || s[0] == L'_'))
+        return false;
+    for (wchar_t c : s)
+        if (!(iswalnum(c) || c == L'_'))
+            return false;
+    return true;
+}
+
+// 找到一个「该放新文件」的目录：有 src/ 就放 src/，否则放工程根。
+static std::wstring SourceDir()
+{
+    if (g_root.empty())
+        return g_root;
+    const std::wstring src = JoinPath(g_root, L"src");
+    DWORD attr = GetFileAttributesW(src.c_str());
+    if (attr != INVALID_FILE_ATTRIBUTES && (attr & FILE_ATTRIBUTE_DIRECTORY))
+        return src;
+    return g_root;
+}
+
+void AddClassImpl(HWND owner)
+{
+    if (g_root.empty())
+        return;
+    std::wstring name;
+    if (!AskName(owner, ChineseUi() ? L"添加类" : L"Add Class",
+                 ChineseUi() ? L"类名" : L"Class name", L"MyClass", name))
+        return;
+    if (!IsIdentName(name))
+    {
+        MessageBoxW(owner, ChineseUi() ? L"类名必须是合法标识符。" : L"Class name is not a valid identifier.",
+                    ChineseUi() ? L"出错" : L"Error", MB_ICONWARNING);
+        return;
+    }
+    const std::wstring dir = SourceDir();
+    const std::wstring hPath = JoinPath(dir, name + L".h");
+    const std::wstring cPath = JoinPath(dir, name + L".cpp");
+    if (PathExists(hPath) || PathExists(cPath))
+    {
+        MessageBoxW(owner, ChineseUi() ? L"同名类文件已存在。" : L"Files with this class name already exist.",
+                    ChineseUi() ? L"出错" : L"Error", MB_ICONWARNING);
+        return;
+    }
+    std::wstring header = L"#pragma once\n\nclass " + name + L"\n{\npublic:\n    " + name +
+                          L"();\n    ~" + name + L"();\n};\n";
+    std::wstring source = L"#include \"" + LeafName(hPath) + L"\"\n\n" + name + L"::" + name +
+                          L"()\n{\n}\n\n" + name + L"::~" + name + L"()\n{\n}\n";
+    if (!WriteUtf8File(hPath, header) || !WriteUtf8File(cPath, source))
+    {
+        MessageBoxW(owner, ChineseUi() ? L"无法写入类文件。" : L"Could not write the class files.",
+                    ChineseUi() ? L"出错" : L"Error", MB_ICONERROR);
+        return;
+    }
+    RebuildTree();
+    LoadFile(hPath);
+}
+
+void AddNewItemImpl(HWND owner)
+{
+    if (g_root.empty())
+        return;
+    std::wstring name;
+    if (!AskName(owner, ChineseUi() ? L"添加新项" : L"Add New Item",
+                 ChineseUi() ? L"文件名（含扩展名）" : L"File name (with extension)", L"new.cpp", name))
+        return;
+    if (name.find_first_of(L"\\/:*?\"<>|") != std::wstring::npos)
+    {
+        MessageBoxW(owner, ChineseUi() ? L"文件名含有非法字符。" : L"Invalid characters in the file name.",
+                    ChineseUi() ? L"出错" : L"Error", MB_ICONWARNING);
+        return;
+    }
+    const std::wstring dir = SourceDir();
+    const std::wstring path = JoinPath(dir, name);
+    if (PathExists(path))
+    {
+        MessageBoxW(owner, ChineseUi() ? L"已存在同名文件。" : L"File already exists.",
+                    ChineseUi() ? L"出错" : L"Error", MB_ICONWARNING);
+        return;
+    }
+    const std::wstring ext = [&]() {
+        const size_t dot = name.rfind(L'.');
+        std::wstring e = (dot == std::wstring::npos) ? std::wstring() : name.substr(dot + 1);
+        for (wchar_t &c : e)
+            c = static_cast<wchar_t>(towlower(c));
+        return e;
+    }();
+    const std::wstring stem = name.substr(0, name.rfind(L'.') == std::wstring::npos ? name.size() : name.rfind(L'.'));
+    std::wstring body;
+    if (ext == L"cpp" || ext == L"cxx" || ext == L"cc" || ext == L"c")
+        body = L"#include <iostream>\n\nint main()\n{\n    std::cout << \"Hello\" << std::endl;\n    return 0;\n}\n";
+    else if (ext == L"h" || ext == L"hpp")
+        body = L"#pragma once\n";
+    else if (ext == L"py")
+        body = L"def main():\n    pass\n\n\nif __name__ == \"__main__\":\n    main()\n";
+    else if (ext == L"html" || ext == L"htm")
+        body = L"<!DOCTYPE html>\n<html>\n<head>\n    <meta charset=\"utf-8\">\n    <title>" + stem +
+               L"</title>\n</head>\n<body>\n</body>\n</html>\n";
+    else if (ext == L"js")
+        body = L"\"use strict\";\n";
+    else if (ext == L"md")
+        body = L"# " + stem + L"\n";
+    if (!WriteUtf8File(path, body))
+    {
+        MessageBoxW(owner, ChineseUi() ? L"无法创建文件。" : L"Could not create the file.",
+                    ChineseUi() ? L"出错" : L"Error", MB_ICONERROR);
+        return;
+    }
+    RebuildTree();
+    LoadFile(path);
+}
+
+void AddExistingItemImpl(HWND owner)
+{
+    if (g_root.empty())
+        return;
+    wchar_t file[MAX_PATH] = {};
+    OPENFILENAMEW ofn = {};
+    ofn.lStructSize = sizeof(ofn);
+    ofn.hwndOwner = owner;
+    ofn.lpstrFile = file;
+    ofn.nMaxFile = MAX_PATH;
+    ofn.lpstrFilter = L"All files\0*.*\0";
+    ofn.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
+    if (!GetOpenFileNameW(&ofn))
+        return;
+    const std::wstring src = file;
+    std::wstring lowerRoot = g_root, lowerSrc = src;
+    for (wchar_t &c : lowerRoot)
+        c = static_cast<wchar_t>(towlower(c));
+    for (wchar_t &c : lowerSrc)
+        c = static_cast<wchar_t>(towlower(c));
+    if (lowerSrc.size() >= lowerRoot.size() &&
+        lowerSrc.compare(0, lowerRoot.size(), lowerRoot) == 0)
+    {
+        LoadFile(src); // 已经在工程里，直接打开
+        return;
+    }
+    const std::wstring dir = SourceDir();
+    const std::wstring dst = JoinPath(dir, LeafName(src));
+    if (PathExists(dst) &&
+        MessageBoxW(owner, ChineseUi() ? L"工程里已有同名文件，覆盖吗？" : L"A file with the same name exists. Overwrite?",
+                    ChineseUi() ? L"添加现有项" : L"Add Existing Item",
+                    MB_YESNO | MB_ICONQUESTION) != IDYES)
+        return;
+    if (!CopyFileW(src.c_str(), dst.c_str(), FALSE))
+    {
+        MessageBoxW(owner, ChineseUi() ? L"复制文件失败。" : L"Could not copy the file.",
+                    ChineseUi() ? L"出错" : L"Error", MB_ICONERROR);
+        return;
+    }
+    RebuildTree();
+    LoadFile(dst);
+}
+
+void DoRename(HWND owner, HTREEITEM item){
     Node *n = NodeOf(item);
     if (!n)
         return;
@@ -796,6 +982,8 @@ LRESULT CALLBACK PanelProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
             HMENU menu = CreatePopupMenu();
             AppendMenuW(menu, MF_STRING, CM_NEWFILE, T(K_NewFile));
             AppendMenuW(menu, MF_STRING, CM_NEWFOLDER, T(K_NewFolder));
+            AppendMenuW(menu, MF_STRING, CM_NEWCLASS, ChineseUi() ? L"添加类…" : L"Add Class...");
+            AppendMenuW(menu, MF_STRING, CM_ADDITEM, ChineseUi() ? L"添加新项…" : L"Add New Item...");
             AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
             AppendMenuW(menu, MF_STRING, CM_RENAME, T(K_Rename));
             AppendMenuW(menu, MF_STRING, CM_DELETE, T(K_Delete));
@@ -815,6 +1003,8 @@ LRESULT CALLBACK PanelProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
             switch (cmd)
             {
             case CM_NEWFILE: DoNewFile(hwnd, hit); break;
+            case CM_NEWCLASS: ProjectAddClass(hwnd); break;
+            case CM_ADDITEM: ProjectAddNewItem(hwnd); break;
             case CM_NEWFOLDER: DoNewFolder(hwnd, hit); break;
             case CM_RENAME: DoRename(hwnd, hit); break;
             case CM_DELETE: DoDelete(hwnd, hit); break;
@@ -1297,6 +1487,21 @@ LRESULT CALLBACK SearchProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
 /*  对外接口                                                           */
 /* ------------------------------------------------------------------ */
 
+void ProjectAddClass(HWND owner)
+{
+    AddClassImpl(owner);
+}
+
+void ProjectAddNewItem(HWND owner)
+{
+    AddNewItemImpl(owner);
+}
+
+void ProjectAddExistingItem(HWND owner)
+{
+    AddExistingItemImpl(owner);
+}
+
 bool ProjectVisible()
 {
     return g_visible && g_panel && !g_root.empty();
@@ -1539,6 +1744,17 @@ void ProjectUpdateMenuText()
     EnableMenuItem(sub, IDM_PROJECT_BUILD, MF_BYCOMMAND | (g_root.empty() ? MF_GRAYED : MF_ENABLED));
     EnableMenuItem(sub, IDM_PROJECT_CLEAN, MF_BYCOMMAND | (g_root.empty() ? MF_GRAYED : MF_ENABLED));
     EnableMenuItem(sub, IDM_PROJECT_DETECT, MF_BYCOMMAND | (g_root.empty() ? MF_GRAYED : MF_ENABLED));
+
+    // 「添加类 / 添加新项 / 添加现有项」
+    ModifyMenuW(sub, IDM_PROJECT_NEWCLASS, MF_BYCOMMAND | MF_STRING, IDM_PROJECT_NEWCLASS,
+                ChineseUi() ? L"添加类(&C)…" : L"Add &Class...");
+    ModifyMenuW(sub, IDM_PROJECT_NEWITEM, MF_BYCOMMAND | MF_STRING, IDM_PROJECT_NEWITEM,
+                ChineseUi() ? L"添加新项(&I)…\tCtrl+Shift+A" : L"Add New &Item...\tCtrl+Shift+A");
+    ModifyMenuW(sub, IDM_PROJECT_ADDEXIST, MF_BYCOMMAND | MF_STRING, IDM_PROJECT_ADDEXIST,
+                ChineseUi() ? L"添加现有项(&X)…" : L"Add E&xisting Item...");
+    EnableMenuItem(sub, IDM_PROJECT_NEWCLASS, MF_BYCOMMAND | (g_root.empty() ? MF_GRAYED : MF_ENABLED));
+    EnableMenuItem(sub, IDM_PROJECT_NEWITEM, MF_BYCOMMAND | (g_root.empty() ? MF_GRAYED : MF_ENABLED));
+    EnableMenuItem(sub, IDM_PROJECT_ADDEXIST, MF_BYCOMMAND | (g_root.empty() ? MF_GRAYED : MF_ENABLED));
 
     // 文件菜单里的「打开项目 / 新建项目」跟着界面语言走
     HMENU fileMenu = nullptr;

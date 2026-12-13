@@ -55,6 +55,18 @@ void CE_SetLanguage(HWND hwnd, const struct LanguageDef *lang);
 // follow the document's local #include "..." headers.
 void CE_SetFilePath(HWND hwnd, const std::wstring &path);
 
+// --- bookmarks / line editing ------------------------------------------
+int CE_CaretLine(HWND hwnd);
+void CE_ToggleBookmark(HWND hwnd);
+bool CE_NextBookmark(HWND hwnd, bool backward);
+int CE_BookmarkCount(HWND hwnd);
+void CE_ClearFileBookmarks(HWND hwnd);
+void CE_ClearAllBookmarks();
+// 注释/取消注释选中行（按当前语言的行注释符）。
+void CE_ToggleComment(HWND hwnd);
+// 选中内容转大写/小写；无选中时作用于整篇。
+void CE_ChangeCase(HWND hwnd, bool upper);
+
 // "Force compile": cancel any pending code-check popup (debounced WM_TIMER)
 // so the build can proceed without the checker nagging.
 void CE_SuppressPendingCheck(HWND hwnd);
