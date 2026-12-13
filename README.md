@@ -1,4 +1,4 @@
-# 晴溪notepad · Qingxi Notepad 3.2.0.202612_a
+# 晴溪notepad · Qingxi Notepad 3.3.0.202612_a
 
 轻量、原生的 Windows 文本 / 代码编辑器，用 C++17 + Win32 API 手写，**界面全部自绘**，不依赖 RichEdit / Qt / .NET，单文件 exe 无第三方运行时。
 
@@ -10,19 +10,19 @@ A lightweight native Windows text & code editor written in C++17 with the Win32 
 
 | 渠道 | 地址 |
 | --- | --- |
-| 官方下载中心 | <https://ttqx.cc.cd/d/> → 「晴溪notepad文本编辑器 / 3.2.0.202612_a」 |
-| 安装版直链 | <https://ttqx.cc.cd/d/get/%E6%99%B4%E6%BA%AAnotepad%E6%96%87%E6%9C%AC%E7%BC%96%E8%BE%91%E5%99%A8/3.2.0.202612_a/qingxinotepad_install.exe> |
-| 绿色版直链 | <https://ttqx.cc.cd/d/get/%E6%99%B4%E6%BA%AAnotepad%E6%96%87%E6%9C%AC%E7%BC%96%E8%BE%91%E5%99%A8/3.2.0.202612_a/qingxinotepad-portable-3.2.0.202612_a.zip> |
+| 官方下载中心 | <https://ttqx.cc.cd/d/> → 「晴溪notepad文本编辑器 / 3.3.0.202612_a」 |
+| 安装版直链 | <https://ttqx.cc.cd/d/get/%E6%99%B4%E6%BA%AAnotepad%E6%96%87%E6%9C%AC%E7%BC%96%E8%BE%91%E5%99%A8/3.3.0.202612_a/qingxinotepad_install.exe> |
+| 绿色版直链 | <https://ttqx.cc.cd/d/get/%E6%99%B4%E6%BA%AAnotepad%E6%96%87%E6%9C%AC%E7%BC%96%E8%BE%91%E5%99%A8/3.3.0.202612_a/qingxinotepad-portable-3.3.0.202612_a.zip> |
 | 源码 | 本仓库（`main` 分支） |
 
 - **安装版**：单个 `qingxinotepad_install.exe`，安装时可选要注册的文件关联扩展名。
-- **绿色版**：`qingxinotepad-portable-3.2.0.202612_a.zip` 解压后直接运行 `qingxinotepad.exe`，配置写在 exe 同目录的 `qingxinotepad.ini`，不往系统里写任何东西。
+- **绿色版**：`qingxinotepad-portable-3.3.0.202612_a.zip` 解压后直接运行 `qingxinotepad.exe`，配置写在 exe 同目录的 `qingxinotepad.ini`，不往系统里写任何东西。
 
 **各平台构建（每个大版本的第一版出全平台，其余版本只出 Windows x64）**
 
 | 目标 | 文件 | 说明 |
 | --- | --- | --- |
-| Windows x64 | `qingxinotepad_install.exe` / `qingxinotepad-portable-3.2.0.202612_a.zip` | MSVC 2026，静态 CRT，Win7+，官方主推（本版唯一构建） |
+| Windows x64 | `qingxinotepad_install.exe` / `qingxinotepad-portable-3.3.0.202612_a.zip` | MSVC 2026，静态 CRT，Win7+，官方主推（本版唯一构建） |
 | Windows x86 | `qingxinotepad-portable-1.7.0-win32-x86.zip` | 32 位，老机器（沿用 1.7.0 全平台版产物） |
 | Windows x64（MinGW） | `qingxinotepad-portable-1.7.0-mingw-x64.zip` | GCC 静态构建，不依赖 VC++ 运行库（沿用 1.7.0） |
 | Windows on ARM64 | `qingxinotepad-portable-1.7.0-arm64.zip` | llvm-mingw clang 交叉编译（沿用 1.7.0） |
@@ -228,6 +228,13 @@ build_and_pack.ps1
 
 ## 版本历史
 
+### 3.3.0.202612_a
+- **新建项目属性向导**：模板库点「创建」不再直接写文件，而是弹出「新建项目 · 项目属性」窗口，4 页、每页 3 项，全部带预填值，可「上一步 / 下一步」翻页，最后一页按钮变成「创建」。
+- 第 1 页：项目名称、目标文件夹、主文件（模板默认，只读）。
+- 第 2 页：语言（C++ / C）、标准（C++17 / C++20 / C++23）、项目类型（随模板 / 仅空文件夹）。
+- 第 3 页：作者、版本（默认 0.1.0）、许可证（MIT / Apache-2.0 / 不指定）。
+- 第 4 页：构建配置（Debug / Release）、目标平台（x64 / x86）、创建后是否立即打开工程。
+- **属性会真正落到文件里**：项目名替换 CMake 的 `project()` 与 `add_executable()` 目标、`tasks.json` 的 `-std=`、`.vcxproj` 的 `LanguageStandard`；标准按选择写入 `CMAKE_CXX_STANDARD`；README 按向导信息重写（模板：名称 / 作者 / 版本 / 许可证 / 标准 / 构建配置）；模板本身没有 README 时也会补一份。选「仅空文件夹」则只生成 README 与 `.gitignore`。
 ### 3.2.0.202612_a
 - **解决方案管理器**：工程面板改成 VS 式三级层级 —— 解决方案根（`.slnx` / `.sln` / CMake / `.vcxproj` 自动识别，CMake 取 `project()` 里的名字）、项目节点、真实文件夹树；根节点标题带类型后缀（如 `Demo (CMake)`、`App (.slnx)`）。
 - **文件夹可展开**：目录节点声明 `TVIF_CHILDREN`，树里出现展开箭头，双击 / 回车 / 右方向键都能展开并懒加载子项；双击改用 `NM_DBLCLK` 的 `itemNew.hItem`，不再因为选择滞后而点不动。

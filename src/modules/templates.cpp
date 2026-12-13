@@ -750,17 +750,163 @@ std::wstring BuildInfo(int idx)
     return s;
 }
 
-Created Generate(int idx, const std::wstring &dir)
+
+/* ------------------------------------------------------------------ */
+/*  新建项目属性向导                                                   */
+/* ------------------------------------------------------------------ */
+
+struct WizardProfile
+{
+    std::wstring name;
+    std::wstring dir;
+    std::wstring author;
+    std::wstring version;
+    int license = 2;
+    int lang = 0;      // 0 = C++，1 = C
+    int stdv = 0;      // 0 = C++17，1 = C++20，2 = C++23
+    int type = 0;      // 0 = 随模板，1 = 仅空文件夹
+    int config = 0;    // 0 = Debug，1 = Release
+    int platform = 0;  // 0 = x64，1 = x86
+    bool openAfter = true;
+};
+
+const wchar_t *kStdText[] = {L"C++17", L"C++20", L"C++23"};
+const wchar_t *kLicText[] = {L"MIT", L"Apache-2.0", L"不指定"};
+const wchar_t *kCfgText[] = {L"Debug", L"Release"};
+const wchar_t *kPlatText[] = {L"x64", L"x86"};
+
+const wchar_t *kStdNumber[] = {L"17", L"20", L"23"};
+
+WizardProfile g_wp;
+int g_wPage = 0;
+
+const int kWizName = 3101;
+const int kWizDir = 3102;
+const int kWizMain = 3103;
+const int kWizLang = 3104;
+const int kWizStd = 3105;
+const int kWizType = 3106;
+const int kWizAuthor = 3107;
+const int kWizVer = 3108;
+const int kWizLic = 3109;
+const int kWizCfg = 3110;
+const int kWizPlat = 3111;
+const int kWizOpen = 3112;
+const int kWizPrev = 3115;
+const int kWizNext = 3116;
+const int kWizCancel = 3117;   // IDCANCEL
+const int kWizTip = 3118;
+
+HWND g_wiz = nullptr;
+HWND g_wLab[12] = {};
+HWND g_wCtl[12] = {};
+std::wstring g_wizTplName;
+std::wstring g_wizTplType;
+int g_wizTplIdx = 0;
+
+std::wstring ReplaceAll(std::wstring s, const std::wstring &from, const std::wstring &to)
+{
+    if (from.empty())
+        return s;
+    size_t pos = 0;
+    while ((pos = s.find(from, pos)) != std::wstring::npos)
+    {
+        s.replace(pos, from.size(), to);
+        pos += to.size();
+    }
+    return s;
+}
+
+std::wstring ProjectReadme(const WizardProfile &p, int idx)
+{
+    const std::wstring tpl = (idx >= 0 && idx < static_cast<int>(g_tpls.size()))
+                                 ? std::wstring(g_tpls[static_cast<size_t>(idx)].name)
+                                 : std::wstring();
+    std::wstring s = L"# " + p.name + L"\r\n\r\n";
+    s += L"- 模板：" + tpl + L"\r\n";
+    if (!p.author.empty())
+        s += L"- 作者：" + p.author + L"\r\n";
+    if (!p.version.empty())
+        s += L"- 版本：" + p.version + L"\r\n";
+    s += L"- 许可证：" + std::wstring(kLicText[p.license < 0 || p.license > 2 ? 2 : p.license]) + L"\r\n";
+    s += L"- 语言 / 标准：" + std::wstring(p.lang == 0 ? L"C++ / " : L"C / ") +
+         (p.lang == 0 ? std::wstring(kStdText[p.stdv]) : std::wstring(L"C17")) + L"\r\n";
+    s += L"- 构建：" + std::wstring(kCfgText[p.config]) + L" / " + std::wstring(kPlatText[p.platform]) + L"\r\n\r\n";
+    s += L"用晴溪notepad 的模板生成的工程。\r\n";
+    return s;
+}
+
+std::wstring TransformBody(const WizardProfile &p, int idx, const std::wstring &rel, const std::wstring &body)
+{
+    std::wstring s = body;
+    const bool cmake = rel.find(L"CMakeLists.txt") != std::wstring::npos;
+    const bool vcx = rel.size() >= 8 && rel.substr(rel.size() - 8) == L".vcxproj";
+    const bool tasks = rel.find(L"tasks.json") != std::wstring::npos;
+    const bool readme = rel == L"README.md";
+
+    if (readme)
+        return ProjectReadme(p, idx);
+
+    if (cmake)
+    {
+        if (p.lang == 0)
+        {
+            s = ReplaceAll(s, L"project(app CXX)", L"project(" + p.name + L" CXX)");
+            s = ReplaceAll(s, L"CMAKE_CXX_STANDARD 17",
+                           L"CMAKE_CXX_STANDARD " + std::wstring(kStdNumber[p.stdv]));
+        }
+        else
+        {
+            s = ReplaceAll(s, L"project(app CXX)", L"project(" + p.name + L" C)");
+            s = ReplaceAll(s, L"CMAKE_CXX_STANDARD 17", L"CMAKE_C_STANDARD 17");
+        }
+        s = ReplaceAll(s, L"add_executable(app ", L"add_executable(" + p.name + L" ");
+    }
+    if (tasks && p.lang == 0)
+        s = ReplaceAll(s, L"-std=c++17", L"-std=c++" + std::wstring(kStdNumber[p.stdv]));
+    if (vcx)
+    {
+        const wchar_t *ls = L"stdcpp17";
+        if (p.lang == 1)
+            ls = L"stdc17";
+        else if (p.stdv == 1)
+            ls = L"stdcpp20";
+        else if (p.stdv == 2)
+            ls = L"stdcpplatest";
+        s = ReplaceAll(s, L"stdcpp17", ls);
+    }
+    return s;
+}
+
+Created GenerateProfile(int idx, const WizardProfile &p)
 {
     Created r;
-    if (idx < 0 || idx >= static_cast<int>(g_tpls.size()))
+    const std::wstring dir = p.dir;
+    if (dir.empty())
     {
-        r.err = L"模板编号无效。";
+        r.err = L"请先填写目标文件夹。";
         return r;
     }
     if (!EnsureDir(dir))
     {
         r.err = L"无法创建目标文件夹。";
+        return r;
+    }
+    if (p.type == 1)
+    {
+        if (!WriteTextFile(Join(dir, L"README.md"), ProjectReadme(p, idx)))
+        {
+            r.err = L"写入失败：README.md";
+            return r;
+        }
+        WriteTextFile(Join(dir, L".gitignore"), std::wstring(kGitIgnore));
+        r.ok = true;
+        r.mainPath = Join(dir, L"README.md");
+        return r;
+    }
+    if (idx < 0 || idx >= static_cast<int>(g_tpls.size()))
+    {
+        r.err = L"模板编号无效。";
         return r;
     }
     const Template &t = g_tpls[static_cast<size_t>(idx)];
@@ -771,17 +917,15 @@ Created Generate(int idx, const std::wstring &dir)
         for (wchar_t &c : rel)
             if (c == L'/')
                 c = L'\\';
-        // 拆出目录部分
         const size_t slash = rel.find_last_of(L'\\');
         std::wstring sub = (slash == std::wstring::npos) ? std::wstring() : rel.substr(0, slash);
-        std::wstring name = (slash == std::wstring::npos) ? rel : rel.substr(slash + 1);
         if (!sub.empty() && !EnsureDir(Join(dir, sub)))
         {
             r.err = L"无法创建目录：" + sub;
             return r;
         }
         const std::wstring full = Join(dir, rel);
-        if (!WriteTextFile(full, std::wstring(f.body)))
+        if (!WriteTextFile(full, TransformBody(p, idx, rel, std::wstring(f.body))))
         {
             r.err = L"写入失败：" + full;
             return r;
@@ -792,8 +936,308 @@ Created Generate(int idx, const std::wstring &dir)
     }
     if (r.mainPath.empty())
         r.mainPath = Join(dir, t.mainRel);
+    // 模板本身没有 README 时也补一份项目说明，保证向导里的作者/版本/许可证落地。
+    const std::wstring readme = Join(dir, L"README.md");
+    if (GetFileAttributesW(readme.c_str()) == INVALID_FILE_ATTRIBUTES)
+        WriteTextFile(readme, ProjectReadme(p, idx));
     r.ok = count > 0;
     return r;
+}
+
+std::wstring GetText(HWND h)
+{
+    wchar_t buf[512] = {};
+    GetWindowTextW(h, buf, _countof(buf));
+    return std::wstring(buf);
+}
+
+void SaveWizardPage(HWND dlg)
+{
+    switch (g_wPage)
+    {
+    case 0:
+        g_wp.name = GetText(GetDlgItem(dlg, kWizName));
+        g_wp.dir = GetText(GetDlgItem(dlg, kWizDir));
+        break;
+    case 1:
+        g_wp.lang = ComboBox_GetCurSel(GetDlgItem(dlg, kWizLang));
+        g_wp.stdv = ComboBox_GetCurSel(GetDlgItem(dlg, kWizStd));
+        g_wp.type = ComboBox_GetCurSel(GetDlgItem(dlg, kWizType));
+        if (g_wp.lang < 0) g_wp.lang = 0;
+        if (g_wp.stdv < 0) g_wp.stdv = 0;
+        if (g_wp.type < 0) g_wp.type = 0;
+        break;
+    case 2:
+        g_wp.author = GetText(GetDlgItem(dlg, kWizAuthor));
+        g_wp.version = GetText(GetDlgItem(dlg, kWizVer));
+        g_wp.license = ComboBox_GetCurSel(GetDlgItem(dlg, kWizLic));
+        if (g_wp.license < 0)
+            g_wp.license = 2;
+        break;
+    case 3:
+        g_wp.config = ComboBox_GetCurSel(GetDlgItem(dlg, kWizCfg));
+        g_wp.platform = ComboBox_GetCurSel(GetDlgItem(dlg, kWizPlat));
+        g_wp.openAfter = Button_GetCheck(GetDlgItem(dlg, kWizOpen)) != 0;
+        if (g_wp.config < 0) g_wp.config = 0;
+        if (g_wp.platform < 0) g_wp.platform = 0;
+        break;
+    }
+}
+
+void ShowWizardPage(HWND dlg)
+{
+    for (int i = 0; i < 12; ++i)
+    {
+        const bool vis = (i >= g_wPage * 3 && i < g_wPage * 3 + 3);
+        if (g_wLab[i])
+            ShowWindow(g_wLab[i], vis ? SW_SHOW : SW_HIDE);
+        if (g_wCtl[i])
+            ShowWindow(g_wCtl[i], vis ? SW_SHOW : SW_HIDE);
+    }
+    wchar_t tip[128] = {};
+    _snwprintf_s(tip, _countof(tip), _TRUNCATE, L"第 %d 页 / 共 4 页 · 项目属性", g_wPage + 1);
+    SetDlgItemTextW(dlg, kWizTip, tip);
+    SetDlgItemTextW(dlg, kWizPrev, g_wPage == 0 ? L"上一步" : L"上一步");
+    SetDlgItemTextW(dlg, kWizNext, g_wPage == 3 ? L"创建" : L"下一步");
+    EnableWindow(GetDlgItem(dlg, kWizPrev), g_wPage > 0);
+}
+
+void FillCombo(HWND h, std::initializer_list<const wchar_t *> items, int sel)
+{
+    for (const wchar_t *s : items)
+        ComboBox_AddString(h, s);
+    ComboBox_SetCurSel(h, sel);
+}
+
+LRESULT CALLBACK WizardProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
+{
+    switch (msg)
+    {
+    case WM_CREATE:
+    {
+        HFONT f = UiFont();
+        CreateWindowExW(0, L"STATIC", L"", WS_CHILD | WS_VISIBLE, 16, 14, 380, 20, hwnd,
+                        reinterpret_cast<HMENU>(static_cast<INT_PTR>(kWizTip)), nullptr, nullptr);
+        const int rowY[3] = {58, 104, 150};
+        for (int i = 0; i < 12; ++i)
+            g_wLab[i] = CreateWindowExW(0, L"STATIC", L"", WS_CHILD,
+                                        16, rowY[i % 3], 100, 22, hwnd, nullptr, nullptr, nullptr);
+        const struct
+        {
+            const wchar_t *text;
+            int id;
+        } kCtlText[12] = {
+            {L"", kWizName},
+            {L"", kWizDir},
+            {L"", kWizMain},
+            {L"", kWizLang},
+            {L"", kWizStd},
+            {L"", kWizType},
+            {L"", kWizAuthor},
+            {L"", kWizVer},
+            {L"", kWizLic},
+            {L"", kWizCfg},
+            {L"", kWizPlat},
+            {L"打开方式：创建后立即打开", kWizOpen},
+        };
+        for (int i = 0; i < 12; ++i)
+        {
+            const int kind = i;
+            if (kind == 3 || kind == 4 || kind == 5 || kind == 8 || kind == 9 || kind == 10)
+                g_wCtl[i] = CreateWindowExW(0, WC_COMBOBOXW, L"", WS_CHILD | CBS_DROPDOWNLIST | WS_VSCROLL,
+                                            122, rowY[i % 3] - 2, 270, 200, hwnd,
+                                            reinterpret_cast<HMENU>(static_cast<INT_PTR>(kCtlText[i].id)),
+                                            GetModuleHandleW(nullptr), nullptr);
+            else if (kind == 11)
+                g_wCtl[i] = CreateWindowExW(0, L"BUTTON", kCtlText[i].text,
+                                            WS_CHILD | BS_AUTOCHECKBOX,
+                                            122, 148, 280, 22, hwnd,
+                                            reinterpret_cast<HMENU>(static_cast<INT_PTR>(kWizOpen)), nullptr, nullptr);
+            else
+                g_wCtl[i] = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"",
+                                            WS_CHILD | ES_AUTOHSCROLL,
+                                            122, rowY[i % 3] - 2, 270, 24, hwnd,
+                                            reinterpret_cast<HMENU>(static_cast<INT_PTR>(kCtlText[i].id)),
+                                            nullptr, nullptr);
+        }
+        // 只读主文件框
+        for (HWND h : {g_wCtl[2]})
+        {
+            if (h)
+            {
+                SendMessageW(h, EM_SETREADONLY, TRUE, 0);
+                SendMessageW(h, WM_SETTEXT, 0, reinterpret_cast<LPARAM>(g_wp.name.c_str()));
+            }
+        }
+        SetDlgItemTextW(hwnd, kWizTip, L"第 1 页 / 共 4 页 · 项目属性");
+        const wchar_t *labels[12] = {
+            L"项目名称", L"目标文件夹", L"主文件（模板默认）",
+            L"语言", L"标准", L"项目类型",
+            L"作者", L"版本", L"许可证",
+            L"构建配置", L"目标平台", L"创建后"};
+        for (int i = 0; i < 12; ++i)
+        {
+            SetWindowTextW(g_wLab[i], labels[i]);
+            SendMessageW(g_wLab[i], WM_SETFONT, reinterpret_cast<WPARAM>(f), TRUE);
+            SendMessageW(g_wCtl[i], WM_SETFONT, reinterpret_cast<WPARAM>(f), TRUE);
+        }
+
+        SetWindowTextW(g_wCtl[0], g_wp.name.c_str());
+        SetWindowTextW(g_wCtl[1], g_wp.dir.c_str());
+        SetWindowTextW(g_wCtl[2], g_wizTplName.empty() ? L"(模板默认)" : g_wizTplName.c_str());
+        FillCombo(g_wCtl[3], {L"C++", L"C"}, g_wp.lang);
+        FillCombo(g_wCtl[4], {kStdText[0], kStdText[1], kStdText[2]}, g_wp.stdv);
+        FillCombo(g_wCtl[5], {g_wizTplType.c_str(), L"仅空文件夹（无模板文件）"}, g_wp.type);
+        SetWindowTextW(g_wCtl[6], g_wp.author.c_str());
+        SetWindowTextW(g_wCtl[7], g_wp.version.c_str());
+        FillCombo(g_wCtl[8], {kLicText[0], kLicText[1], kLicText[2]}, g_wp.license);
+        FillCombo(g_wCtl[9], {kCfgText[0], kCfgText[1]}, g_wp.config);
+        FillCombo(g_wCtl[10], {kPlatText[0], kPlatText[1]}, g_wp.platform);
+        Button_SetCheck(g_wCtl[11], g_wp.openAfter ? BST_CHECKED : BST_UNCHECKED);
+
+        HWND prev = CreateWindowExW(0, L"BUTTON", L"上一步", WS_CHILD | WS_VISIBLE,
+                                    122, 198, 86, 28, hwnd,
+                                    reinterpret_cast<HMENU>(static_cast<INT_PTR>(kWizPrev)), nullptr, nullptr);
+        HWND next = CreateWindowExW(0, L"BUTTON", L"下一步", WS_CHILD | WS_VISIBLE | BS_DEFPUSHBUTTON,
+                                    216, 198, 86, 28, hwnd,
+                                    reinterpret_cast<HMENU>(static_cast<INT_PTR>(kWizNext)), nullptr, nullptr);
+        HWND cancel = CreateWindowExW(0, L"BUTTON", L"取消", WS_CHILD | WS_VISIBLE,
+                                      310, 198, 86, 28, hwnd,
+                                      reinterpret_cast<HMENU>(static_cast<INT_PTR>(IDCANCEL)), nullptr, nullptr);
+        for (HWND h : {prev, next, cancel})
+            SendMessageW(h, WM_SETFONT, reinterpret_cast<WPARAM>(f), TRUE);
+
+        g_wPage = 0;
+        ShowWizardPage(hwnd);
+        SetFocus(g_wCtl[0]);
+        return 0;
+    }
+    case WM_COMMAND:
+    {
+        const int id = LOWORD(wParam);
+        if (id == IDCANCEL)
+        {
+            DestroyWindow(hwnd);
+            return 0;
+        }
+        if (id == kWizPrev)
+        {
+            SaveWizardPage(hwnd);
+            if (g_wPage > 0)
+                --g_wPage;
+            ShowWizardPage(hwnd);
+            return 0;
+        }
+        if (id == kWizNext)
+        {
+            SaveWizardPage(hwnd);
+            if (g_wPage < 3)
+            {
+                ++g_wPage;
+                ShowWizardPage(hwnd);
+                return 0;
+            }
+            // 最后一页：真正生成
+            if (g_wp.name.empty())
+                g_wp.name = L"MyProject";
+            if (g_wp.dir.empty())
+            {
+                MessageBoxW(hwnd, L"请先填写目标文件夹。", L"新建项目", MB_ICONINFORMATION);
+                return 0;
+            }
+            int idx = g_wizTplIdx;
+
+            // 目标文件夹已存在时提示覆盖
+            if (GetFileAttributesW(g_wp.dir.c_str()) != INVALID_FILE_ATTRIBUTES)
+            {
+                wchar_t q[512] = {};
+                _snwprintf_s(q, _countof(q), _TRUNCATE,
+                             L"目标文件夹里可能已有文件，继续会覆盖同名文件。\n\n%s", g_wp.dir.c_str());
+                if (MessageBoxW(hwnd, q, L"新建项目", MB_YESNO | MB_ICONWARNING) != IDYES)
+                    return 0;
+            }
+            const Created c = GenerateProfile(idx, g_wp);
+            if (!c.ok)
+            {
+                MessageBoxW(hwnd, c.err.c_str(), L"新建项目失败", MB_ICONERROR);
+                return 0;
+            }
+            g_targetDir = g_wp.dir;
+            g_createdDir = g_wp.dir;
+            g_createdMain = g_wp.openAfter ? c.mainPath : std::wstring();
+            DestroyWindow(hwnd);
+            return 0;
+        }
+        break;
+    }
+    case WM_CLOSE:
+        DestroyWindow(hwnd);
+        return 0;
+    }
+    return DefWindowProcW(hwnd, msg, wParam, lParam);
+}
+
+const wchar_t *kWizClass = L"QingxiProjectWizard";
+
+void RunWizard(HWND owner, int idx)
+{
+    HINSTANCE inst = GetModuleHandleW(nullptr);
+    WNDCLASSEXW wc = {};
+    wc.cbSize = sizeof(wc);
+    wc.lpfnWndProc = WizardProc;
+    wc.hInstance = inst;
+    wc.hbrBackground = reinterpret_cast<HBRUSH>(COLOR_BTNFACE + 1);
+    wc.lpszClassName = kWizClass;
+    wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
+    RegisterClassExW(&wc);
+
+    g_wp = WizardProfile();
+    g_wizTplIdx = idx;
+    g_wp.name = L"MyProject";
+    g_wp.dir = g_targetDir;
+    if (idx >= 0 && idx < static_cast<int>(g_tpls.size()))
+    {
+        g_wizTplName = g_tpls[static_cast<size_t>(idx)].mainRel;
+        g_wizTplType = std::wstring(L"随模板：") + g_tpls[static_cast<size_t>(idx)].name;
+        g_wp.name = L"MyProject";
+    }
+    else
+    {
+        g_wizTplName.clear();
+        g_wizTplType = L"随模板";
+    }
+    g_wp.author = L"";
+    g_wp.version = L"0.1.0";
+
+    RECT ro = {};
+    GetWindowRect(owner, &ro);
+    const int w = 520, h = 330;
+    const int x = ro.left + (static_cast<int>(ro.right - ro.left) - w) / 2;
+    const int y = ro.top + (static_cast<int>(ro.bottom - ro.top) - h) / 2;
+
+    EnableWindow(owner, FALSE);
+    g_wiz = CreateWindowExW(WS_EX_DLGMODALFRAME, kWizClass, L"新建项目 · 项目属性",
+                            WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_CLIPCHILDREN,
+                            x, y, w, h, owner, nullptr, inst, nullptr);
+    if (!g_wiz)
+    {
+        EnableWindow(owner, TRUE);
+        return;
+    }
+    ShowWindow(g_wiz, SW_SHOW);
+
+    MSG msg;
+    while (IsWindow(g_wiz) && GetMessageW(&msg, nullptr, 0, 0) > 0)
+    {
+        if (!IsDialogMessageW(g_wiz, &msg))
+        {
+            TranslateMessage(&msg);
+            DispatchMessageW(&msg);
+        }
+    }
+    g_wiz = nullptr;
+    EnableWindow(owner, TRUE);
+    SetForegroundWindow(owner);
 }
 
 void RefreshInfo(HWND dlg)
@@ -903,25 +1347,12 @@ LRESULT CALLBACK DlgProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
             int idx = ListView_GetNextItem(GetDlgItem(hwnd, kIdList), -1, LVNI_SELECTED);
             if (idx < 0)
                 idx = g_sel;
-            const Template &t = g_tpls[static_cast<size_t>(idx)];
-            if (GetFileAttributesW(dir.c_str()) != INVALID_FILE_ATTRIBUTES)
-            {
-                wchar_t q[512] = {};
-                _snwprintf_s(q, _countof(q), _TRUNCATE, L"目标文件夹里可能已有文件，继续会覆盖同名文件。\n\n%s",
-                             t.name);
-                if (MessageBoxW(hwnd, q, L"新建项目", MB_YESNO | MB_ICONWARNING) != IDYES)
-                    return 0;
-            }
-            const Created c = Generate(idx, dir);
-            if (!c.ok)
-            {
-                MessageBoxW(hwnd, c.err.c_str(), L"新建项目失败", MB_ICONERROR);
-                return 0;
-            }
             g_targetDir = dir;
-            g_createdDir = dir;
-            g_createdMain = c.mainPath;
-            DestroyWindow(hwnd);
+            g_createdDir.clear();
+            g_createdMain.clear();
+            RunWizard(hwnd, idx);
+            if (!g_createdDir.empty())
+                DestroyWindow(hwnd);
             return 0;
         }
         break;
