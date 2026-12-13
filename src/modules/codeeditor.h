@@ -20,6 +20,7 @@
 #pragma once
 #include <windows.h>
 #include <string>
+#include <vector>
 #include <utility>
 
 bool RegisterCodeEditorClasses(HINSTANCE hInstance);
@@ -46,6 +47,8 @@ void CE_InsertAtCaret(HWND hwnd, const std::wstring &s);
 // --- appearance / language ---------------------------------------------
 void CE_SetFont(HWND hwnd, HFONT font);
 void CE_SetWordWrap(HWND hwnd, bool wrap);
+bool CE_GetWordWrap(HWND hwnd);
+bool CE_WhitespaceVisible(HWND hwnd);
 void CE_Refresh(HWND hwnd);
 // Code-check toggle: drop the red diagnostic lines / pending popup when it is
 // switched off, rescan the document when it is switched back on.
@@ -66,6 +69,24 @@ void CE_ClearAllBookmarks();
 void CE_ToggleComment(HWND hwnd);
 // 选中内容转大写/小写；无选中时作用于整篇。
 void CE_ChangeCase(HWND hwnd, bool upper);
+
+// --- 行级编辑 / 大纲 / 多光标 -------------------------------------------
+void CE_IndentLines(HWND hwnd, int delta);      // +4 / -4 空格
+void CE_MoveLines(HWND hwnd, int dir);          // -1 上移, +1 下移
+void CE_SortLines(HWND hwnd);
+void CE_JoinLines(HWND hwnd);
+void CE_TrimTrailing(HWND hwnd);
+void CE_ConvertIndent(HWND hwnd, bool toTabs);  // 空格 → 制表符 / 反向
+void CE_FormatDocument(HWND hwnd, bool selectionOnly);
+void CE_ToggleBlockComment(HWND hwnd);
+void CE_ExpandSelection(HWND hwnd, int mode);   // 0 行 1 词 2 包含块
+void CE_ShrinkSelection(HWND hwnd);
+void CE_ToggleWhitespace(HWND hwnd);
+void CE_GotoMethod(HWND hwnd, bool next);
+void CE_CollectOutline(HWND hwnd, std::vector<std::wstring> &names, std::vector<int> &lines);
+void CE_MoveSubword(HWND hwnd, bool forward);
+void CE_ClearExtraCursors(HWND hwnd);
+int CE_ExtraCursorCount(HWND hwnd);
 
 // "Force compile": cancel any pending code-check popup (debounced WM_TIMER)
 // so the build can proceed without the checker nagging.

@@ -1383,6 +1383,27 @@ void BuildPropsBuildArtifacts(HWND owner)
     ConsoleRunLineIn(cmd, g_root);
 }
 
+std::wstring BuildPropsGetConfig()
+{
+    std::wstring s = ComboText(g_cfg);
+    return s.empty() ? std::wstring(L"Debug") : s;
+}
+
+std::wstring BuildPropsGetPlatform()
+{
+    std::wstring s = ComboText(g_plat);
+    return s.empty() ? std::wstring(L"x64") : s;
+}
+
+void BuildPropsSetSelection(const std::wstring &cfg, const std::wstring &plat)
+{
+    if (!g_cfg || !g_plat)
+        return;
+    SelectComboText(g_cfg, cfg.empty() ? std::wstring(L"Debug") : cfg);
+    SelectComboText(g_plat, plat.empty() ? std::wstring(L"x64") : plat);
+    ApplyBarSelection();
+}
+
 void BuildPropsBuild(HWND owner, bool clean)
 {
     if (g_root.empty())

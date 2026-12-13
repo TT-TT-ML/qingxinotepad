@@ -125,7 +125,10 @@ enum
     CM_REFRESH,
     CM_REVEAL,
     CM_NEWCLASS,
-    CM_ADDITEM
+    CM_ADDITEM,
+    CM_EXCLUDE,
+    CM_SHOWALL,
+    CM_STARTUP
 };
 
 struct Node
@@ -142,6 +145,73 @@ std::vector<Node> g_nodes;
 std::vector<char> g_filled;
 bool g_visible = false;
 bool g_inited = false;
+
+// 「从项目中排除」记在注册表里，按工程根路径分开存；「显示所有文件」是全局开关。
+std::vector<std::wstring> g_excluded;
+bool g_showAll = false;
+
+std::wstring ExcludeKey()
+{
+    unsigned int h = 2166136261u;
+    for (wchar_t c : g_root)
+    {
+        h ^= static_cast<unsigned int>(c & 0xFFFF);
+        h *= 16777619u;
+    }
+    wchar_t buf[32];
+    swprintf_s(buf, L"Excl_%08X", h);
+    return buf;
+}
+
+bool PathExcluded(const std::wstring &path)
+{
+    for (const std::wstring &e : g_excluded)
+        if (_wcsicmp(e.c_str(), path.c_str()) == 0)
+            return true;
+    return false;
+}
+
+void LoadExcluded()
+{
+    g_excluded.clear();
+    DWORD showAll = 0;
+    StorageGetDword(L"Software\\LegacyNotepad", L"ShowAllFiles", &showAll);
+    g_showAll = showAll != 0;
+    std::wstring saved;
+    if (g_root.empty() || !StorageGetString(L"Software\\LegacyNotepad", ExcludeKey().c_str(), &saved))
+        return;
+    size_t start = 0;
+    while (start <= saved.size())
+    {
+        const size_t p = saved.find(L'\n', start);
+        const std::wstring line = saved.substr(start, (p == std::wstring::npos) ? std::wstring::npos : p - start);
+        if (!line.empty())
+            g_excluded.push_back(line);
+        if (p == std::wstring::npos)
+            break;
+        start = p + 1;
+    }
+}
+
+void SaveExcluded()
+{
+    std::wstring joined;
+    for (const std::wstring &e : g_excluded)
+    {
+        if (!joined.empty())
+            joined += L"\n";
+        joined += e;
+    }
+    StorageSetString(L"Software\\LegacyNotepad", ExcludeKey().c_str(), joined);
+}
+
+bool PathHidden(const std::wstring &path)
+{
+    if (g_showAll)
+        return false;
+    const DWORD attr = GetFileAttributesW(path.c_str());
+    return (attr != INVALID_FILE_ATTRIBUTES) && (attr & (FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM));
+}
 
 /* ------------------------------------------------------------------ */
 /*  小工具                                                             */
@@ -416,9 +486,17 @@ void FillNode(HTREEITEM item)
     std::vector<std::wstring> dirs, files;
     CollectDir(g_nodes[idx].path, dirs, files);
     for (const std::wstring &d : dirs)
-        TreeInsert(item, JoinPath(g_nodes[idx].path, d), true);
+    {
+        const std::wstring full = JoinPath(g_nodes[idx].path, d);
+        if (!PathExcluded(full))
+            TreeInsert(item, full, true);
+    }
     for (const std::wstring &f : files)
-        TreeInsert(item, JoinPath(g_nodes[idx].path, f), false);
+    {
+        const std::wstring full = JoinPath(g_nodes[idx].path, f);
+        if (!PathExcluded(full) && !PathHidden(full))
+            TreeInsert(item, full, false);
+    }
 }
 
 void ClearChildren(HTREEITEM item)
@@ -449,8 +527,38 @@ void RebuildTree()
     }
 }
 
-Node *NodeOf(HTREEITEM item)
+Node *NodeOf(HTREEITEM item);
+
+void DoExclude(HWND owner, HTREEITEM item)
 {
+    Node *n = NodeOf(item);
+    if (!n || n->path.empty())
+        return;
+    if (!PathExcluded(n->path))
+        g_excluded.push_back(n->path);
+    SaveExcluded();
+    RebuildTree();
+    (void)owner;
+}
+
+void DoShowAll(HWND owner, bool on)
+{
+    g_showAll = on;
+    StorageSetDword(L"Software\\LegacyNotepad", L"ShowAllFiles", on ? 1u : 0u);
+    RebuildTree();
+    (void)owner;
+}
+
+void DoStartup(HWND owner)
+{
+    StorageSetString(L"Software\\LegacyNotepad", L"StartupProject", g_root);
+    MessageBoxW(owner,
+                ChineseUi() ? L"已把这个工程设为启动工程，下次启动会自动打开。"
+                            : L"This project is now the startup project and will reopen on launch.",
+                ChineseUi() ? L"设为启动项目" : L"Set as Startup Project", MB_ICONINFORMATION);
+}
+
+Node *NodeOf(HTREEITEM item){
     if (!item || !g_tree)
         return nullptr;
     TVITEMW tv = {};
@@ -990,6 +1098,11 @@ LRESULT CALLBACK PanelProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
             AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
             AppendMenuW(menu, MF_STRING, CM_REFRESH, T(K_Refresh));
             AppendMenuW(menu, MF_STRING, CM_REVEAL, T(K_Reveal));
+            AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+            AppendMenuW(menu, MF_STRING, CM_EXCLUDE, ChineseUi() ? L"从项目中排除" : L"Exclude From Project");
+            AppendMenuW(menu, MF_STRING | (g_showAll ? MF_CHECKED : 0), CM_SHOWALL,
+                        ChineseUi() ? L"显示所有文件" : L"Show All Files");
+            AppendMenuW(menu, MF_STRING, CM_STARTUP, ChineseUi() ? L"设为启动项目" : L"Set as Startup Project");
             if (!hit)
             {
                 EnableMenuItem(menu, CM_RENAME, MF_BYCOMMAND | MF_GRAYED);
@@ -1010,6 +1123,9 @@ LRESULT CALLBACK PanelProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
             case CM_DELETE: DoDelete(hwnd, hit); break;
             case CM_REFRESH: RefreshNode(hit ? hit : TreeView_GetRoot(g_tree)); break;
             case CM_REVEAL: DoReveal(hwnd, hit); break;
+            case CM_EXCLUDE: DoExclude(hwnd, hit); break;
+            case CM_SHOWALL: DoShowAll(hwnd, !g_showAll); break;
+            case CM_STARTUP: DoStartup(hwnd); break;
             default: break;
             }
             return 0;
@@ -1502,6 +1618,30 @@ void ProjectAddExistingItem(HWND owner)
     AddExistingItemImpl(owner);
 }
 
+std::wstring ProjectRootPath()
+{
+    return g_root;
+}
+
+void ProjectExcludeSelected(HWND owner)
+{
+    if (!g_tree)
+        return;
+    DoExclude(owner, TreeView_GetSelection(g_tree));
+}
+
+void ProjectToggleShowAll(HWND owner)
+{
+    DoShowAll(owner, !g_showAll);
+}
+
+void ProjectSetStartup(HWND owner)
+{
+    if (g_root.empty())
+        return;
+    DoStartup(owner);
+}
+
 bool ProjectVisible()
 {
     return g_visible && g_panel && !g_root.empty();
@@ -1565,6 +1705,7 @@ static void SetRoot(const std::wstring &path)
         return;
     g_root = path;
     g_visible = true;
+    LoadExcluded();
     StorageSetString(L"Software\\LegacyNotepad", L"ProjectRoot", g_root);
     if (!g_panel)
     {

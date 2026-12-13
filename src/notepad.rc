@@ -49,8 +49,40 @@ BEGIN
         END
         MENUITEM SEPARATOR
         MENUITEM "Toggle &Comment\tCtrl+/", IDM_EDIT_TOGGLECOMMENT
-        MENUITEM "To &Uppercase", IDM_EDIT_UPPER
-        MENUITEM "To L&owercase", IDM_EDIT_LOWER
+        MENUITEM "To &Uppercase\tCtrl+Shift+U", IDM_EDIT_UPPER
+        MENUITEM "To L&owercase\tCtrl+U", IDM_EDIT_LOWER
+        MENUITEM SEPARATOR
+        POPUP "&Advanced"
+        BEGIN
+            MENUITEM "Format &Document\tCtrl+K,Ctrl+D", IDM_EDIT_ADV_FORMATDOC
+            MENUITEM "Format &Selection\tCtrl+K,Ctrl+F", IDM_EDIT_ADV_FORMATSEL
+            MENUITEM "&Trim Trailing Whitespace", IDM_EDIT_ADV_TRIMWS
+            MENUITEM "&Spaces to Tabs", IDM_EDIT_ADV_SPACES2TABS
+            MENUITEM "&Tabs to Spaces", IDM_EDIT_ADV_TABS2SPACES
+            MENUITEM SEPARATOR
+            MENUITEM "Move Line &Up\tAlt+Up", IDM_EDIT_ADV_MOVEUP
+            MENUITEM "Move Line D&own\tAlt+Down", IDM_EDIT_ADV_MOVEDOWN
+            MENUITEM "&Sort Lines", IDM_EDIT_ADV_SORT
+            MENUITEM "&Join Lines", IDM_EDIT_ADV_JOIN
+            MENUITEM SEPARATOR
+            MENUITEM "&Increase Indent\tTab", IDM_EDIT_ADV_INDENT_INC
+            MENUITEM "&Decrease Indent\tShift+Tab", IDM_EDIT_ADV_INDENT_DEC
+            MENUITEM "Toggle &Block Comment\tCtrl+Shift+/", IDM_EDIT_ADV_TOGGLEBLOCK
+            MENUITEM SEPARATOR
+            MENUITEM "Expand Selection to &Line\tShift+Alt+E", IDM_EDIT_ADV_EXPAND_LINE
+            MENUITEM "Expand Selection to &Word", IDM_EDIT_ADV_EXPAND_WORD
+            MENUITEM "Expand to &Block\tShift+Alt+]", IDM_EDIT_ADV_EXPAND_BLOCK
+            MENUITEM "Shrink Selection\tShift+Alt+-", IDM_EDIT_ADV_SHRINK
+            MENUITEM SEPARATOR
+            MENUITEM "View &Whitespace\tCtrl+R,Ctrl+W", IDM_EDIT_ADV_TOGGLEWS
+            MENUITEM "Toggle Word &Wrap\tCtrl+E,Ctrl+W", IDM_EDIT_ADV_WRAP
+            MENUITEM "Next S&ubword\tCtrl+Alt+Right", IDM_EDIT_ADV_SUBWORD_NEXT
+            MENUITEM "Previous Subword\tCtrl+Alt+Left", IDM_EDIT_ADV_SUBWORD_PREV
+        END
+        MENUITEM "&Outline\tCtrl+Alt+O", IDM_EDIT_ADV_OUTLINE
+        MENUITEM "&Next Method", IDM_EDIT_ADV_NEXTMETHOD
+        MENUITEM "P&revious Method", IDM_EDIT_ADV_PREVMETHOD
+        MENUITEM "&Multiple Cursors: Clear\tEsc", IDM_EDIT_ADV_MULTICURSOR_CLEAR
     END
     POPUP "F&ormat"
     BEGIN
@@ -140,9 +172,9 @@ BEGIN
         MENUITEM "Check for &Updates...", IDM_HELP_CHECKUPDATES
         MENUITEM "&About Qingxi Notepad", IDM_HELP_ABOUT
     END
-    POPUP "&Build"
+    POPUP "&Compile"
     BEGIN
-        MENUITEM "&Compile\tF7", IDM_BUILD_COMPILE
+        MENUITEM "&Compile\tCtrl+F7", IDM_BUILD_COMPILE
         MENUITEM "Compile and &Run\tF8", IDM_BUILD_RUN
         MENUITEM "Ignore checks, force compile", IDM_BUILD_FORCE
         MENUITEM "Code Che&cking", IDM_BUILD_CODECHECK, CHECKED
@@ -171,6 +203,65 @@ BEGIN
         MENUITEM "Add &Class...", IDM_PROJECT_NEWCLASS
         MENUITEM "Add New &Item...\tCtrl+Shift+A", IDM_PROJECT_NEWITEM
         MENUITEM "Add E&xisting Item...", IDM_PROJECT_ADDEXIST
+        MENUITEM SEPARATOR
+        MENUITEM "E&xclude From Project", IDM_PROJECT_EXCLUDE
+        MENUITEM "Show A&ll Files", IDM_PROJECT_SHOWALL
+        MENUITEM "Set as &Startup Project", IDM_PROJECT_STARTUP
+        MENUITEM "&Properties\tAlt+F7", IDM_PROJECT_PROPS
+        MENUITEM SEPARATOR
+        MENUITEM "Code C&leanup", IDM_PROJECT_CODECLEAN
+        MENUITEM "&Retarget Project", IDM_PROJECT_RETARGET
+        MENUITEM "&Export Template...", IDM_PROJECT_EXPORTTPL
+        MENUITEM "Manage &NuGet Packages...", IDM_PROJECT_NUGET
+    END
+    POPUP "&Build"
+    BEGIN
+        MENUITEM "Build &Solution\tF7", IDM_BUILD_SOLUTION
+        MENUITEM "&Rebuild Solution\tCtrl+Alt+F7", IDM_BUILD_REBUILD
+        MENUITEM "&Clean Solution", IDM_BUILD_CLEAN
+        MENUITEM SEPARATOR
+        MENUITEM "&Compile\tCtrl+F7", IDM_BUILD_COMPILE
+        MENUITEM "Compile and &Run", IDM_BUILD_RUN
+        MENUITEM "Code &Analysis", IDM_BUILD_ANALYZE
+        MENUITEM SEPARATOR
+        MENUITEM "&Batch Build...", IDM_BUILD_BATCH
+        MENUITEM "&Configuration Manager...", IDM_BUILD_CONFIGMGR
+        MENUITEM SEPARATOR
+        MENUITEM "Full Program &Database", IDM_BUILD_PDB
+        MENUITEM "Run &Build Insights", IDM_BUILD_INSIGHTS
+    END
+    POPUP "&Environment"
+    BEGIN
+        MENUITEM "&Code Snippets Manager...\tCtrl+K,Ctrl+B", IDM_ENV_SNIPPETS
+        MENUITEM "Create &GUID...", IDM_ENV_GUID
+        MENUITEM "&Command Line", IDM_ENV_CMDLINE
+        MENUITEM "&External Tools...", IDM_ENV_EXTERNAL
+        MENUITEM SEPARATOR
+        POPUP "&Theme"
+        BEGIN
+            MENUITEM "&Light", IDM_ENV_THEME_LIGHT
+            MENUITEM "&Dark", IDM_ENV_THEME_DARK
+        END
+        POPUP "Editor &Appearance"
+        BEGIN
+            MENUITEM "Show &Whitespace", IDM_ENV_APPEAR_WS
+            MENUITEM "Word &Wrap", IDM_ENV_APPEAR_WRAP
+            MENUITEM "&Font...", IDM_ENV_APPEAR_FONT
+        END
+        MENUITEM "&Import and Export Settings...", IDM_ENV_IMPEXP
+        MENUITEM "&Options...", IDM_ENV_OPTIONS
+        MENUITEM SEPARATOR
+        MENUITEM "Get &Tools and Features", IDM_ENV_GETTOOLS
+        MENUITEM "Manage Pre&view Features", IDM_ENV_PREVIEW
+        MENUITEM "Choose &Toolbox Items", IDM_ENV_TOOLBOX
+        MENUITEM "Connect to &Database", IDM_ENV_CONNDB
+        MENUITEM "Connect to &Server", IDM_ENV_CONNSRV
+        MENUITEM "SQL &Server", IDM_ENV_SQL
+        MENUITEM "Data &Lake", IDM_ENV_LAKE
+        MENUITEM "Connection &Manager", IDM_ENV_CONNMGR
+        MENUITEM SEPARATOR
+        MENUITEM "Spy++", IDM_ENV_SPY
+        MENUITEM "ILDasm", IDM_ENV_ILDASM
     END
 END
 IDR_ACCEL ACCELERATORS
@@ -195,7 +286,7 @@ BEGIN
     VK_OEM_PLUS, IDM_VIEW_ZOOMIN, VIRTKEY, CONTROL
     VK_OEM_MINUS, IDM_VIEW_ZOOMOUT, VIRTKEY, CONTROL
     "0", IDM_VIEW_ZOOMDEFAULT, VIRTKEY, CONTROL
-    VK_F7, IDM_BUILD_COMPILE, VIRTKEY
+    VK_F7, IDM_BUILD_COMPILE, VIRTKEY, CONTROL
     VK_F8, IDM_BUILD_RUN, VIRTKEY
     VK_OEM_3, IDM_VIEW_CONSOLE, VIRTKEY, CONTROL
     "U", IDM_VIEW_SYMBOLPAD, VIRTKEY, CONTROL
@@ -208,14 +299,19 @@ BEGIN
     VK_F2, IDM_EDIT_BKM_TOGGLE, VIRTKEY, CONTROL
     VK_F2, IDM_EDIT_BKM_CLEARFILE, VIRTKEY, CONTROL, SHIFT
     "A", IDM_PROJECT_NEWITEM, VIRTKEY, CONTROL, SHIFT
+    VK_F7, IDM_BUILD_SOLUTION, VIRTKEY
+    VK_F7, IDM_BUILD_REBUILD, VIRTKEY, CONTROL, ALT
+    VK_F7, IDM_PROJECT_PROPS, VIRTKEY, ALT
+    "U", IDM_EDIT_LOWER, VIRTKEY, CONTROL
+    "U", IDM_EDIT_UPPER, VIRTKEY, CONTROL, SHIFT
 END
 
 
 1 24 "notepad.manifest"
 
 VS_VERSION_INFO VERSIONINFO
- FILEVERSION 3,0,0,0
- PRODUCTVERSION 3,0,0,0
+ FILEVERSION 3,1,0,0
+ PRODUCTVERSION 3,1,0,0
  FILEFLAGSMASK 0x3fL
  FILEFLAGS 0x0L
  FILEOS 0x40004L
@@ -228,12 +324,12 @@ BEGIN
         BEGIN
             VALUE "CompanyName", "Qingxi Notepad"
             VALUE "FileDescription", "Qingxi Notepad"
-            VALUE "FileVersion", "3.0.0.202612_a"
+            VALUE "FileVersion", "3.1.0.202612_a"
             VALUE "InternalName", "qingxinotepad"
             VALUE "LegalCopyright", "Qingxi Notepad"
             VALUE "OriginalFilename", "qingxinotepad.exe"
             VALUE "ProductName", "Qingxi Notepad"
-            VALUE "ProductVersion", "3.0.0.202612_a"
+            VALUE "ProductVersion", "3.1.0.202612_a"
         END
     END
     BLOCK "VarFileInfo"

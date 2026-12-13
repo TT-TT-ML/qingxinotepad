@@ -33,5 +33,9 @@ void ProjectCloseFolder();
 void ProjectAddClass(HWND owner);
 void ProjectAddNewItem(HWND owner);
 void ProjectAddExistingItem(HWND owner);
+void ProjectExcludeSelected(HWND owner);
+void ProjectToggleShowAll(HWND owner);
+void ProjectSetStartup(HWND owner);
+std::wstring ProjectRootPath();       // 当前工程根目录（未打开工程时为空）
 void ProjectGlobalSearch(HWND owner);
 void ProjectUpdateMenuText();
