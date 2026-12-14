@@ -24,6 +24,7 @@
 #include "modules/settings.h"
 #include "modules/menu.h"
 #include "modules/plugin.h"
+#include "modules/mode.h"
 #include "modules/compiler.h"
 #include "modules/consolewindow.h"
 #include "modules/buildprops.h"
@@ -108,12 +109,22 @@ static void ApplyUiLanguage(LangID id)
         g_hwndFindDlg = nullptr;
     }
     SetLanguage(id);
-    UpdateMenuStrings();
-    UpdateRecentFilesMenu();   // 最近文件子菜单是运行时插入的 POPUP，标题也要跟着换
-    UpdateLanguageMenu();
+    if (ModeIsDeveloper())
+    {
+        UpdateMenuStrings();
+        UpdateRecentFilesMenu();   // 最近文件子菜单是运行时插入的 POPUP，标题也要跟着换
+        UpdateLanguageMenu();
+        ProjectUpdateMenuText();   // 工程菜单的标题/可用状态跟着语言和当前工程走
+    }
+    else
+    {
+        // 记事本模式下菜单里没有编程项，不能按固定下标去改；
+        // 直接从资源重搭一份菜单、本地化后再隐藏掉编程菜单。
+        ModeRefreshUi(g_hwndMain);
+        UpdateLanguageMenu();
+    }
     UpdateTitle();
     UpdateStatus();
-    ProjectUpdateMenuText();   // 工程菜单的标题/可用状态跟着语言和当前工程走
     ProjectApplyTheme();
 }
 
@@ -162,6 +173,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
         UpdateStatus();
         ApplyTheme();
         PluginsInit(hwnd);
+        ModeInit(hwnd);
         SetFocus(g_hwndEditor);
         return 0;
     }
@@ -373,8 +385,17 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
         }
         if (PluginsHandleCommand(cmd))
             return 0;
+        // 记事本模式：编程类命令（含快捷键）一律不执行
+        if (!ModeIsDeveloper() && ModeIsDeveloperCommand(cmd))
+            return 0;
         switch (cmd)
         {
+        case IDM_MODE_NOTEPAD:
+            ModeSetDeveloper(hwnd, false);
+            break;
+        case IDM_MODE_DEV:
+            ModeSetDeveloper(hwnd, true);
+            break;
         case IDM_FILE_NEW:
             FileNew();
             break;

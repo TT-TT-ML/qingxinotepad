@@ -91,7 +91,7 @@ inline LangStrings g_langEN = {
     L"Cannot open file.",
     L"Cannot save file.",
     L"Error",
-    L"Qingxi Notepad v4.3.1.202612_a\n\nA fast, lightweight text editor.\n\nBuilt with C++ and Win32 API.\n", //\nModify by 0x2o.net",
+    L"Qingxi Notepad v4.4.0.202612_a\n\nA fast, lightweight text editor.\n\nBuilt with C++ and Win32 API.\n", //\nModify by 0x2o.net",
 
     L" Ln ",
     L", Col ",
@@ -139,4 +139,5 @@ inline LangStrings g_langEN = {
     L"&Clear Output",
     L"&Close Console",
     L"&Settings...",
-    L"Code Che&cking", L"&Forbid Code Checking", L"File is larger than the 128 MB limit; it was not opened.", L"Compilers(&T)..."};
+    L"Code Che&cking", L"&Forbid Code Checking", L"File is larger than the 128 MB limit; it was not opened.", L"Compilers(&T)...",
+    L"&Mode", L"Notepad Mode", L"Developer Mode"};

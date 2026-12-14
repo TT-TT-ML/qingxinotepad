@@ -2492,6 +2492,28 @@ void ProjectApplyTheme()
     BuildPropsApplyTheme();
 }
 
+void ProjectSetModeVisible(bool vis)
+{
+    if (!vis)
+    {
+        g_visible = false;
+        if (g_panel)
+            ShowWindow(g_panel, SW_HIDE);
+    }
+    else if (!g_root.empty())
+    {
+        g_visible = true;
+        if (g_panel)
+            ShowWindow(g_panel, SW_SHOW);
+    }
+    if (g_hwndMain)
+    {
+        RECT rc;
+        GetClientRect(g_hwndMain, &rc);
+        SendMessage(g_hwndMain, WM_SIZE, SIZE_RESTORED, MAKELPARAM(rc.right, rc.bottom));
+    }
+}
+
 void ProjectCloseFolder()
 {
     g_root.clear();

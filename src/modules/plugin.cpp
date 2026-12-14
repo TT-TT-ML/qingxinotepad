@@ -340,6 +340,12 @@ void PluginsInit(HWND mainWnd)
     RebuildPluginMenu(mainWnd);
 }
 
+void PluginsRebuildMenu(HWND mainWnd)
+{
+    if (!g_menuItems.empty())
+        RebuildPluginMenu(mainWnd);
+}
+
 bool PluginsHandleCommand(UINT cmd)
 {
     if (cmd < static_cast<UINT>(kCmdBase) || cmd >= static_cast<UINT>(kCmdBase) + g_menuItems.size())

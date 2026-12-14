@@ -81,7 +81,7 @@ inline LangStrings g_langES = {
     L"No se puede abrir el archivo.",
     L"No se puede guardar el archivo.",
     L"Error",
-    L"Qingxi Notepad v4.3.1.202612_a\n\nUn editor de texto rápido y ligero.\n\nCreado con C++ y Win32 API.\n",
+    L"Qingxi Notepad v4.4.0.202612_a\n\nUn editor de texto rápido y ligero.\n\nCreado con C++ y Win32 API.\n",
     L" Ln ",
     L", Col ",
     L"UTF-8",
@@ -126,4 +126,5 @@ inline LangStrings g_langES = {
     L"&Borrar salida",
     L"&Cerrar consola",
     L"&Configuración...",
-    L"&Comprobación de código", L"&Prohibir comprobación de código", L"El archivo supera el límite de 128 MB y no se abrió.", L"Cadena de herramientas"};
+    L"&Comprobación de código", L"&Prohibir comprobación de código", L"El archivo supera el límite de 128 MB y no se abrió.", L"Cadena de herramientas",
+    L"Modo(&M)", L"Modo bloc de notas", L"Modo desarrollador"};

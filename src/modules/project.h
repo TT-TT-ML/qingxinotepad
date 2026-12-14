@@ -28,6 +28,7 @@ void ProjectOpenFolderDialog(HWND owner);
 // 选一个工程结构文件（*.sln / *.slnx / CMakeLists.txt / *.vcxproj），打开它所在的目录。
 void ProjectOpenProjectFile(HWND owner);
 void ProjectOpenPath(const std::wstring &path);   // 直接打开某个目录（模板生成后用）
+void ProjectSetModeVisible(bool vis);   // 模式切换：只显隐左侧工程面板，不清工程
 void ProjectCloseFolder();
 // 添加类 / 添加新项 / 添加现有项（VS 里「添加…」那一组）。
 void ProjectAddClass(HWND owner);

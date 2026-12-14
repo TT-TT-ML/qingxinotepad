@@ -344,6 +344,22 @@ void UpdateMenuStrings()
         ModifyMenuW(hConsoleMenu, IDM_CONSOLE_CLOSE, MF_BYCOMMAND | MF_STRING, IDM_CONSOLE_CLOSE, lang.menuConsoleClose.c_str());
     }
 
+    // 模式菜单：按「哪个 popup 里含 IDM_MODE_NOTEPAD」定位，不硬编码位置
+    // （记事本模式下程序菜单被删过，位置会变，模式菜单本身始终保留）
+    for (int i = 0; i < GetMenuItemCount(hMenu); ++i)
+    {
+        HMENU hSub = GetSubMenu(hMenu, i);
+        if (!hSub)
+            continue;
+        if (GetMenuState(hSub, IDM_MODE_NOTEPAD, MF_BYCOMMAND) == (UINT)-1)
+            continue;
+        ModifyMenuW(hMenu, i, MF_BYPOSITION | MF_STRING | MF_POPUP,
+                    reinterpret_cast<UINT_PTR>(hSub), lang.menuMode.c_str());
+        ModifyMenuW(hSub, IDM_MODE_NOTEPAD, MF_BYCOMMAND | MF_STRING, IDM_MODE_NOTEPAD, lang.menuModeNotepad.c_str());
+        ModifyMenuW(hSub, IDM_MODE_DEV, MF_BYCOMMAND | MF_STRING, IDM_MODE_DEV, lang.menuModeDeveloper.c_str());
+        break;
+    }
+
     MenuSkinApplyAll(g_hwndMain);
     DrawMenuBar(g_hwndMain);
 }
