@@ -2,6 +2,10 @@
 #include "syntax.h"
 #include <cwctype>
 #include <algorithm>
+#include <list>
+#include <map>
+#include <string>
+#include <vector>
 
 /* ------------------------------------------------------------------ */
 /*  Keyword tables (null-terminated arrays)                           */
@@ -755,12 +759,129 @@ static const LanguageDef g_languages[] = {
 
 static const size_t kLanguageCount = sizeof(g_languages) / sizeof(g_languages[0]);
 
-int LanguageCount() { return static_cast<int>(kLanguageCount); }
+// 插件注册的语言：字符串全部由这里持有，返回给调用方的指针始终有效。
+namespace
+{
+struct DynLanguage
+{
+    LanguageDef def = {};
+    std::list<std::wstring> pool;      // 所有字符串的稳定存储
+    std::vector<const wchar_t *> kw;
+    std::vector<const wchar_t *> ty;
+    std::vector<const wchar_t *> li;
+    std::vector<std::wstring> exts;    // 小写、不带点
+};
+
+std::vector<DynLanguage *> g_dyn;
+std::map<std::wstring, size_t> g_dynById;
+}
+
+static std::wstring TrimW(const std::wstring &s)
+{
+    size_t a = 0, b = s.size();
+    while (a < b && iswspace(s[a]))
+        ++a;
+    while (b > a && iswspace(s[b - 1]))
+        --b;
+    return s.substr(a, b - a);
+}
+
+static void SplitList(const std::wstring &text, std::list<std::wstring> &pool,
+                      std::vector<const wchar_t *> &out)
+{
+    std::wstring cur;
+    for (size_t i = 0; i <= text.size(); ++i)
+    {
+        const wchar_t c = i == text.size() ? L',' : text[i];
+        if (c == L',' || c == L'\n' || c == L'\r')
+        {
+            std::wstring w = TrimW(cur);
+            if (!w.empty() && w != L",")
+            {
+                pool.push_back(w);
+                out.push_back(pool.back().c_str());
+            }
+            cur.clear();
+        }
+        else
+        {
+            cur.push_back(c);
+        }
+    }
+    out.push_back(nullptr);
+}
+
+bool LanguageRegisterPlugin(const PluginLanguageSpec &spec)
+{
+    if (!spec.id || !*spec.id || !spec.display || !*spec.display)
+        return false;
+    std::wstring id = spec.id;
+    if (g_dynById.count(id))
+        return false;
+    DynLanguage *d = new DynLanguage();
+    auto put = [&](const wchar_t *s) -> const wchar_t * {
+        if (!s || !*s)
+            return nullptr;
+        d->pool.push_back(s);
+        return d->pool.back().c_str();
+    };
+    d->def.id = put(spec.id);
+    d->def.display = put(spec.display);
+    SplitList(spec.keywords ? spec.keywords : L"", d->pool, d->kw);
+    SplitList(spec.types ? spec.types : L"", d->pool, d->ty);
+    SplitList(spec.literals ? spec.literals : L"", d->pool, d->li);
+    d->def.keywords = d->kw.data();
+    d->def.types = d->ty.data();
+    d->def.literals = d->li.data();
+    d->def.lineComment = put(spec.lineComment);
+    d->def.blockStart = put(spec.blockStart);
+    d->def.blockEnd = put(spec.blockEnd);
+    d->def.stringDouble = (spec.flags & 1) != 0;
+    d->def.stringSingle = (spec.flags & 2) != 0;
+    d->def.stringBacktick = (spec.flags & 4) != 0;
+    d->def.tripleString = (spec.flags & 8) != 0;
+    d->def.preprocessor = (spec.flags & 16) != 0;
+    if (spec.extensions)
+    {
+        std::wstring ex = spec.extensions;
+        std::wstring cur;
+        for (size_t i = 0; i <= ex.size(); ++i)
+        {
+            const wchar_t c = i == ex.size() ? L',' : ex[i];
+            if (c == L',' || c == L' ' || c == L'\t')
+            {
+                std::wstring w = TrimW(cur);
+                while (!w.empty() && w.front() == L'.')
+                    w.erase(w.begin());
+                for (wchar_t &ch : w)
+                    ch = static_cast<wchar_t>(towlower(ch));
+                if (!w.empty())
+                    d->exts.push_back(w);
+                cur.clear();
+            }
+            else
+            {
+                cur.push_back(c);
+            }
+        }
+    }
+    g_dynById[id] = g_dyn.size();
+    g_dyn.push_back(d);
+    // 让语言菜单等依赖下标的地方也能看到新语言：直接追加在静态表之后
+    return true;
+}
+
+int LanguageCount() { return static_cast<int>(kLanguageCount + g_dyn.size()); }
 const LanguageDef *LanguageByIndex(int i)
 {
-    if (i < 0 || i >= static_cast<int>(kLanguageCount))
+    if (i < 0)
         return &g_languages[0];
-    return &g_languages[i];
+    if (i < static_cast<int>(kLanguageCount))
+        return &g_languages[i];
+    const size_t k = static_cast<size_t>(i) - kLanguageCount;
+    if (k >= g_dyn.size())
+        return &g_languages[0];
+    return &g_dyn[k]->def;
 }
 const LanguageDef *LanguageById(const wchar_t *id)
 {
@@ -769,8 +890,12 @@ const LanguageDef *LanguageById(const wchar_t *id)
     for (size_t i = 0; i < kLanguageCount; ++i)
         if (wcscmp(g_languages[i].id, id) == 0)
             return &g_languages[i];
+    auto it = g_dynById.find(id);
+    if (it != g_dynById.end())
+        return &g_dyn[it->second]->def;
     return &g_languages[0];
 }
+
 
 const LanguageDef *LanguageFromPath(const std::wstring &path)
 {
@@ -789,6 +914,12 @@ const LanguageDef *LanguageFromPath(const std::wstring &path)
         return &g_languages[0];
     std::wstring ext = path.substr(dot + 1);
     std::transform(ext.begin(), ext.end(), ext.begin(), towlower);
+
+    // 插件注册的语言优先（可以覆盖内置扩展名）
+    for (DynLanguage *d : g_dyn)
+        for (const std::wstring &e : d->exts)
+            if (e == ext)
+                return &d->def;
 
     if (ext == L"c" || ext == L"h")
         return &g_languages[2];

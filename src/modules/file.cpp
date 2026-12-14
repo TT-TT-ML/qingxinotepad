@@ -278,7 +278,9 @@ void LoadFile(const std::wstring &path)
     if (read < size)
         data.resize(read);
     auto [enc, le] = DetectEncoding(data);
-    std::wstring text = DecodeText(data, enc);
+    std::wstring text;
+    if (!PluginsTryLoadText(path, data, &text))
+        text = DecodeText(data, enc);
     TabsAddDocument(path, text, enc, le, false, true);
     UpdateTitle();
     UpdateStatus();
@@ -290,29 +292,40 @@ bool SaveToPath(const std::wstring &path)
 {
     const auto &lang = GetLangStrings();
     std::wstring text = GetEditorText();
-    std::vector<BYTE> data = EncodeText(text, g_state.encoding, g_state.lineEnding);
-    HANDLE hFile = CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr,
-                               CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
-    if (hFile == INVALID_HANDLE_VALUE)
+    // 插件按扩展名接管保存（自己写文件）；没接管就走原来的编码 + 写盘流程。
+    bool pluginOk = false;
+    const bool pluginHandled = PluginsTrySaveText(path, text, &pluginOk);
+    if (pluginHandled && !pluginOk)
     {
-        DWORD err = GetLastError();
-        std::wstring msg = lang.msgCannotSaveFile;
-        if (err == ERROR_ACCESS_DENIED || err == ERROR_SHARING_VIOLATION)
-            msg += L"\n" + lang.msgSaveFailed + L" (0x" + std::to_wstring(err) + L")";
-        MessageBoxW(g_hwndMain, msg.c_str(), lang.msgError.c_str(), MB_ICONERROR);
-        return false;
-    }
-    DWORD written = 0;
-    BOOL ok = data.empty() ? TRUE
-                           : WriteFile(hFile, data.data(), static_cast<DWORD>(data.size()), &written, nullptr);
-    if (ok && !data.empty() && written != data.size())
-        ok = FALSE;
-    CloseHandle(hFile);
-    if (!ok)
-    {
-        DeleteFileW(path.c_str()); // 写失败的半截文件不留在磁盘上
         MessageBoxW(g_hwndMain, lang.msgCannotSaveFile.c_str(), lang.msgError.c_str(), MB_ICONERROR);
         return false;
+    }
+    if (!pluginHandled)
+    {
+        std::vector<BYTE> data = EncodeText(text, g_state.encoding, g_state.lineEnding);
+        HANDLE hFile = CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr,
+                                   CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (hFile == INVALID_HANDLE_VALUE)
+        {
+            DWORD err = GetLastError();
+            std::wstring msg = lang.msgCannotSaveFile;
+            if (err == ERROR_ACCESS_DENIED || err == ERROR_SHARING_VIOLATION)
+                msg += L"\n" + lang.msgSaveFailed + L" (0x" + std::to_wstring(err) + L")";
+            MessageBoxW(g_hwndMain, msg.c_str(), lang.msgError.c_str(), MB_ICONERROR);
+            return false;
+        }
+        DWORD written = 0;
+        BOOL ok = data.empty() ? TRUE
+                               : WriteFile(hFile, data.data(), static_cast<DWORD>(data.size()), &written, nullptr);
+        if (ok && !data.empty() && written != data.size())
+            ok = FALSE;
+        CloseHandle(hFile);
+        if (!ok)
+        {
+            DeleteFileW(path.c_str()); // 写失败的半截文件不留在磁盘上
+            MessageBoxW(g_hwndMain, lang.msgCannotSaveFile.c_str(), lang.msgError.c_str(), MB_ICONERROR);
+            return false;
+        }
     }
     g_state.filePath = path;
     g_state.modified = false;

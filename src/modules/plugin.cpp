@@ -3,6 +3,7 @@
 #include "core/storage.h"
 #include "lang/lang.h"
 #include "syntax.h"
+#include "plugui.h"
 #include "codeeditor.h"
 
 #include <windows.h>
@@ -39,9 +40,18 @@ struct HlRule
     COLORREF color;
 };
 
+struct FileHandler
+{
+    std::wstring ext;
+    int (*load)(const wchar_t *, const unsigned char *, int, wchar_t *, int, void *);
+    int (*save)(const wchar_t *, const wchar_t *, void *);
+    void *user;
+};
+
 std::vector<MenuItem> g_menuItems;
 std::vector<EventHook> g_hooks[QNP_EV_COUNT];
 std::vector<HlRule> g_hl;
+std::vector<FileHandler> g_fileHandlers;
 HMENU g_pluginMenu = nullptr;
 int g_loaded = 0;
 std::wstring g_curPath;
@@ -95,12 +105,12 @@ void SafeInitCall(int (*fn)())
 
 extern "C" __declspec(dllexport) int QNP_ApiVersion()
 {
-    return 1;
+    return 3;
 }
 
 extern "C" __declspec(dllexport) const wchar_t *QNP_HostVersion()
 {
-    return L"4.1.0";
+    return L"4.3.0";
 }
 
 extern "C" __declspec(dllexport) void QNP_AddMenuItem(const wchar_t *text, void (*cb)(void *), void *user)
@@ -133,6 +143,86 @@ extern "C" __declspec(dllexport) void QNP_AddHighlight(const wchar_t *langId, co
     r.word = word;
     r.color = RGB((rgb >> 16) & 0xFF, (rgb >> 8) & 0xFF, rgb & 0xFF);
     g_hl.push_back(r);
+}
+
+/* ---------- 语言扩展 ---------- */
+
+extern "C" __declspec(dllexport) int QNP_RegisterLanguage(const PluginLanguageSpec *spec)
+{
+    if (!spec)
+        return 0;
+    return LanguageRegisterPlugin(*spec) ? 1 : 0;
+}
+
+/* ---------- 文件操作扩展 ---------- */
+
+extern "C" __declspec(dllexport) int QNP_AddFileHandler(
+    const wchar_t *ext, int (*load)(const wchar_t *, const unsigned char *, int, wchar_t *, int, void *),
+    int (*save)(const wchar_t *, const wchar_t *, void *), void *user)
+{
+    if (!ext || (!load && !save))
+        return 0;
+    std::wstring e = ext;
+    while (!e.empty() && (e.front() == L'.' || e.front() == L' '))
+        e.erase(e.begin());
+    for (wchar_t &c : e) c = static_cast<wchar_t>(towlower(c));
+    if (e.empty())
+        return 0;
+    FileHandler h;
+    h.ext = e;
+    h.load = load;
+    h.save = save;
+    h.user = user;
+    g_fileHandlers.push_back(h);
+    return 1;
+}
+
+/* ---------- UI 套件 ---------- */
+
+extern "C" __declspec(dllexport) HWND QNP_UiPanel(HWND parent, int x, int y, int w, int h)
+{
+    return PlugUiPanel(parent ? parent : g_hwndMain, x, y, w, h);
+}
+
+extern "C" __declspec(dllexport) void QNP_UiSetLayout(HWND panel, int mode, int padding, int gap, int cols)
+{
+    PlugUiSetLayout(panel, mode, padding, gap, cols);
+}
+
+extern "C" __declspec(dllexport) void QNP_UiRelayout(HWND panel) { PlugUiRelayout(panel); }
+
+extern "C" __declspec(dllexport) HWND QNP_UiButton(HWND parent, const wchar_t *text, int id)
+{
+    return PlugUiButton(parent, text, id);
+}
+
+extern "C" __declspec(dllexport) HWND QNP_UiLabel(HWND parent, const wchar_t *text)
+{
+    return PlugUiLabel(parent, text);
+}
+
+extern "C" __declspec(dllexport) HWND QNP_UiEdit(HWND parent, const wchar_t *text, int id, int multiline)
+{
+    return PlugUiEdit(parent, text, id, multiline != 0);
+}
+
+extern "C" __declspec(dllexport) HWND QNP_UiCheck(HWND parent, const wchar_t *text, int id)
+{
+    return PlugUiCheck(parent, text, id);
+}
+
+extern "C" __declspec(dllexport) HWND QNP_UiCombo(HWND parent, int id) { return PlugUiCombo(parent, id); }
+
+extern "C" __declspec(dllexport) HWND QNP_UiList(HWND parent, int id) { return PlugUiList(parent, id); }
+
+extern "C" __declspec(dllexport) HWND QNP_CreateChildWindow(const wchar_t *title, int w, int h)
+{
+    return PlugUiChildWindow(title, w, h);
+}
+
+extern "C" __declspec(dllexport) int QNP_SubclassChildWindow(HWND hwnd, WNDPROC proc)
+{
+    return PlugUiSubclass(hwnd, proc) ? 1 : 0;
 }
 
 extern "C" __declspec(dllexport) const wchar_t *QNP_CurrentFile()
@@ -294,5 +384,79 @@ bool PluginsHighlight(const wchar_t *langId, const std::wstring &token, COLORREF
 int PluginsLoadedCount()
 {
     return g_loaded;
+}
+
+namespace
+{
+FileHandler *FindFileHandler(const std::wstring &path)
+{
+    const size_t dot = path.find_last_of(L'.');
+    if (dot == std::wstring::npos || dot + 1 >= path.size())
+        return nullptr;
+    std::wstring ext = path.substr(dot + 1);
+    for (wchar_t &c : ext)
+        c = static_cast<wchar_t>(towlower(c));
+    for (FileHandler &h : g_fileHandlers)
+        if (h.ext == ext)
+            return &h;
+    return nullptr;
+}
+
+// 带 __try 的回调必须放在没有 C++ 析构对象的函数里（否则 C2712）
+int RawLoadCall(FileHandler *h, const wchar_t *path, const BYTE *data, int size, wchar_t *buf, int cap)
+{
+    int len = 0;
+    QNP_TRY
+    {
+        len = h->load(path, data, size, buf, cap, h->user);
+    }
+    QNP_CATCH
+    {
+        len = 0;
+    }
+    return len;
+}
+
+int RawSaveCall(FileHandler *h, const wchar_t *path, const wchar_t *text)
+{
+    int r = 0;
+    QNP_TRY
+    {
+        r = h->save(path, text, h->user);
+    }
+    QNP_CATCH
+    {
+        r = 0;
+    }
+    return r;
+}
+
+wchar_t g_loadBuf[1 << 21]; // 2M 字符上限（静态数组，避免 __try 里带析构对象）
+} // namespace
+
+bool PluginsTryLoadText(const std::wstring &path, const std::vector<BYTE> &data, std::wstring *out)
+{
+    FileHandler *h = FindFileHandler(path);
+    if (!h || !h->load || !out)
+        return false;
+    int len = RawLoadCall(h, path.c_str(), data.empty() ? nullptr : data.data(), static_cast<int>(data.size()),
+                          g_loadBuf, static_cast<int>(sizeof(g_loadBuf) / sizeof(wchar_t)));
+    if (len <= 0)
+        return false;
+    if (len > static_cast<int>(sizeof(g_loadBuf) / sizeof(wchar_t)))
+        len = static_cast<int>(sizeof(g_loadBuf) / sizeof(wchar_t));
+    out->assign(g_loadBuf, static_cast<size_t>(len));
+    return true;
+}
+
+bool PluginsTrySaveText(const std::wstring &path, const std::wstring &text, bool *ok)
+{
+    FileHandler *h = FindFileHandler(path);
+    if (!h || !h->save)
+        return false;
+    const int r = RawSaveCall(h, path.c_str(), text.c_str());
+    if (ok)
+        *ok = r != 0;
+    return true;
 }
 

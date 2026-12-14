@@ -6,6 +6,7 @@
 
 #include <windows.h>
 #include <string>
+#include <vector>
 
 enum
 {
@@ -21,3 +22,7 @@ bool PluginsHandleCommand(UINT cmd);       // 插件菜单命令分发（40000+�
 void PluginsFireEvent(int ev, const std::wstring &path);
 bool PluginsHighlight(const wchar_t *langId, const std::wstring &token, COLORREF *out);
 int PluginsLoadedCount();
+
+// 文件处理扩展（4.3.0）：插件可按扩展名接管读取（原始字节 → 文本）和保存（文本 → 文件）。
+bool PluginsTryLoadText(const std::wstring &path, const std::vector<BYTE> &data, std::wstring *out);
+bool PluginsTrySaveText(const std::wstring &path, const std::wstring &text, bool *ok);

@@ -1,0 +1,7 @@
+cmake_minimum_required(VERSION 3.16)
+project(qnp_sample LANGUAGES CXX)
+set(CMAKE_CXX_STANDARD 17)
+add_library(qnp_sample SHARED sample.cpp)
+set_target_properties(qnp_sample PROPERTIES OUTPUT_NAME "sample" PREFIX "")
+target_compile_options(qnp_sample PRIVATE /W4 /WX /utf-8)
+target_compile_definitions(qnp_sample PRIVATE UNICODE _UNICODE)

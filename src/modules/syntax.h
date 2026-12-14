@@ -74,6 +74,23 @@ const LanguageDef *LanguageById(const wchar_t *id);
 int LanguageCount();
 const LanguageDef *LanguageByIndex(int index);
 
+// 插件注册语言（4.3.0）：字符串用逗号/换行分隔，flags 见下。
+// bit0 双引号字符串，bit1 单引号，bit2 反引号，bit3 三引号，bit4 # 预处理行。
+struct PluginLanguageSpec
+{
+    const wchar_t *id;
+    const wchar_t *display;
+    const wchar_t *extensions; // "foo,bar"
+    const wchar_t *keywords;
+    const wchar_t *types;
+    const wchar_t *literals;
+    const wchar_t *lineComment;
+    const wchar_t *blockStart;
+    const wchar_t *blockEnd;
+    int flags;
+};
+bool LanguageRegisterPlugin(const PluginLanguageSpec &spec);
+
 // Tokenize one logical line. stateIn is the block state at line start;
 // stateOut receives the block state at line end. Line must NOT contain
 // '\n' (the caller strips the newline). A trailing '\r' is allowed.

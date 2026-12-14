@@ -33,3 +33,4 @@ build_check/
 src/data/
 build_x86/
 plugins/*/build/
+plugins/*/build_v/
