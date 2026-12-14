@@ -129,6 +129,11 @@ static LRESULT CALLBACK WinProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
 {
     (void)hwnd;
     (void)lParam;
+    if (msg == WM_DESTROY)
+    {
+        g_panel = nullptr;
+        return 0;
+    }
     if (msg == WM_COMMAND)
     {
         if (LOWORD(wParam) == 100)

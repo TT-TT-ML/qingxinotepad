@@ -24,3 +24,4 @@ HWND PlugUiList(HWND parent, int id);
 
 HWND PlugUiChildWindow(const wchar_t *title, int w, int h);
 bool PlugUiSubclass(HWND hwnd, WNDPROC proc);
+void PlugUiRefresh();

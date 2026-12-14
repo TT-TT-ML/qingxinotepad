@@ -1,4 +1,4 @@
-# 晴溪notepad · Qingxi Notepad 4.3.0.202612_a
+# 晴溪notepad · Qingxi Notepad 4.3.1.202612_a
 
 轻量、原生的 Windows 文本 / 代码编辑器，用 C++17 + Win32 API 手写，**界面全部自绘**，不依赖 RichEdit / Qt / .NET，单文件 exe 无第三方运行时。
 
@@ -10,19 +10,19 @@ A lightweight native Windows text & code editor written in C++17 with the Win32 
 
 | 渠道 | 地址 |
 | --- | --- |
-| 官方下载中心 | <https://ttqx.cc.cd/d/> → 「晴溪notepad文本编辑器 / 4.3.0.202612_a」 |
-| 安装版直链 | <https://ttqx.cc.cd/d/get/%E6%99%B4%E6%BA%AAnotepad%E6%96%87%E6%9C%AC%E7%BC%96%E8%BE%91%E5%99%A8/4.3.0.202612_a/qingxinotepad_install.exe> |
-| 绿色版直链 | <https://ttqx.cc.cd/d/get/%E6%99%B4%E6%BA%AAnotepad%E6%96%87%E6%9C%AC%E7%BC%96%E8%BE%91%E5%99%A8/4.3.0.202612_a/qingxinotepad-portable-4.3.0.202612_a.zip> |
+| 官方下载中心 | <https://ttqx.cc.cd/d/> → 「晴溪notepad文本编辑器 / 4.3.1.202612_a」 |
+| 安装版直链 | <https://ttqx.cc.cd/d/get/%E6%99%B4%E6%BA%AAnotepad%E6%96%87%E6%9C%AC%E7%BC%96%E8%BE%91%E5%99%A8/4.3.1.202612_a/qingxinotepad_install.exe> |
+| 绿色版直链 | <https://ttqx.cc.cd/d/get/%E6%99%B4%E6%BA%AAnotepad%E6%96%87%E6%9C%AC%E7%BC%96%E8%BE%91%E5%99%A8/4.3.1.202612_a/qingxinotepad-portable-4.3.1.202612_a.zip> |
 | 源码 | 本仓库（`main` 分支） |
 
 - **安装版**：单个 `qingxinotepad_install.exe`，安装时可选要注册的文件关联扩展名。默认装到 `%LOCALAPPDATA%\qingxinotepad`，**所有用户配置都在安装目录的 `data\settings.ini`**（更新安装不覆盖 `data`、卸载也保留 `data`）。
-- **绿色版**：`qingxinotepad-portable-4.3.0.202612_a.zip` 解压后直接运行 `qingxinotepad.exe`，配置同样写在 exe 同目录的 `data\settings.ini`，不往系统里写任何东西。
+- **绿色版**：`qingxinotepad-portable-4.3.1.202612_a.zip` 解压后直接运行 `qingxinotepad.exe`，配置同样写在 exe 同目录的 `data\settings.ini`，不往系统里写任何东西。
 
 **各平台构建（每个大版本的第一版出全平台，其余版本只出 Windows x64）**
 
 | 目标 | 文件 | 说明 |
 | --- | --- | --- |
-| Windows x64 | `qingxinotepad_install.exe` / `qingxinotepad-portable-4.3.0.202612_a.zip` | MSVC 2026，静态 CRT，Win7+，官方主推 |
+| Windows x64 | `qingxinotepad_install.exe` / `qingxinotepad-portable-4.3.1.202612_a.zip` | MSVC 2026，静态 CRT，Win7+，官方主推 |
 | Windows x86 | `qingxinotepad-portable-4.3.0.202612_a-win32-x86.zip` | MSVC 2026 32 位，老机器 |
 | Windows x64（MinGW） | `qingxinotepad-portable-4.3.0.202612_a-mingw-x64.zip` | GCC 静态构建，不依赖 VC++ 运行库 |
 | Windows on ARM64 | `qingxinotepad-portable-4.3.0.202612_a-arm64.zip` | llvm-mingw clang 交叉编译，Windows on ARM |
@@ -88,7 +88,7 @@ A lightweight native Windows text & code editor written in C++17 with the Win32 
 - 模板是**程序内置**的纯文本，不联网；点 `创建` 后逐级建目录、写 UTF-8 文件，自动切到工程模式并把主文件打开（如 `src/main.cpp`）。
 - 目标文件夹已存在会先问一句「继续会覆盖同名文件」，确认后按文件覆盖，不会删除原有内容。
 
-**插件（4.1.0 起，4.3.0 扩成四类接口）**
+**插件（4.1.0 起，4.3.1 扩成四类接口）**
 - 程序目录 `plugins\` 下的 `*.dll` 启动时自动加载，导出 `QNP_PluginInit()` 即可；注册的菜单项挂在菜单栏最后的「插件」下，菜单底部显示已加载数量。
 - 基础 API：`QNP_AddMenuItem`（加命令）、`QNP_AddEventHook`（打开 / 保存 / 内容变化 / 切换标签）、`QNP_AddHighlight`（某语言某单词换色）、`QNP_InsertText`、`QNP_GetSelection`、`QNP_CurrentFile`、`QNP_Log`。
 - 语言扩展：`QNP_RegisterLanguage` 注册新语言（扩展名 / 关键字 / 注释 / 字符串规则），打开对应文件即用新语言高亮。
@@ -168,7 +168,7 @@ pwsh -File build_matrix.ps1 -Only arm64
 ### Windows 兼容性
 
 - `src/notepad.manifest` 内嵌为 RT_MANIFEST：声明 Win7/8/8.1/10/11 `supportedOS`、`longPathAware`、`asInvoker`、Common-Controls v6；MSVC 侧以 `/MANIFEST:NO` 关闭链接器自动清单，避免 CVT1100 资源重复。
-- `src/notepad.rc` 内嵌 `VERSIONINFO`（4.3.0.0）：资源管理器属性页可见 `Qingxi Notepad` 与版本号。
+- `src/notepad.rc` 内嵌 `VERSIONINFO`（4.3.1.0）：资源管理器属性页可见 `Qingxi Notepad` 与版本号。
 - DPI：`main.cpp` 运行时调用 `SetProcessDpiAwarenessContext(PER_MONITOR_AWARE_V2)`（Win10 1703+，旧系统自动回退），因此清单里不声明 `dpiAware`，避免冲突。
 - x86（32 位）用 MSVC `-A Win32`，ARM64 用 `F:\Qt\Tools\llvm-mingw2217_64` 的 clang 交叉编译（连同 `.rc` 资源一起编）；`F:\MinGW` 只有 x86_64 一套，只出 64 位 MinGW 包。
 
@@ -249,13 +249,21 @@ build_and_pack.ps1
 
 ## 版本历史
 
+### 4.3.1.202612_a
+- **插件 UI 套件修 bug**：面板状态（布局/内边距/列数）以前会随窗口销毁泄漏，现在在 `WM_NCDESTROY` 释放；主题切换时面板与控件不会立即重画，新增 `PlugUiRefresh()` 由 `ApplyTheme()` 调用，面板底色/文字色/列表底色同步刷新。
+- **网格布局重写**：以前每个控件按自己的原始高度算行数，行高互相不一致；改为先统计总数与最大高度，统一 `ceil(n/cols)` 行、等高单元格。
+- **控件命令误转发修复**：面板直接挂在主窗口上时，插件控件的 id 会被主窗口当菜单命令处理；现在只转发给确实挂了插件窗口过程的父窗口。
+- **按钮/文字在深色下消失修复**：自绘按钮改为显式选入控件字体并恢复；顺带把普通按钮改成自绘（跟随主题），浅/深色都不再出现白块。
+- **示例插件**：子窗口关闭时清空面板句柄，重新打开不再残留失效 HWND。
+- 版本号按规则顺延（分版本 +1），本轮只出 Windows x64 安装包与绿色包。
+
 ### 4.3.0.202612_a（里程碑）
 - **插件 API 体系化（四类扩展）**：
   - 语言扩展 `QNP_RegisterLanguage`：插件注册新语言（id、显示名、扩展名、关键字/类型/字面量表、行注释、块注释、字符串开关），打开对应扩展名文件即刻使用该语言的分词与高亮，扩展名冲突时插件优先。
   - 文件操作扩展 `QNP_AddFileHandler`：按扩展名接管读取（原始字节 → 文本）与保存（文本 → 写盘），自定义编码/加密/压缩格式可直接内嵌进编辑器。
   - UI 套件 `QNP_UiPanel` / `QNP_UiSetLayout` / `QNP_UiButton` / `QNP_UiLabel` / `QNP_UiEdit` / `QNP_UiCheck` / `QNP_UiCombo` / `QNP_UiList`：自绘面板 + 横排/竖排/网格三种布局，底色字体跟随主题与主界面，控件增删自动重排。
   - 子窗口 `QNP_CreateChildWindow` / `QNP_SubclassChildWindow`：插件自建浮动工具窗口并挂自己的窗口过程，面板自动铺满客户区，控件命令回到插件。
-  - `QNP_ApiVersion` 升到 3，`QNP_HostVersion` 返回 4.3.0；示例插件同步演示四类扩展（`.todo` 语言、`.qd` 倒序文本读写、面板 + 子窗口），说明见 `plugins\README.md`。
+  - `QNP_ApiVersion` 升到 3，`QNP_HostVersion` 返回 4.3.1；示例插件同步演示四类扩展（`.todo` 语言、`.qd` 倒序文本读写、面板 + 子窗口），说明见 `plugins\README.md`。
 - **语言表补全**：14 种译文补齐「编译环境」菜单项，MinGW 构建警告从 14 条降到 0。
 - **全平台出包**：Windows x64 / x86 / MinGW x64 / ARM64 四包 + x64 安装包。
 
