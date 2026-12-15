@@ -64,7 +64,9 @@ std::wstring g_curPath;
 #define QNP_CATCH catch (...)
 #endif
 
-const int kCmdBase = 40000;
+// 插件菜单命令 id 基址：必须避开主程序自己的 40xxx 命令区间（40001 起），
+// 否则插件第 2 项会顶掉「文件 → 新建」（Ctrl+N）。
+const int kCmdBase = 41000;
 
 void SafeMenuCall(void (*cb)(void *), void *user)
 {
@@ -110,7 +112,7 @@ extern "C" __declspec(dllexport) int QNP_ApiVersion()
 
 extern "C" __declspec(dllexport) const wchar_t *QNP_HostVersion()
 {
-    return L"4.3.0";
+    return L"4.4.0";
 }
 
 extern "C" __declspec(dllexport) void QNP_AddMenuItem(const wchar_t *text, void (*cb)(void *), void *user)
@@ -274,6 +276,10 @@ void RebuildPluginMenu(HWND mainWnd)
     HMENU root = GetMenu(mainWnd);
     if (!root)
         return;
+    // 切换模式/换语言时整份菜单会被重载并销毁，旧的插件子菜单句柄随之失效；
+    // 直接沿用会往新菜单里塞一个野指针，所以先校验一次。
+    if (g_pluginMenu && !IsMenu(g_pluginMenu))
+        g_pluginMenu = nullptr;
     if (!g_pluginMenu)
     {
         const wchar_t *title = UiIsChinese() ? L"插件" : L"Plugins";
@@ -342,8 +348,29 @@ void PluginsInit(HWND mainWnd)
 
 void PluginsRebuildMenu(HWND mainWnd)
 {
-    if (!g_menuItems.empty())
-        RebuildPluginMenu(mainWnd);
+    RebuildPluginMenu(mainWnd);
+}
+
+void PluginsRemoveMenu(HWND mainWnd)
+{
+    HMENU root = GetMenu(mainWnd);
+    if (!root)
+        return;
+    if (g_pluginMenu && IsMenu(g_pluginMenu))
+    {
+        const int n = GetMenuItemCount(root);
+        for (int i = 0; i < n; ++i)
+        {
+            if (GetSubMenu(root, i) == g_pluginMenu)
+            {
+                DeleteMenu(root, static_cast<UINT>(i), MF_BYPOSITION);
+                break;
+            }
+        }
+        DestroyMenu(g_pluginMenu);
+    }
+    g_pluginMenu = nullptr;
+    DrawMenuBar(mainWnd);
 }
 
 bool PluginsHandleCommand(UINT cmd)

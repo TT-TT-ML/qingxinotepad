@@ -65,6 +65,36 @@ static void ApplyCheckMarks(HWND main)
     CheckMenuItem(root, IDM_MODE_DEV, MF_BYCOMMAND | (g_dev ? MF_CHECKED : MF_UNCHECKED));
 }
 
+// 判断某个一级菜单是否是编程类菜单：不看固定下标，也不看绝对第一项。
+// 「生成」菜单是运行时重建的，开头可能是分隔线，所以先跳过分隔线取第一项命令 id；
+// 只认这几个编程菜单的首项，避免把含 40130~40197 命令的「编辑」子项误判。
+static bool IsDeveloperPopup(HMENU sub)
+{
+    if (!sub)
+        return false;
+    const int n = GetMenuItemCount(sub);
+    for (int i = 0; i < n; ++i)
+    {
+        const int id = GetMenuItemID(sub, i);
+        if (id == 0)
+            continue;
+        switch (id)
+        {
+        case IDM_BUILD_COMPILE:    // 编译
+        case IDM_VIEW_CONSOLE:     // 控制台
+        case IDM_PROJECT_OPEN:     // 工程
+        case IDM_BUILD_SOLUTION:   // 生成
+        case IDM_ENV_SNIPPETS:     // 环境
+            return true;
+        default:
+            break;
+        }
+        // 插件菜单（命令 id 从 41000 起）
+        return id >= 41000 && id < 41500;
+    }
+    return false;
+}
+
 static void HideDeveloperMenus(HWND main)
 {
     HMENU root = GetMenu(main);
@@ -78,14 +108,19 @@ static void HideDeveloperMenus(HWND main)
             DeleteMenu(file, id, MF_BYCOMMAND);
     }
 
-    // 从后往前删：插件菜单（最后一项，可能不存在）→ 环境 → Build → Project → Console → Compile
+    // 按内容识别并删除编程相关的一级菜单，不依赖固定下标：
+    // 重复调用、或菜单项顺序变化时都不会误删「模式」菜单。
     for (int i = GetMenuItemCount(root) - 1; i >= 0; --i)
     {
-        if (i >= 12 || (i >= 6 && i <= 10))
-        {
-            if (GetSubMenu(root, i))
-                DeleteMenu(root, i, MF_BYPOSITION);
-        }
+        HMENU sub = GetSubMenu(root, i);
+        if (IsDeveloperPopup(sub))
+            DeleteMenu(root, i, MF_BYPOSITION);
+    }
+    // 编程菜单删掉后，两边的分隔线会留在菜单栏上，收尾清掉一级菜单里的分隔线。
+    for (int i = GetMenuItemCount(root) - 1; i >= 0; --i)
+    {
+        if (GetMenuItemID(root, i) == 0 && !GetSubMenu(root, i))
+            DeleteMenu(root, i, MF_BYPOSITION);
     }
     DrawMenuBar(main);
 }
@@ -105,7 +140,10 @@ static void ReloadFullMenu(HWND main)
     PluginsRebuildMenu(main);
     ProjectSetModeVisible(g_dev);
     if (!g_dev)
+    {
         HideDeveloperMenus(main);
+        PluginsRemoveMenu(main);
+    }
     ApplyCheckMarks(main);
     MenuSkinApplyAll(main);
     DrawMenuBar(main);
@@ -121,6 +159,7 @@ static void ApplyMode(HWND main)
             ConsoleClose();
         ProjectSetModeVisible(false);
         HideDeveloperMenus(main);
+        PluginsRemoveMenu(main);
         MenuSkinApplyAll(main);
         DrawMenuBar(main);
         ApplyCheckMarks(main);

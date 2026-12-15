@@ -22,7 +22,7 @@ auto log        = (void (*)(const wchar_t*))                               GetPr
 auto hostVer    = (const wchar_t *(*)())                                   GetProcAddress(host, "QNP_HostVersion");
 ```
 
-菜单命令 id 从 40000 起按注册顺序分配，不需要插件自己管。
+菜单命令 id 从 41000 起按注册顺序分配，不需要插件自己管。
 
 ## 语言扩展（4.3.0）
 

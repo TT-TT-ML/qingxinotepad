@@ -19,6 +19,7 @@ enum
 
 void PluginsInit(HWND mainWnd);            // 扫描 plugins 文件夹并加载，建“插件”菜单
 void PluginsRebuildMenu(HWND mainWnd);     // 菜单被重建后重新挂上插件菜单
+void PluginsRemoveMenu(HWND mainWnd);      // 记事本模式：临时摘掉插件菜单（插件仍加载）
 bool PluginsHandleCommand(UINT cmd);       // 插件菜单命令分发（40000+）
 void PluginsFireEvent(int ev, const std::wstring &path);
 bool PluginsHighlight(const wchar_t *langId, const std::wstring &token, COLORREF *out);
