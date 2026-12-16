@@ -14,6 +14,7 @@
 */
 
 #include "file.h"
+#include "binaryview.h"
 #include "core/globals.h"
 #include "lang/lang.h"
 #include "editor.h"
@@ -278,6 +279,19 @@ void LoadFile(const std::wstring &path)
     if (read < size)
         data.resize(read);
     auto [enc, le] = DetectEncoding(data);
+    // 内容识别二进制（不看扩展名）；模式菜单里开了三栏视图时，普通文件也走三栏。
+    if (BinaryLooksBinary(data) || BinaryThreePaneEnabled())
+    {
+        BinaryOpenMode mode = BinaryOpenMode::Text;
+        if (BinaryLooksBinary(data))
+        {
+            if (!BinaryAskOpenMode(g_hwndMain, path, &mode))
+                return;
+        }
+        BinaryShowWindow(g_hwndMain, path, data, mode);
+        AddRecentFile(path);
+        return;
+    }
     std::wstring text;
     if (!PluginsTryLoadText(path, data, &text))
         text = DecodeText(data, enc);

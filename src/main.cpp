@@ -17,6 +17,7 @@
 #include "modules/editor.h"
 #include "modules/codeeditor.h"
 #include "modules/file.h"
+#include "modules/binaryview.h"
 #include "modules/ui.h"
 #include "modules/background.h"
 #include "modules/dialog.h"
@@ -396,6 +397,16 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
         case IDM_MODE_DEV:
             ModeSetDeveloper(hwnd, true);
             break;
+        case IDM_MODE_BIN3:
+        {
+            const bool on = !BinaryThreePaneEnabled();
+            BinarySetThreePaneEnabled(on);
+            CheckMenuItem(GetMenu(hwnd), IDM_MODE_BIN3, MF_BYCOMMAND | (on ? MF_CHECKED : MF_UNCHECKED));
+            MessageBoxW(hwnd, on ? L"已开启：以后打开普通文件也走「字符串 / ASCII / Unicode」三栏视图。\n二进制文件仍然会先询问打开方式。"
+                              : L"已关闭三栏视图，普通文件按原来的方式打开。",
+                        L"模式", MB_ICONINFORMATION);
+            break;
+        }
         case IDM_FILE_NEW:
             FileNew();
             break;

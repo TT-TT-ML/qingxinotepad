@@ -1,4 +1,4 @@
-# 晴溪notepad · Qingxi Notepad 4.5.0.202612_a
+# 晴溪notepad · Qingxi Notepad 4.6.0.202612_a
 
 轻量、原生的 Windows 文本 / 代码编辑器，用 C++17 + Win32 API 手写，**界面全部自绘**，不依赖 RichEdit / Qt / .NET，单文件 exe 无第三方运行时。
 
@@ -10,19 +10,19 @@ A lightweight native Windows text & code editor written in C++17 with the Win32 
 
 | 渠道 | 地址 |
 | --- | --- |
-| 官方下载中心 | <https://ttqx.cc.cd/d/> → 「晴溪notepad文本编辑器 / 4.5.0.202612_a」 |
-| 安装版直链 | <https://ttqx.cc.cd/d/get/%E6%99%B4%E6%BA%AAnotepad%E6%96%87%E6%9C%AC%E7%BC%96%E8%BE%91%E5%99%A8/4.5.0.202612_a/qingxinotepad_install.exe> |
-| 绿色版直链 | <https://ttqx.cc.cd/d/get/%E6%99%B4%E6%BA%AAnotepad%E6%96%87%E6%9C%AC%E7%BC%96%E8%BE%91%E5%99%A8/4.5.0.202612_a/qingxinotepad-portable-4.5.0.202612_a.zip> |
+| 官方下载中心 | <https://ttqx.cc.cd/d/> → 「晴溪notepad文本编辑器 / 4.6.0.202612_a」 |
+| 安装版直链 | <https://ttqx.cc.cd/d/get/%E6%99%B4%E6%BA%AAnotepad%E6%96%87%E6%9C%AC%E7%BC%96%E8%BE%91%E5%99%A8/4.6.0.202612_a/qingxinotepad_install.exe> |
+| 绿色版直链 | <https://ttqx.cc.cd/d/get/%E6%99%B4%E6%BA%AAnotepad%E6%96%87%E6%9C%AC%E7%BC%96%E8%BE%91%E5%99%A8/4.6.0.202612_a/qingxinotepad-portable-4.6.0.202612_a.zip> |
 | 源码 | 本仓库（`main` 分支） |
 
 - **安装版**：单个 `qingxinotepad_install.exe`，安装时可选要注册的文件关联扩展名。默认装到 `%LOCALAPPDATA%\qingxinotepad`，**所有用户配置都在安装目录的 `data\settings.ini`**（更新安装不覆盖 `data`、卸载也保留 `data`）。
-- **绿色版**：`qingxinotepad-portable-4.5.0.202612_a.zip` 解压后直接运行 `qingxinotepad.exe`，配置同样写在 exe 同目录的 `data\settings.ini`，不往系统里写任何东西。
+- **绿色版**：`qingxinotepad-portable-4.6.0.202612_a.zip` 解压后直接运行 `qingxinotepad.exe`，配置同样写在 exe 同目录的 `data\settings.ini`，不往系统里写任何东西。
 
 **各平台构建（每个大版本的第一版出全平台，其余版本只出 Windows x64）**
 
 | 目标 | 文件 | 说明 |
 | --- | --- | --- |
-| Windows x64 | `qingxinotepad_install.exe` / `qingxinotepad-portable-4.5.0.202612_a.zip` | MSVC 2026，静态 CRT，Win7+，官方主推 |
+| Windows x64 | `qingxinotepad_install.exe` / `qingxinotepad-portable-4.6.0.202612_a.zip` | MSVC 2026，静态 CRT，Win7+，官方主推 |
 | Windows x86 | `qingxinotepad-portable-4.3.0.202612_a-win32-x86.zip` | MSVC 2026 32 位，老机器 |
 | Windows x64（MinGW） | `qingxinotepad-portable-4.3.0.202612_a-mingw-x64.zip` | GCC 静态构建，不依赖 VC++ 运行库 |
 | Windows on ARM64 | `qingxinotepad-portable-4.3.0.202612_a-arm64.zip` | llvm-mingw clang 交叉编译，Windows on ARM |
@@ -253,6 +253,13 @@ build_and_pack.ps1
 ```
 
 ## 版本历史
+
+### 4.6.0.202612_a
+- **二进制文件识别（按内容，不看后缀）**：打开文件时统计不可见字符（控制符、DEL、C1 控制区）占比，超过 20% 就判定为二进制；带 UTF-16 BOM 的文件仍按文本处理。判定为二进制后会弹窗询问：「是」十六进制字符串、「否」二进制字符串（0/1）、「取消」不打开。
+- **二进制三栏视图**：独立窗口，分「字符串 / ASCII / Unicode」三栏。字符串栏可编辑（十六进制或 0/1），改动后 ASCII 与 Unicode 两栏实时刷新；超过 256 KB 只预览不编辑，保存时按原始字节处理，避免截断误存。
+- **保存方式四选一**：写入原文件 / 导出 `.0x` / 导出 `.0b` / 导出并写入原文件（导出文件名在原文件名后接扩展名）。
+- **模式菜单新增「Binary Three-Pane View」**：打开后普通文本文件也按三栏视图打开（字符串栏显示文本，ASCII 与 Unicode 按字节解释），关闭即恢复原来的编辑方式；开关记在 `data\settings.ini`。
+- 版本号按规则顺延（新增功能，小版本 +1）。
 
 ### 4.5.0.202612_a
 - **开发库自动接入工程**：工程面板顶部构建条新增「开发库」按钮，打开库列表；库下载并自动构建成功后，会把成品直接接进当前打开的工程，不用再手动抄路径。
