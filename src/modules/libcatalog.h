@@ -54,6 +54,12 @@ std::wstring LibArtifactDir();
 bool LibBuildArtifacts(const std::wstring &srcDir, const std::wstring &name,
                        const std::wstring &version, std::wstring &outDir, std::wstring &err);
 
+// 把 bin\bin_lib 里已经构建好的库接进工程：
+//   CMake 工程  → 生成 qingxi_libs.cmake（include 目录 + 库文件）并在 CMakeLists.txt 里 include；
+//   MSBuild 工程 → 生成 Directory.Build.props（附加包含目录 / 库目录 / 依赖）。
+// 返回是否找到了可配置的工程，msg 回传具体做了什么。
+bool LibAutoConfigureProject(const std::wstring &projectRoot, std::wstring &msg);
+
 // 上次拉取记录：名字、版本、时间（MM-DD HH:MM）、结果说明（成品目录或失败原因）。
 struct LibPullRecord
 {

@@ -1,4 +1,5 @@
 #include "project.h"
+#include "libwindow.h"
 #include "core/globals.h"
 #include "core/storage.h"
 #include "lang/lang.h"
@@ -1090,8 +1091,9 @@ const int kGitCommit = 3305;
 const int kGitPush = 3306;
 const int kGitPull = 3307;
 const int kGitBind = 3308;
+const int kGitLib = 3309;
 
-HWND g_gitBtns[8] = {};
+HWND g_gitBtns[9] = {};
 
 std::wstring FindGitExe()
 {
@@ -1411,12 +1413,13 @@ void AddGitButtons(HWND panel)
     {
         int id;
         const wchar_t *text;
-    } items[8] = {
+    } items[9] = {
         {kGitSup, L"补充文件"}, {kGitInit, L"初始化"}, {kGitStatus, L"状态"}, {kGitLog, L"日志"},
         {kGitCommit, L"提交"}, {kGitPush, L"推送"}, {kGitPull, L"拉取"}, {kGitBind, L"绑定账号"},
+        {kGitLib, L"开发库"},
     };
     HFONT f = UiFont();
-    for (int i = 0; i < 8; ++i)
+    for (int i = 0; i < 9; ++i)
     {
         int row = i / 4;
         int col = i % 4;
@@ -1431,7 +1434,7 @@ void AddGitButtons(HWND panel)
 void LayoutGitButtons(HWND, int width, int top)
 {
     const int bw = (std::max)(40, (width - 12) / 4 - 2);
-    for (int i = 0; i < 8; ++i)
+    for (int i = 0; i < 9; ++i)
     {
         if (!g_gitBtns[i])
             continue;
@@ -1442,11 +1445,16 @@ void LayoutGitButtons(HWND, int width, int top)
 
 bool GitToolCommand(HWND hwnd, int id)
 {
-    if (id < kGitSup || id > kGitBind)
+    if (id < kGitSup || id > kGitLib)
         return false;
     if (g_root.empty())
         return true;
     const std::wstring root = g_root;
+    if (id == kGitLib)
+    {
+        ShowLibraryWindow(GetAncestor(hwnd, GA_ROOT));
+        return true;
+    }
     if (id == kGitSup)
     {
         SupplementProjectFiles(hwnd);

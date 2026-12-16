@@ -10,6 +10,7 @@
 #include "libcatalog.h"
 #include "libsource.h"
 #include "netlib.h"
+#include "project.h"
 #include "theme.h"
 #include "textfit.h"
 
@@ -36,6 +37,7 @@ const int kIdSearch = 2004;
 const int kIdList = 2005;
 const int kIdDownload = 2006;
 const int kIdOpenDir = 2007;
+const int kIdApply = 2008;
 const UINT kEmSetCueBanner = 0x1501;
 
 const UINT kMsgList = WM_APP + 100;      // wParam = lang, result in state
@@ -73,6 +75,7 @@ struct LibState
     HWND hBtnProbe = nullptr;
     HWND hBtnDown = nullptr;
     HWND hBtnOpen = nullptr;
+HWND hBtnApply = nullptr;
     HFONT uiFont = nullptr;
     HFONT boldFont = nullptr;
     HFONT smallFont = nullptr;
@@ -243,6 +246,9 @@ void LayoutChildren(HWND hwnd, LibState *st)
     if (st->hBtnOpen)
         MoveWindow(st->hBtnOpen, bx, footY + 10, 96, 28, TRUE);
     bx -= 8 + 96;
+    if (st->hBtnApply)
+        MoveWindow(st->hBtnApply, bx, footY + 10, 110, 28, TRUE);
+    bx -= 8 + 110;
     if (st->hBtnDown)
         MoveWindow(st->hBtnDown, bx, footY + 10, 96, 28, TRUE);
 
@@ -810,6 +816,17 @@ void StartDownload(HWND target, LibLang lang, LibEntry entry)
                                                    (entry.version.empty() ? std::wstring(L"latest")
                                                                           : entry.version));
                             LogLib(L"build ok: " + boutDir);
+                            // 自动配置：当前开着工程时，把成品接进工程的包含/库路径
+                            const std::wstring prj = ProjectRootPath();
+                            if (!prj.empty())
+                            {
+                                std::wstring cmsg;
+                                if (LibAutoConfigureProject(prj, cmsg))
+                                {
+                                    msg += L"\n" + cmsg;
+                                    LogLib(L"autoconfig: " + cmsg);
+                                }
+                            }
                         }
                         else
                         {
@@ -937,10 +954,14 @@ LRESULT CALLBACK LibProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
         st->hBtnOpen = CreateWindowExW(0, L"BUTTON", L"打开目录", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
                                        0, 0, 10, 10, hwnd, reinterpret_cast<HMENU>(static_cast<INT_PTR>(kIdOpenDir)),
                                        GetModuleHandleW(nullptr), nullptr);
+        st->hBtnApply = CreateWindowExW(0, L"BUTTON", L"配置到工程", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
+                                        0, 0, 10, 10, hwnd, reinterpret_cast<HMENU>(static_cast<INT_PTR>(kIdApply)),
+                                        GetModuleHandleW(nullptr), nullptr);
 
         SendMessageW(st->hRadCpp, BM_SETCHECK, BST_CHECKED, 0);
 
-        for (HWND child : {st->hRadCpp, st->hRadPy, st->hBtnProbe, st->hSearch, st->hBtnDown, st->hBtnOpen})
+        for (HWND child : {st->hRadCpp, st->hRadPy, st->hBtnProbe, st->hSearch, st->hBtnDown, st->hBtnOpen,
+                           st->hBtnApply})
             SendMessageW(child, WM_SETFONT, reinterpret_cast<WPARAM>(st->uiFont), TRUE);
 
         LayoutChildren(hwnd, st);
@@ -1050,6 +1071,23 @@ LRESULT CALLBACK LibProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
         if (id == kIdDownload && code == BN_CLICKED)
         {
             DownloadSelection(st);
+            return 0;
+        }
+        if (id == kIdApply && code == BN_CLICKED)
+        {
+            const std::wstring prj = ProjectRootPath();
+            if (prj.empty())
+            {
+                MessageBoxW(hwnd, L"当前没有打开工程。\n先用「文件 → 打开项目」打开工程，再点这里。",
+                            L"配置到工程", MB_ICONINFORMATION);
+                return 0;
+            }
+            std::wstring cmsg;
+            const bool ok = LibAutoConfigureProject(prj, cmsg);
+            MessageBoxW(hwnd, cmsg.c_str(), L"配置到工程",
+                        ok ? MB_ICONINFORMATION : MB_ICONWARNING);
+            if (ok)
+                PostStatus(hwnd, cmsg);
             return 0;
         }
         if (id == kIdOpenDir && code == BN_CLICKED)
