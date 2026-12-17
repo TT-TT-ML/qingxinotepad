@@ -203,6 +203,53 @@ bool ParseBits(const std::wstring &text, std::vector<BYTE> &out)
     return true;
 }
 
+std::wstring ReadPaneText(HWND pane)
+{
+    const int len = GetWindowTextLengthW(pane);
+    if (len <= 0)
+        return std::wstring();
+    std::wstring t(static_cast<size_t>(len) + 1, L'\0');
+    GetWindowTextW(pane, &t[0], len + 1);
+    t.resize(static_cast<size_t>(len));
+    return t;
+}
+
+// ASCII 栏：每个可见字符回到一个字节；换行只是排版，忽略
+void EncodeAscii(const std::wstring &text, std::vector<BYTE> &out)
+{
+    out.clear();
+    for (wchar_t c : text)
+    {
+        if (c == L'\r' || c == L'\n')
+            continue;
+        out.push_back(static_cast<BYTE>(c <= 0xFF ? c : L'?'));
+    }
+}
+
+// Unicode 栏：按 UTF-16LE 编码回字节
+void EncodeUnicode(const std::wstring &text, std::vector<BYTE> &out)
+{
+    out.clear();
+    for (wchar_t c : text)
+    {
+        out.push_back(static_cast<BYTE>(c & 0xFF));
+        out.push_back(static_cast<BYTE>((c >> 8) & 0xFF));
+    }
+}
+
+// 原文栏：按 UTF-8 编码回字节
+void EncodeUtf8(const std::wstring &text, std::vector<BYTE> &out)
+{
+    out.clear();
+    std::string u = ToUtf8(text);
+    out.assign(u.begin(), u.end());
+}
+
+std::wstring BuildRaw(const std::vector<BYTE> &data, size_t limit)
+{
+    return FromUtf8(data, 0, (std::min)(data.size(), limit));
+}
+
 /* ---------- 窗口状态 ---------- */
 
 struct Viewer
@@ -215,6 +262,8 @@ struct Viewer
     HWND asciiPane = nullptr;
     HWND uniLabel = nullptr;
     HWND uniPane = nullptr;
+    HWND rawLabel = nullptr;
+    HWND rawPane = nullptr;
     HWND status = nullptr;
     HWND btnSave = nullptr;
     HWND btnClose = nullptr;
@@ -225,6 +274,8 @@ struct Viewer
     bool dirty = false;
     bool loading = false;
     bool truncated = false;
+    HWND pendingEdit = nullptr;
+    bool pendingPosted = false;
 };
 
 const int kIdSave = 40001;
@@ -254,43 +305,62 @@ void SetPaneText(Viewer *v, HWND pane, const std::wstring &text)
     v->loading = false;
 }
 
-void RefreshPanes(Viewer *v)
+std::wstring StrPaneText(const Viewer *v, const std::vector<BYTE> &bytes)
 {
-    const std::wstring main = [&]()
-    {
-        const int len = GetWindowTextLengthW(v->strPane);
-        std::wstring t(static_cast<size_t>(len) + 1, L'\0');
-        if (len > 0)
-        {
-            GetWindowTextW(v->strPane, &t[0], len + 1);
-            t.resize(static_cast<size_t>(len));
-        }
-        else
-            t.clear();
-        return t;
-    }();
-
-    std::vector<BYTE> bytes;
+    if (v->mode == BinaryOpenMode::Bits)
+        return BuildBits(bytes, kDisplayLimit, nullptr);
     if (v->mode == BinaryOpenMode::Hex)
-        ParseHex(main, bytes);
-    else if (v->mode == BinaryOpenMode::Bits)
-        ParseBits(main, bytes);
-    else
-    {
-        std::string u = ToUtf8(main);
-        bytes.assign(u.begin(), u.end());
-    }
-    if (bytes.empty() && !v->data.empty())
-        bytes = v->data; // 空面板不把 ASCII/Unicode 清空
+        return BuildHex(bytes, kDisplayLimit, nullptr);
+    return BuildRaw(bytes, kDisplayLimit);
+}
 
-    SetPaneText(v, v->asciiPane, BuildAscii(bytes, kDisplayLimit));
-    SetPaneText(v, v->uniPane, BuildUnicode(bytes, kDisplayLimit));
-
+// source 为触发编辑的栏；其余三栏按最新字节重刷（不动 source，避免打断光标）
+void RefreshPanes(Viewer *v, HWND source)
+{
     wchar_t status[256] = {};
     _snwprintf_s(status, _countof(status), _TRUNCATE, L"%s · %llu 字节 · %s%s",
                  v->path.c_str(), static_cast<unsigned long long>(v->data.size()), ModeName(v->mode).c_str(),
                  v->truncated ? L" · 仅预览前 256 KB" : L"");
     SetWindowTextW(v->status, status);
+
+    if (source != v->strPane && v->mode != BinaryOpenMode::Text)
+        SetPaneText(v, v->strPane, StrPaneText(v, v->data));
+    if (source != v->strPane && v->mode == BinaryOpenMode::Text)
+        SetPaneText(v, v->strPane, BuildRaw(v->data, kDisplayLimit));
+    if (source != v->asciiPane)
+        SetPaneText(v, v->asciiPane, BuildAscii(v->data, kDisplayLimit));
+    if (source != v->uniPane)
+        SetPaneText(v, v->uniPane, BuildUnicode(v->data, kDisplayLimit));
+    if (source != v->rawPane)
+        SetPaneText(v, v->rawPane, BuildRaw(v->data, kDisplayLimit));
+}
+
+void ApplyPaneEdit(Viewer *v, HWND source)
+{
+    if (v->truncated || v->loading)
+        return;
+    const std::wstring text = ReadPaneText(source);
+    std::vector<BYTE> bytes;
+    if (source == v->strPane)
+    {
+        if (v->mode == BinaryOpenMode::Hex)
+            ParseHex(text, bytes);
+        else if (v->mode == BinaryOpenMode::Bits)
+            ParseBits(text, bytes);
+        else
+            EncodeUtf8(text, bytes);
+    }
+    else if (source == v->asciiPane)
+        EncodeAscii(text, bytes);
+    else if (source == v->uniPane)
+        EncodeUnicode(text, bytes);
+    else
+        EncodeUtf8(text, bytes);
+
+    v->data = bytes;
+    v->dirty = true;
+    RefreshPanes(v, source);
+    SetWindowTextW(v->hwnd, (L"二进制视图 * - " + v->path).c_str());
 }
 
 /* ---------- 保存 ---------- */
@@ -400,41 +470,8 @@ int AskSaveChoice(HWND owner)
 
 void DoSave(Viewer *v)
 {
-    // 原始字节：截断预览时直接沿用原数据
-    std::vector<BYTE> bytes;
-    if (v->truncated)
-        bytes = v->data;
-    else if (v->mode == BinaryOpenMode::Hex)
-        ParseHex([&]()
-                 {
-                     wchar_t *p = nullptr;
-                     const int len = GetWindowTextLengthW(v->strPane);
-                     std::wstring t(static_cast<size_t>(len) + 1, L'\0');
-                     GetWindowTextW(v->strPane, &t[0], len + 1);
-                     (void)p;
-                     t.resize(static_cast<size_t>(len));
-                     return t;
-                 }(),
-                 bytes);
-    else if (v->mode == BinaryOpenMode::Bits)
-        ParseBits([&]()
-                  {
-                      const int len = GetWindowTextLengthW(v->strPane);
-                      std::wstring t(static_cast<size_t>(len) + 1, L'\0');
-                      GetWindowTextW(v->strPane, &t[0], len + 1);
-                      t.resize(static_cast<size_t>(len));
-                      return t;
-                  }(),
-                  bytes);
-    else
-    {
-        const int len = GetWindowTextLengthW(v->strPane);
-        std::wstring t(static_cast<size_t>(len) + 1, L'\0');
-        GetWindowTextW(v->strPane, &t[0], len + 1);
-        t.resize(static_cast<size_t>(len));
-        std::string u = ToUtf8(t);
-        bytes.assign(u.begin(), u.end());
-    }
+    // 每次编辑都会把字节写回 v->data，这里直接取用（截断预览时也保持原字节）
+    std::vector<BYTE> bytes = v->data;
 
     const int choice = AskSaveChoice(v->hwnd);
     if (choice == 0)
@@ -497,16 +534,18 @@ void Layout(Viewer *v)
     const int statusY = btnY - statusH - 4;
     const int paneBottom = statusY - 4;
 
-    const int colW = (w - pad * 4) / 3;
+    const int colW = (w - pad * 5) / 4;
 
     MoveWindow(v->strLabel, pad, paneTop, colW, labelH, TRUE);
     MoveWindow(v->asciiLabel, pad * 2 + colW, paneTop, colW, labelH, TRUE);
     MoveWindow(v->uniLabel, pad * 3 + colW * 2, paneTop, colW, labelH, TRUE);
+    MoveWindow(v->rawLabel, pad * 4 + colW * 3, paneTop, colW, labelH, TRUE);
     const int editTop = paneTop + labelH + 2;
     const int editH = paneBottom - editTop;
     MoveWindow(v->strPane, pad, editTop, colW, editH, TRUE);
     MoveWindow(v->asciiPane, pad * 2 + colW, editTop, colW, editH, TRUE);
     MoveWindow(v->uniPane, pad * 3 + colW * 2, editTop, colW, editH, TRUE);
+    MoveWindow(v->rawPane, pad * 4 + colW * 3, editTop, colW, editH, TRUE);
 
     MoveWindow(v->status, pad, statusY, w - pad * 2, statusH, TRUE);
     MoveWindow(v->btnSave, w - pad - 96, btnY, 92, 28, TRUE);
@@ -531,14 +570,31 @@ LRESULT CALLBACK ViewerProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             SendMessageW(hwnd, WM_CLOSE, 0, 0);
             return 0;
         }
-        if (HIWORD(wp) == EN_CHANGE && reinterpret_cast<HWND>(lp) == v->strPane && !v->loading)
+        if (HIWORD(wp) == EN_CHANGE && !v->loading)
         {
-            v->dirty = true;
-            RefreshPanes(v);
-            SetWindowTextW(hwnd, (L"二进制视图 * - " + v->path).c_str());
-            return 0;
+            HWND h = reinterpret_cast<HWND>(lp);
+            if (h == v->strPane || h == v->asciiPane || h == v->uniPane || h == v->rawPane)
+            {
+                // EN_CHANGE 可能早于控件文本更新，投递到消息队列里再读
+                v->pendingEdit = h;
+                if (!v->pendingPosted)
+                {
+                    v->pendingPosted = true;
+                    PostMessageW(hwnd, WM_APP + 1, 0, 0);
+                }
+                return 0;
+            }
         }
         break;
+    case WM_APP + 1:
+        if (v && v->pendingEdit)
+        {
+            v->pendingPosted = false;
+            HWND src = v->pendingEdit;
+            v->pendingEdit = nullptr;
+            ApplyPaneEdit(v, src);
+        }
+        return 0;
     case WM_SIZE:
         if (v)
             Layout(v);
@@ -625,6 +681,7 @@ bool BinaryAskOpenMode(HWND owner, const std::wstring &path, BinaryOpenMode *mod
 
 void BinaryShowWindow(HWND owner, const std::wstring &path, std::vector<BYTE> data, BinaryOpenMode mode)
 {
+
     static bool registered = false;
     if (!registered)
     {
@@ -640,7 +697,7 @@ void BinaryShowWindow(HWND owner, const std::wstring &path, std::vector<BYTE> da
     }
 
     HWND hwnd = CreateWindowExW(WS_EX_APPWINDOW, L"QingxiBinaryView", L"二进制视图",
-                                WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, CW_USEDEFAULT, CW_USEDEFAULT, 1040,
+                                WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, CW_USEDEFAULT, CW_USEDEFAULT, 1280,
                                 660, owner, nullptr, GetModuleHandleW(nullptr), nullptr);
     if (!hwnd)
         return;
@@ -665,17 +722,19 @@ void BinaryShowWindow(HWND owner, const std::wstring &path, std::vector<BYTE> da
                                     nullptr, GetModuleHandleW(nullptr), nullptr);
     v->uniLabel = CreateWindowExW(0, L"STATIC", L"Unicode（UTF-16LE 解释）", WS_CHILD | WS_VISIBLE,
                                   0, 0, 10, 10, hwnd, nullptr, GetModuleHandleW(nullptr), nullptr);
+    v->rawLabel = CreateWindowExW(0, L"STATIC", L"原文（UTF-8 解释）", WS_CHILD | WS_VISIBLE,
+                                  0, 0, 10, 10, hwnd, nullptr, GetModuleHandleW(nullptr), nullptr);
 
     const DWORD editStyle = WS_CHILD | WS_VISIBLE | WS_VSCROLL | WS_HSCROLL | ES_MULTILINE | ES_AUTOVSCROLL |
                             ES_AUTOHSCROLL | ES_WANTRETURN;
     v->strPane = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"", editStyle, 0, 0, 10, 10, hwnd,
                                  reinterpret_cast<HMENU>(static_cast<INT_PTR>(100)), nullptr, nullptr);
-    v->asciiPane = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"",
-                                   editStyle | ES_READONLY, 0, 0, 10, 10, hwnd,
+    v->asciiPane = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"", editStyle, 0, 0, 10, 10, hwnd,
                                    reinterpret_cast<HMENU>(static_cast<INT_PTR>(101)), nullptr, nullptr);
-    v->uniPane = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"",
-                                 editStyle | ES_READONLY, 0, 0, 10, 10, hwnd,
+    v->uniPane = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"", editStyle, 0, 0, 10, 10, hwnd,
                                  reinterpret_cast<HMENU>(static_cast<INT_PTR>(102)), nullptr, nullptr);
+    v->rawPane = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"", editStyle, 0, 0, 10, 10, hwnd,
+                                 reinterpret_cast<HMENU>(static_cast<INT_PTR>(103)), nullptr, nullptr);
     v->status = CreateWindowExW(0, L"STATIC", L"", WS_CHILD | WS_VISIBLE | SS_PATHELLIPSIS, 0, 0, 10, 10,
                                 hwnd, nullptr, GetModuleHandleW(nullptr), nullptr);
     v->btnSave = CreateWindowExW(0, L"BUTTON", L"保存", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON, 0, 0, 10, 10,
@@ -683,19 +742,17 @@ void BinaryShowWindow(HWND owner, const std::wstring &path, std::vector<BYTE> da
     v->btnClose = CreateWindowExW(0, L"BUTTON", L"关闭", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON, 0, 0, 10, 10,
                                   hwnd, reinterpret_cast<HMENU>(static_cast<INT_PTR>(kIdClose)), nullptr, nullptr);
 
-    for (HWND c : {v->title, v->strLabel, v->asciiLabel, v->uniLabel, v->strPane, v->asciiPane, v->uniPane,
-                   v->status, v->btnSave, v->btnClose})
+    for (HWND c : {v->title, v->strLabel, v->asciiLabel, v->uniLabel, v->rawLabel, v->strPane, v->asciiPane,
+                   v->uniPane, v->rawPane, v->status, v->btnSave, v->btnClose})
         SendMessageW(c, WM_SETFONT, reinterpret_cast<WPARAM>(v->font), TRUE);
 
     v->truncated = v->data.size() > kDisplayLimit;
     if (v->truncated)
-        SendMessageW(v->strPane, EM_SETREADONLY, TRUE, 0);
-    SetPaneText(v, v->strPane,
-                mode == BinaryOpenMode::Bits ? BuildBits(v->data, kDisplayLimit, nullptr)
-                                             : (mode == BinaryOpenMode::Hex
-                                                    ? BuildHex(v->data, kDisplayLimit, nullptr)
-                                                    : FromUtf8(v->data, 0, (std::min)(v->data.size(), kDisplayLimit))));
-    RefreshPanes(v);
+        for (HWND c : {v->strPane, v->asciiPane, v->uniPane, v->rawPane})
+            SendMessageW(c, EM_SETREADONLY, TRUE, 0);
+    SetPaneText(v, v->strPane, StrPaneText(v, v->data));
+    RefreshPanes(v, v->strPane);
+
 
     Layout(v);
     ShowWindow(hwnd, SW_SHOWNORMAL);
