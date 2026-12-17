@@ -24,7 +24,7 @@ int TabsCount();
 
 void TabsSyncActive();                 // pull editor text/state into the active tab
 void TabsSwitchTo(int index);
-void TabsAddDocument(const std::wstring &path, const std::wstring &text,
+void TabsAddDocument(const std::wstring &path, std::wstring text,
                      Encoding enc, LineEnding le, bool modified, bool activate);
 bool TabsFindPath(const std::wstring &path, int &index);
 void TabsClose(int index);

@@ -245,7 +245,7 @@ void TabsInit()
     t.modified = false;
     t.enc = Encoding::UTF8;
     t.le = LineEnding::CRLF;
-    g_tabs.push_back(t);
+    g_tabs.push_back(std::move(t));
     g_active = 0;
 }
 
@@ -324,7 +324,7 @@ void TabsSwitchTo(int index)
     ApplyActiveToEditor();
 }
 
-void TabsAddDocument(const std::wstring &path, const std::wstring &text,
+void TabsAddDocument(const std::wstring &path, std::wstring text,
                      Encoding enc, LineEnding le, bool modified, bool activate)
 {
     int existing = -1;
@@ -345,7 +345,7 @@ void TabsAddDocument(const std::wstring &path, const std::wstring &text,
         if (cur.path.empty() && cur.text.empty() && !cur.modified)
         {
             cur.path = path;
-            cur.text = text;
+            cur.text = std::move(text);
             cur.modified = modified;
             cur.enc = enc;
             cur.le = le;
@@ -356,11 +356,11 @@ void TabsAddDocument(const std::wstring &path, const std::wstring &text,
 
     DocTab t;
     t.path = path;
-    t.text = text;
+    t.text = std::move(text);
     t.modified = modified;
     t.enc = enc;
     t.le = le;
-    g_tabs.push_back(t);
+    g_tabs.push_back(std::move(t));
 
     if (activate)
     {

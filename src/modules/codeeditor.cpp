@@ -1082,6 +1082,13 @@ static void RefreshSemantic(HWND hwnd, EditorState *st)
     st->diagLines.clear();
     st->diagMsgs.clear();
     st->userSyms.clear();
+    // 超大文件不做全文语义扫描：那是输入卡顿的主因，几 MB 以上直接跳过，
+    // 补全退化为静态候选表，语法高亮仍按可视行处理不受影响。
+    if (st->text.size() > 4u * 1024u * 1024u)
+    {
+        st->candidatesDirty = true;
+        return;
+    }
     const LanguageDef *L = st->lang;
     if (L && L->id)
     {
@@ -1833,6 +1840,12 @@ static void BuildCandidates(EditorState *st)
 {
     std::set<std::wstring> seen;
     st->candidates.clear();
+    if (st->text.size() > 4u * 1024u * 1024u)
+    {
+        st->candidatesDirty = false;
+        st->lastBuildLen = st->text.size();
+        return;
+    }
     const LanguageDef *L = st->lang;
 
     // 1. User-defined symbols (functions / classes / structs / variables /

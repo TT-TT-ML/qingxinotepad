@@ -25,6 +25,9 @@
 #include "plugin.h"
 #include "resource.h"
 #include <shlwapi.h>
+#include <thread>
+#include <atomic>
+#include <cstring>
 #include <algorithm>
 #include <exception>
 
@@ -233,6 +236,61 @@ std::vector<BYTE> EncodeText(const std::wstring &text, Encoding enc, LineEnding 
 // 128 MB 的字节数据解码成宽字符后约 256 MB，留足余量又不至于一击就崩。
 static const LONGLONG MAX_OPEN_BYTES = 128LL * 1024 * 1024;
 
+/* 大文件并行读取：内存映射后按文件大小决定线程数（1~8 个，约 8MB 一个），
+   每线程 memcpy 自己那一段；小文件仍走单次 ReadFile，省掉映射开销。 */
+bool ReadAllBytesFast(HANDLE hFile, DWORD size, std::vector<BYTE> &data)
+{
+    if (size == 0)
+        return true;
+
+    unsigned threads = 1;
+    if (size >= 4u * 1024u * 1024u)
+    {
+        threads = size / (8u * 1024u * 1024u);
+        if (threads < 1)
+            threads = 1;
+        if (threads > 8)
+            threads = 8;
+    }
+    if (threads == 1)
+    {
+        DWORD read = 0;
+        return ReadFile(hFile, data.data(), size, &read, nullptr) && read == size;
+    }
+
+    HANDLE map = CreateFileMappingW(hFile, nullptr, PAGE_READONLY, 0, 0, nullptr);
+    const BYTE *view = map ? static_cast<const BYTE *>(MapViewOfFile(map, FILE_MAP_READ, 0, 0, 0)) : nullptr;
+    if (!view)
+    {
+        if (map)
+            CloseHandle(map);
+        DWORD read = 0;
+        return ReadFile(hFile, data.data(), size, &read, nullptr) && read == size;
+    }
+
+    std::atomic<bool> ok{true};
+    std::vector<std::thread> pool;
+    const DWORD chunk = (size + threads - 1) / threads;
+    for (unsigned i = 0; i < threads; ++i)
+    {
+        const DWORD off = i * chunk;
+        if (off >= size)
+            break;
+        const DWORD len = (std::min)(chunk, size - off);
+        pool.emplace_back([&, off, len]()
+                          {
+                              if (!ok.load())
+                                  return;
+                              std::memcpy(data.data() + off, view + off, len);
+                          });
+    }
+    for (auto &t : pool)
+        t.join();
+    UnmapViewOfFile(view);
+    CloseHandle(map);
+    return ok.load();
+}
+
 void LoadFile(const std::wstring &path)
 {
     const auto &lang = GetLangStrings();
@@ -269,16 +327,14 @@ void LoadFile(const std::wstring &path)
         MessageBoxW(g_hwndMain, lang.msgCannotOpenFile.c_str(), lang.msgError.c_str(), MB_ICONERROR);
         return;
     }
-    DWORD read = 0;
-    BOOL ok = size == 0 ? TRUE : ReadFile(hFile, data.data(), size, &read, nullptr);
+    const bool ok = ReadAllBytesFast(hFile, size, data);
     CloseHandle(hFile);
     if (!ok)
     {
         MessageBoxW(g_hwndMain, lang.msgCannotOpenFile.c_str(), lang.msgError.c_str(), MB_ICONERROR);
         return;
     }
-    if (read < size)
-        data.resize(read);
+
     auto [enc, le] = DetectEncoding(data);
     // 内容识别二进制（不看扩展名）；模式菜单里开了三栏视图时，普通文件也走三栏。
     if (BinaryLooksBinary(data) || BinaryThreePaneEnabled())
