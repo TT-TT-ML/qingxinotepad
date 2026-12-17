@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(qingxinotepad VERSION 4.7.0 LANGUAGES CXX)
+project(qingxinotepad VERSION 4.8.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -58,6 +58,7 @@ src/modules/templates.cpp
     src/modules/netlib.cpp
     src/modules/libsource.cpp
     src/modules/binaryview.cpp
+    src/modules/splitview.cpp
     src/modules/libcatalog.cpp
     src/modules/libconfig.cpp
     src/modules/libwindow.cpp

@@ -5,6 +5,7 @@
 #include "editor.h"
 #include "file.h"
 #include "tabs.h"
+#include "splitview.h"
 #include "project.h"
 #include <commctrl.h>
 #include <shlwapi.h>
@@ -92,6 +93,15 @@ void ResizeControls()
     const int bodyH = static_cast<int>(rc.bottom) - statusH - tabH;
     if (projW > 0)
         ProjectLayout(0, tabH, projW, (std::max)(1, bodyH));
-    MoveWindow(g_hwndEditor, projW, tabH, rc.right - projW, bodyH, TRUE);
+    if (SplitViewActive())
+    {
+        ShowWindow(g_hwndEditor, SW_HIDE);
+        SplitViewLayout(projW, tabH, rc.right - projW, bodyH);
+    }
+    else
+    {
+        ShowWindow(g_hwndEditor, SW_SHOW);
+        MoveWindow(g_hwndEditor, projW, tabH, rc.right - projW, bodyH, TRUE);
+    }
     SetupStatusBarParts();
 }

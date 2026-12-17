@@ -15,6 +15,7 @@
 
 #include "file.h"
 #include "binaryview.h"
+#include "splitview.h"
 #include "core/globals.h"
 #include "lang/lang.h"
 #include "editor.h"
@@ -288,10 +289,14 @@ void LoadFile(const std::wstring &path)
             if (!BinaryAskOpenMode(g_hwndMain, path, &mode))
                 return;
         }
-        BinaryShowWindow(g_hwndMain, path, data, mode);
+        SplitViewShow(g_hwndMain, path, data,
+                          mode == BinaryOpenMode::Bits ? PaneMode::Bits
+                                                       : (mode == BinaryOpenMode::Text ? PaneMode::Utf8 : PaneMode::Hex));
         AddRecentFile(path);
         return;
     }
+    if (SplitViewActive())
+        SplitViewClose();
     std::wstring text;
     if (!PluginsTryLoadText(path, data, &text))
         text = DecodeText(data, enc);

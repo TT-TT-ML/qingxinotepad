@@ -18,6 +18,7 @@
 #include "modules/codeeditor.h"
 #include "modules/file.h"
 #include "modules/binaryview.h"
+#include "modules/splitview.h"
 #include "modules/ui.h"
 #include "modules/background.h"
 #include "modules/dialog.h"
@@ -414,6 +415,8 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
             FileOpen();
             break;
         case IDM_FILE_SAVE:
+            if (SplitViewHandleSave())
+                break;
             FileSave();
             break;
         case IDM_FILE_SAVEAS:
@@ -1001,6 +1004,8 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
     }
     case WM_CLOSE:
         if (g_state.closing)
+            return 0;
+        if (SplitViewActive() && !SplitViewConfirmClose())
             return 0;
         // 还有下载/构建任务在跑：问一下是等它跑完还是直接关
         if (LibBusyTaskCount() > 0)
