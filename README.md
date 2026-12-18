@@ -254,6 +254,10 @@ build_and_pack.ps1
 
 ## 版本历史
 
+### 4.11.0.202612_a
+- **Markdown 预览器**：菜单「视图 → Markdown Preview」（或 `Ctrl+Shift+M`）打开右侧只读预览面板，编辑器里的 Markdown 实时排版成标题、列表、引用、代码块、表格、链接；链接可点击（http/https/mailto 用默认浏览器打开），右键可刷新或关闭。预览与二进制分屏互斥，分屏打开时预览自动隐藏。
+- 预览面板跟随标签切换自动换内容，切换深色/浅色主题时配色同步。
+
 ### 4.10.0.202612_a
 - **新增 10 个内置插件**（安装包和绿色版都自带 `plugins\` 文件夹，菜单栏「插件」里直接可用）：时间戳、大小写与命名、行处理、JSON 工具、Base64、转义工具、正则替换、文本统计、待办清单、Markdown 表格。每个插件也能单独下载使用，说明见 `plugins\pack\README.md`。
 - **插件 API 扩展**：新增 `QNP_GetEditorTextLen`、`QNP_GetEditorText`、`QNP_SetEditorText`，插件终于能整篇读取和改写文档，不再局限于选区。

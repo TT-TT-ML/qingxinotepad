@@ -7,6 +7,7 @@
 #include "tabs.h"
 #include "splitview.h"
 #include "project.h"
+#include "mdview.h"
 #include <commctrl.h>
 #include <shlwapi.h>
 #include <algorithm>
@@ -93,15 +94,40 @@ void ResizeControls()
     const int bodyH = static_cast<int>(rc.bottom) - statusH - tabH;
     if (projW > 0)
         ProjectLayout(0, tabH, projW, (std::max)(1, bodyH));
+    const int availW = rc.right - projW;
+    // 预览面板：仅在与分屏互斥时占用右侧
+    HWND preview = MdPreviewHwnd();
+    int previewW = 0;
+    if (MdPreviewVisible() && !SplitViewActive() && availW > 480)
+    {
+        int want = (std::max)(280, availW * 45 / 100);
+        if (want > availW - 240)
+            want = availW - 240;
+        if (want > 0)
+            previewW = want;
+    }
+
     if (SplitViewActive())
     {
+        if (preview)
+            ShowWindow(preview, SW_HIDE);
         ShowWindow(g_hwndEditor, SW_HIDE);
         SplitViewLayout(projW, tabH, rc.right - projW, bodyH);
     }
     else
     {
         ShowWindow(g_hwndEditor, SW_SHOW);
-        MoveWindow(g_hwndEditor, projW, tabH, rc.right - projW, bodyH, TRUE);
+        MoveWindow(g_hwndEditor, projW, tabH, availW - previewW, bodyH, TRUE);
+        if (preview)
+        {
+            if (previewW > 0)
+            {
+                ShowWindow(preview, SW_SHOW);
+                MdPreviewLayout(projW + availW - previewW, tabH, previewW, bodyH);
+            }
+            else
+                ShowWindow(preview, SW_HIDE);
+        }
     }
     SetupStatusBarParts();
 }

@@ -7,6 +7,7 @@
 #include "file.h"
 #include "commands.h"
 #include "ui.h"
+#include "mdview.h"
 #include "theme.h"
 #include "lang/lang.h"
 #include "core/globals.h"
@@ -232,6 +233,7 @@ void ApplyActiveToEditor()
     UpdateTitle();
     UpdateStatus();
     UpdateEncodingMenuChecks();
+    MdPreviewRefreshNow();
     if (g_tabBar)
         InvalidateRect(g_tabBar, nullptr, TRUE);
 }

@@ -635,8 +635,8 @@ bool BinaryLooksBinary(const std::vector<BYTE> &data)
     size_t bad = 0;
     for (BYTE b : data)
     {
-        if ((b < 0x20 && b != 0x09 && b != 0x0A && b != 0x0D && b != 0x0C) || b == 0x7F ||
-            (b >= 0x80 && b < 0xA0))
+        // 只统计真正的控制字符：UTF-8 续字节 0x80–0xA0 是中文字符的一部分，不能算“不可见”
+        if ((b < 0x20 && b != 0x09 && b != 0x0A && b != 0x0D && b != 0x0C) || b == 0x7F)
             ++bad;
     }
     return (bad * 100) / data.size() >= 20;
