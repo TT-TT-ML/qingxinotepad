@@ -40,6 +40,7 @@
 #include "modules/project.h"
 #include "modules/templates.h"
 #include "modules/advanced.h"
+#include "modules/langpack.h"
 #include "lang/lang.h"
 
 // ---- 单实例 ------------------------------------------------------------
@@ -104,14 +105,17 @@ static bool ForwardFilesToRunningInstance(const std::vector<std::wstring> &paths
 }
 
 // 切换界面语言：统一走这一处，避免各 case 里漏掉某个刷新环节
-static void ApplyUiLanguage(LangID id)
+static void CloseFindDialogIfOpen()
 {
     if (g_hwndFindDlg)
     {
         DestroyWindow(g_hwndFindDlg);
         g_hwndFindDlg = nullptr;
     }
-    SetLanguage(id);
+}
+
+static void RefreshUiAfterLanguageChange()
+{
     if (ModeIsDeveloper())
     {
         UpdateMenuStrings();
@@ -129,6 +133,22 @@ static void ApplyUiLanguage(LangID id)
     UpdateTitle();
     UpdateStatus();
     ProjectApplyTheme();
+}
+
+static void ApplyUiLanguage(LangID id)
+{
+    CloseFindDialogIfOpen();
+    SetLanguage(id);
+    LangPackClearChoice();   // 选回内置语言：下次启动不再套用语言包
+    RefreshUiAfterLanguageChange();
+}
+
+static void ApplyLangPackLanguage(int idx)
+{
+    CloseFindDialogIfOpen();
+    if (!LangPackApply(idx))
+        return;
+    RefreshUiAfterLanguageChange();
 }
 
 LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
@@ -176,7 +196,15 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
         UpdateStatus();
         ApplyTheme();
         PluginsInit(hwnd);
+        // 上次用的是语言包插件的话，这里恢复（插件已加载完才找得到）
+        if (LangPackApplySaved())
+        {
+            UpdateMenuStrings();
+            UpdateTitle();
+            UpdateStatus();
+        }
         ModeInit(hwnd);
+        UpdateLanguageMenu();
         SetFocus(g_hwndEditor);
         return 0;
     }
@@ -389,6 +417,12 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
         }
         if (PluginsHandleCommand(cmd))
             return 0;
+        // 语言菜单里的语言包插件条目
+        if (cmd >= LANGPACK_CMD_BASE && cmd < LANGPACK_CMD_LAST)
+        {
+            ApplyLangPackLanguage(static_cast<int>(cmd) - LANGPACK_CMD_BASE);
+            return 0;
+        }
         // 记事本模式：编程类命令（含快捷键）一律不执行
         if (!ModeIsDeveloper() && ModeIsDeveloperCommand(cmd))
             return 0;

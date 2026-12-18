@@ -1,6 +1,7 @@
 #pragma once
 #include <windows.h>
 #include <string>
+#include <vector>
 enum class LangID
 {
     EN,
@@ -163,3 +164,19 @@ LangID LoadLanguageSetting();
 LangID GetCurrentLanguage();
 const LangStrings &GetLangStrings();
 const std::wstring &GetString(const std::wstring &key);
+
+/* ---------- 语言包插件（4.14.0） ---------- */
+
+// 语言包插件是普通插件 DLL，额外导出：
+//   int QNP_LangPackVersion();          // 必须等于 LangFieldCount()
+//   const wchar_t* QNP_LangPackName();
+//   int QNP_LangPackCount();
+//   const wchar_t* QNP_LangPackString(int index);
+// 宿主按字段顺序取出字符串，因此字段只能往后追加，不能插在中间。
+
+const LangStrings *LangStringsFor(LangID id);       // 内置语言的原文字符串表
+int LangFieldCount();                              // 内置语言字符串字段数（= 插件 ABI）
+std::vector<std::wstring> LangStringsToVector(const LangStrings &s);
+bool LangStringsFromVector(const std::vector<std::wstring> &v, LangStrings *out);
+void SetLanguageExternal(const LangStrings *s);    // 使用语言包（外部字符串表）
+bool LanguageIsPack();                             // 当前是否在用语言包

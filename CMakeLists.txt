@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(qingxinotepad VERSION 4.13.0 LANGUAGES CXX)
+project(qingxinotepad VERSION 4.14.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -68,6 +68,7 @@ src/modules/templates.cpp
     src/modules/plugin.cpp
     src/modules/mode.cpp
     src/modules/plugui.cpp
+    src/modules/langpack.cpp
     src/notepad.rc
     src/notepad.manifest
 )
@@ -77,7 +78,8 @@ target_compile_definitions(qingxinotepad PRIVATE UNICODE _UNICODE)
 
 # 插件宿主需要 SEH 隔离插件回调崩溃：单独用 /EHa
 if(MSVC)
-    set_source_files_properties(src/modules/plugin.cpp src/modules/plugui.cpp PROPERTIES COMPILE_OPTIONS "/EHa")
+    set_source_files_properties(src/modules/plugin.cpp src/modules/plugui.cpp
+    src/modules/langpack.cpp PROPERTIES COMPILE_OPTIONS "/EHa")
 endif()
 
 target_link_libraries(qingxinotepad PRIVATE

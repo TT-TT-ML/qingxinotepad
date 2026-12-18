@@ -135,6 +135,7 @@ static void ReloadFullMenu(HWND main)
     if (old)
         DestroyMenu(old);
     UpdateMenuStrings();      // 重新本地化 + 重建编译菜单 + 套用菜单皮肤
+    UpdateLanguageMenu();     // 语言包里挂在语言菜单上的条目要补回来
     UpdateRecentFilesMenu();
     ProjectUpdateMenuText();
     PluginsRebuildMenu(main);

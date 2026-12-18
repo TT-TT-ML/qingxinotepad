@@ -7,6 +7,7 @@
 #include "menu_skin.h"
 #include "syntax.h"
 #include "compiler.h"
+#include "langpack.h"
 
 // 语言菜单的唯一真相来源：加语言只改这张表 + 对应 .h + RC 菜单项
 struct LangMenuItem
@@ -463,5 +464,8 @@ void UpdateLanguageMenu()
 
     LangID currentLang = GetCurrentLanguage();
     for (const auto &item : kLangMenuItems)
-        CheckMenuItem(hLangMenu, item.id, (currentLang == item.lang) ? MF_CHECKED : MF_UNCHECKED);
+        CheckMenuItem(hLangMenu, item.id, (currentLang == item.lang && !LanguageIsPack()) ? MF_CHECKED : MF_UNCHECKED);
+
+    // 语言包插件条目（没有语言包时什么都不加）
+    LangPackUpdateMenu(hLangMenu);
 }

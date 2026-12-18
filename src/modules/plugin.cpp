@@ -5,6 +5,7 @@
 #include "syntax.h"
 #include "plugui.h"
 #include "codeeditor.h"
+#include "langpack.h"
 
 #include <windows.h>
 #include <shellapi.h>
@@ -127,7 +128,7 @@ extern "C" __declspec(dllexport) int QNP_ApiVersion()
 
 extern "C" __declspec(dllexport) const wchar_t *QNP_HostVersion()
 {
-    return L"4.13.0";
+    return L"4.14.0";
 }
 
 extern "C" __declspec(dllexport) void QNP_AddMenuItem(const wchar_t *text, void (*cb)(void *), void *user)
@@ -324,6 +325,7 @@ const wchar_t *kDisabledValue = L"Disabled";
 // 插件管理命令 id，独立于插件自身的 41000 段
 const int kMgBase = 43000;
 const int kMgOpenDir = 42999;
+const int kLpMaker = 42998;
 
 bool ReadDisabledList(std::vector<std::wstring> *out)
 {
@@ -410,6 +412,8 @@ bool LoadPlugin(PluginEntry &p)
     SafeInitCall(init);
     g_initMod = nullptr;
     p.mod = mod;
+    // 语言包插件：额外导出 QNP_LangPack*，挂进「语言」菜单
+    LangPackRegister(mod, p.file);
     return true;
 }
 
@@ -417,6 +421,7 @@ void UnloadPlugin(PluginEntry &p, bool keepState)
 {
     if (!p.mod)
         return;
+    LangPackUnregister(p.mod);
     RemoveOwned(p.mod);
     FreeLibrary(p.mod);
     p.mod = nullptr;
@@ -485,6 +490,10 @@ void RebuildPluginMenu(HWND mainWnd)
         AppendMenuW(g_pluginMenu, MF_SEPARATOR, 0, nullptr);
     }
 
+    AppendMenuW(g_pluginMenu, MF_STRING, static_cast<UINT>(kLpMaker),
+                UiIsChinese() ? L"语言包插件制作…" : L"Language pack maker…");
+    if (!g_plugins.empty())
+        AppendMenuW(g_pluginMenu, MF_SEPARATOR, 0, nullptr);
     wchar_t info[96] = {};
     _snwprintf_s(info, _countof(info), _TRUNCATE,
                  UiIsChinese() ? L"已加载 %d 个插件（plugins 文件夹）" : L"%d plugin(s) loaded",
@@ -495,6 +504,11 @@ void RebuildPluginMenu(HWND mainWnd)
 
 bool HandleManageCommand(UINT cmd)
 {
+    if (cmd == static_cast<UINT>(kLpMaker))
+    {
+        ShowLangPackMaker(g_hwndMain);
+        return true;
+    }
     if (cmd == static_cast<UINT>(kMgOpenDir))
     {
         const std::wstring dir = StorageExeDir() + L"\\plugins";
@@ -753,4 +767,5 @@ bool PluginsTrySaveText(const std::wstring &path, const std::wstring &text, bool
         *ok = r != 0;
     return true;
 }
+
 
