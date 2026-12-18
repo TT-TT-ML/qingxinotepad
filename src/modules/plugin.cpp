@@ -112,7 +112,7 @@ extern "C" __declspec(dllexport) int QNP_ApiVersion()
 
 extern "C" __declspec(dllexport) const wchar_t *QNP_HostVersion()
 {
-    return L"4.8.1";
+    return L"4.9.0";
 }
 
 extern "C" __declspec(dllexport) void QNP_AddMenuItem(const wchar_t *text, void (*cb)(void *), void *user)

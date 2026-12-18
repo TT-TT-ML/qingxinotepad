@@ -156,6 +156,78 @@ static COLORREF ColGutterCur() { return IsDarkMode() ? RGB(255, 255, 255) : RGB(
 static COLORREF ColSelBg()     { return IsDarkMode() ? RGB(38, 79, 120) : RGB(173, 214, 255); }
 static COLORREF ColCaret()     { return IsDarkMode() ? RGB(255, 255, 255) : RGB(0, 0, 0); }
 static COLORREF ColErrBg()     { return IsDarkMode() ? RGB(96, 42, 42) : RGB(255, 224, 224); }
+/* 选中文字的同文高亮（浅蓝）与括号配对高亮（浅红） */
+static COLORREF ColMatchSelBg() { return IsDarkMode() ? RGB(42, 74, 110) : RGB(205, 228, 255); }
+static COLORREF ColMatchBrBg()  { return IsDarkMode() ? RGB(112, 46, 46) : RGB(255, 202, 202); }
+
+static bool IsBrOpen(wchar_t c)  { return c == L'(' || c == L'[' || c == L'{'; }
+static bool IsBrClose(wchar_t c) { return c == L')' || c == L']' || c == L'}'; }
+
+static wchar_t BrPartner(wchar_t c)
+{
+    switch (c)
+    {
+    case L'(': return L')';
+    case L')': return L'(';
+    case L'[': return L']';
+    case L']': return L'[';
+    case L'{': return L'}';
+    case L'}': return L'{';
+    default:   return 0;
+    }
+}
+
+// 光标左/右紧邻一个括号时，找出与它配对的那个（同类型、按嵌套深度配对）。
+static bool BracketPairAtCaret(const EditorState *st, size_t &pa, size_t &pb)
+{
+    if (!st || st->text.size() > 4u * 1024u * 1024u)
+        return false;
+    size_t pos = st->text.size();
+    if (st->caret < st->text.size() &&
+        (IsBrOpen(st->text[st->caret]) || IsBrClose(st->text[st->caret])))
+        pos = st->caret;
+    else if (st->caret > 0 &&
+             (IsBrOpen(st->text[st->caret - 1]) || IsBrClose(st->text[st->caret - 1])))
+        pos = st->caret - 1;
+    else
+        return false;
+
+    const wchar_t c = st->text[pos];
+    const wchar_t m = BrPartner(c);
+    if (!m)
+        return false;
+    const size_t n = st->text.size();
+    int depth = 0;
+    if (IsBrOpen(c))
+    {
+        for (size_t i = pos; i < n; ++i)
+        {
+            if (st->text[i] == c)
+                ++depth;
+            else if (st->text[i] == m && --depth == 0)
+            {
+                pa = pos;
+                pb = i;
+                return true;
+            }
+        }
+    }
+    else
+    {
+        for (size_t i = pos + 1; i-- > 0;)
+        {
+            if (st->text[i] == c)
+                ++depth;
+            else if (st->text[i] == m && --depth == 0)
+            {
+                pa = pos;
+                pb = i;
+                return true;
+            }
+        }
+    }
+    return false;
+}
 
 static COLORREF ColTok(TokType t)
 {
@@ -1064,7 +1136,7 @@ static bool IsTypingChars(const std::wstring &s)
 
 static void HideCompletion(HWND hwnd, EditorState *st)
 {
-    (void)hwnd;
+    KillTimer(hwnd, 4);   // 取消还没落地的补全防抖
     if (st->popup)
     {
         DestroyWindow(st->popup);
@@ -3651,6 +3723,21 @@ LRESULT CALLBACK CodeEditorWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
         size_t selA = (std::min)(st->anchor, st->caret);
         size_t selB = (std::max)(st->anchor, st->caret);
 
+        // 选中文字后，全文里同样的文本都铺一层浅蓝底（只对当前可视行查找，
+        // 屏幕上看到的范围就够用；太长或跨行的选区不做这种高亮）。
+        std::wstring hiNeedle;
+        if (st->hasSel && selB > selA && selB - selA <= 200)
+        {
+            hiNeedle = st->text.substr(selA, selB - selA);
+            if (hiNeedle.find(L'\r') != std::wstring::npos ||
+                hiNeedle.find(L'\n') != std::wstring::npos)
+                hiNeedle.clear();
+        }
+
+        // 光标左/右紧邻括号时，把它和配对的那个括号铺一层浅红底。
+        std::size_t brA = 0, brB = 0;
+        const bool haveBr = BracketPairAtCaret(st, brA, brB);
+
         std::vector<LineToken> tok;
         for (int vr = 0; vr < vis; ++vr)
         {
@@ -3769,6 +3856,52 @@ LRESULT CALLBACK CodeEditorWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
             }
 
             size_t ls = LineStart(st, line);
+
+            // 括号配对高亮（先画底，再画文字和选区，选区盖在上面）
+            if (haveBr)
+            {
+                HBRUSH bh = CreateSolidBrush(ColMatchBrBg());
+                for (size_t bp : {brA, brB})
+                {
+                    if (bp < ls + rowStartIdx || bp >= ls + rowEndIdx)
+                        continue;
+                    size_t k = bp - ls;
+                    if (k + 1 > content.size())
+                        continue;
+                    int bx0 = st->gutterW + (colX[k] - st->leftChar - baseDc) * st->charW;
+                    int bx1 = st->gutterW + (colX[k + 1] - st->leftChar - baseDc) * st->charW;
+                    if (bx1 <= st->gutterW)
+                        continue;
+                    RECT brr = {bx0, y + 1, bx1, y + st->lineH - 1};
+                    FillRect(dc, &brr, bh);
+                }
+                DeleteObject(bh);
+            }
+
+            // 同文高亮（浅蓝）：当前行内所有与选区相同的文本
+            if (!hiNeedle.empty())
+            {
+                HBRUSH hh = CreateSolidBrush(ColMatchSelBg());
+                size_t searchFrom = rowStartIdx;
+                int hits = 0;
+                while (hits < 200)
+                {
+                    size_t hp = content.find(hiNeedle, searchFrom);
+                    if (hp == std::wstring::npos || hp + hiNeedle.size() > rowEndIdx)
+                        break;
+                    int hx0 = st->gutterW + (colX[hp] - st->leftChar - baseDc) * st->charW;
+                    int hx1 = st->gutterW + (colX[hp + hiNeedle.size()] - st->leftChar - baseDc) * st->charW;
+                    if (hx1 > st->gutterW)
+                    {
+                        RECT hr = {hx0, y + 1, hx1, y + st->lineH - 1};
+                        FillRect(dc, &hr, hh);
+                    }
+                    ++hits;
+                    searchFrom = hp + 1;
+                }
+                DeleteObject(hh);
+            }
+
             size_t ovA = (std::max)(ls + rowStartIdx, selA);
             size_t ovB = (std::min)(ls + rowEndIdx, selB);
             if (ovA < ovB)
@@ -3957,6 +4090,12 @@ LRESULT CALLBACK CodeEditorWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
             if (st->semDirty)
                 RefreshSemantic(hwnd, st);
         }
+        if (wParam == 4 && st)
+        {
+            // 打字防抖：停手 60ms 后才重建候选表并弹补全
+            KillTimer(hwnd, 4);
+            TriggerCompletion(hwnd, st, false);
+        }
         if (wParam == 2 && st)
         {
             KillTimer(hwnd, 2);
@@ -4116,8 +4255,13 @@ LRESULT CALLBACK CodeEditorWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
             insB = (std::max)(st->anchor, st->caret);
         }
         DoInsert(hwnd, st, insA, insB, std::wstring(1, c));
+        // 补全不再每敲一个字就重建整篇候选表（那是快速打字卡顿的主因）：
+        // 改成停手 60ms 后再算，期间只让字先落地显示。
         if (idChar)
-            TriggerCompletion(hwnd, st, false);
+            SetTimer(hwnd, 4, 60, nullptr);
+        // 输入队列里积压的按键会让 WM_PAINT 一直排不上队，看起来就是
+        // “打完字才一起显示”；这里强制把这一笔立刻画出来。
+        UpdateWindow(hwnd);
         return 0;
     }
 
