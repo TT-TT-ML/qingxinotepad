@@ -7,6 +7,7 @@
 #include "codeeditor.h"
 
 #include <windows.h>
+#include <shellapi.h>
 #include <cstring>
 #include <string>
 #include <vector>
@@ -25,12 +26,14 @@ struct MenuItem
     std::wstring text;
     void (*cb)(void *);
     void *user;
+    HMODULE owner;
 };
 
 struct EventHook
 {
     void (*cb)(const wchar_t *, void *);
     void *user;
+    HMODULE owner;
 };
 
 struct HlRule
@@ -38,6 +41,7 @@ struct HlRule
     std::wstring lang;
     std::wstring word;
     COLORREF color;
+    HMODULE owner;
 };
 
 struct FileHandler
@@ -46,14 +50,25 @@ struct FileHandler
     int (*load)(const wchar_t *, const unsigned char *, int, wchar_t *, int, void *);
     int (*save)(const wchar_t *, const wchar_t *, void *);
     void *user;
+    HMODULE owner;
+};
+
+struct PluginEntry
+{
+    std::wstring file;   // 文件名
+    std::wstring path;   // 完整路径
+    HMODULE mod;         // 已加载才有
+    bool enabled;        // 用户设定的启用状态
 };
 
 std::vector<MenuItem> g_menuItems;
 std::vector<EventHook> g_hooks[QNP_EV_COUNT];
 std::vector<HlRule> g_hl;
 std::vector<FileHandler> g_fileHandlers;
+std::vector<PluginEntry> g_plugins;
 HMENU g_pluginMenu = nullptr;
 int g_loaded = 0;
+HMODULE g_initMod = nullptr;   // 正在执行 Init 的插件模块，用来标记它注册的菜单/钩子
 std::wstring g_curPath;
 
 #ifdef _MSC_VER
@@ -112,7 +127,7 @@ extern "C" __declspec(dllexport) int QNP_ApiVersion()
 
 extern "C" __declspec(dllexport) const wchar_t *QNP_HostVersion()
 {
-    return L"4.11.0";
+    return L"4.12.0";
 }
 
 extern "C" __declspec(dllexport) void QNP_AddMenuItem(const wchar_t *text, void (*cb)(void *), void *user)
@@ -123,6 +138,7 @@ extern "C" __declspec(dllexport) void QNP_AddMenuItem(const wchar_t *text, void 
     it.text = text;
     it.cb = cb;
     it.user = user;
+    it.owner = g_initMod;
     g_menuItems.push_back(it);
 }
 
@@ -133,6 +149,7 @@ extern "C" __declspec(dllexport) void QNP_AddEventHook(int ev, void (*cb)(const 
     EventHook h;
     h.cb = cb;
     h.user = user;
+    h.owner = g_initMod;
     g_hooks[ev].push_back(h);
 }
 
@@ -144,6 +161,7 @@ extern "C" __declspec(dllexport) void QNP_AddHighlight(const wchar_t *langId, co
     r.lang = langId;
     r.word = word;
     r.color = RGB((rgb >> 16) & 0xFF, (rgb >> 8) & 0xFF, rgb & 0xFF);
+    r.owner = g_initMod;
     g_hl.push_back(r);
 }
 
@@ -175,6 +193,7 @@ extern "C" __declspec(dllexport) int QNP_AddFileHandler(
     h.load = load;
     h.save = save;
     h.user = user;
+    h.owner = g_initMod;
     g_fileHandlers.push_back(h);
     return 1;
 }
@@ -300,6 +319,112 @@ extern "C" __declspec(dllexport) int QNP_GetSelection(wchar_t *buf, int cap)
 
 namespace
 {
+const wchar_t *kPluginSection = L"Plugins";
+const wchar_t *kDisabledValue = L"Disabled";
+// 插件管理命令 id，独立于插件自身的 41000 段
+const int kMgBase = 43000;
+const int kMgOpenDir = 42999;
+
+bool ReadDisabledList(std::vector<std::wstring> *out)
+{
+    out->clear();
+    std::wstring v;
+    if (!StorageGetString(kPluginSection, kDisabledValue, &v) || v.empty())
+        return false;
+    size_t p = 0;
+    while (p <= v.size())
+    {
+        const size_t q = v.find(L'|', p);
+        std::wstring one = v.substr(p, q == std::wstring::npos ? std::wstring::npos : q - p);
+        if (!one.empty())
+            out->push_back(one);
+        if (q == std::wstring::npos)
+            break;
+        p = q + 1;
+    }
+    return true;
+}
+
+void WriteDisabledList()
+{
+    std::wstring v;
+    for (const PluginEntry &p : g_plugins)
+    {
+        if (p.enabled)
+            continue;
+        if (!v.empty())
+            v += L'|';
+        v += p.file;
+    }
+    StorageSetString(kPluginSection, kDisabledValue, v);
+}
+
+void RemoveOwned(HMODULE mod)
+{
+    if (!mod)
+        return;
+    g_menuItems.erase(std::remove_if(g_menuItems.begin(), g_menuItems.end(),
+                                     [mod](const MenuItem &it) { return it.owner == mod; }),
+                      g_menuItems.end());
+    for (int i = 0; i < QNP_EV_COUNT; ++i)
+        g_hooks[i].erase(std::remove_if(g_hooks[i].begin(), g_hooks[i].end(),
+                                       [mod](const EventHook &h) { return h.owner == mod; }),
+                         g_hooks[i].end());
+    g_hl.erase(std::remove_if(g_hl.begin(), g_hl.end(),
+                              [mod](const HlRule &r) { return r.owner == mod; }),
+               g_hl.end());
+    g_fileHandlers.erase(std::remove_if(g_fileHandlers.begin(), g_fileHandlers.end(),
+                                        [mod](const FileHandler &h) { return h.owner == mod; }),
+                         g_fileHandlers.end());
+}
+
+int CountLoaded()
+{
+    int n = 0;
+    for (const PluginEntry &p : g_plugins)
+        if (p.mod)
+            ++n;
+    return n;
+}
+
+bool LoadPlugin(PluginEntry &p)
+{
+    if (p.mod)
+        return true;
+    HMODULE mod = LoadLibraryW(p.path.c_str());
+    if (!mod)
+    {
+        OutputDebugStringW((L"[QNP] load failed: " + p.path + L"\n").c_str());
+        return false;
+    }
+    int (*init)() = reinterpret_cast<int (*)()>(GetProcAddress(mod, "QNP_PluginInit"));
+    if (!init)
+    {
+        FreeLibrary(mod);
+        OutputDebugStringW((L"[QNP] no QNP_PluginInit: " + p.path + L"\n").c_str());
+        return false;
+    }
+    // 重装/重新启用时先把残留的旧注册项清掉，避免同一插件挂两遍
+    RemoveOwned(mod);
+    g_initMod = mod;
+    SafeInitCall(init);
+    g_initMod = nullptr;
+    p.mod = mod;
+    return true;
+}
+
+void UnloadPlugin(PluginEntry &p, bool keepState)
+{
+    if (!p.mod)
+        return;
+    RemoveOwned(p.mod);
+    FreeLibrary(p.mod);
+    p.mod = nullptr;
+    if (!keepState)
+        p.enabled = false;
+    g_loaded = CountLoaded();
+}
+
 void RebuildPluginMenu(HWND mainWnd)
 {
     HMENU root = GetMenu(mainWnd);
@@ -307,27 +432,134 @@ void RebuildPluginMenu(HWND mainWnd)
         return;
     // 切换模式/换语言时整份菜单会被重载并销毁，旧的插件子菜单句柄随之失效；
     // 直接沿用会往新菜单里塞一个野指针，所以先校验一次。
-    if (g_pluginMenu && !IsMenu(g_pluginMenu))
-        g_pluginMenu = nullptr;
-    if (!g_pluginMenu)
+    if (g_pluginMenu && IsMenu(g_pluginMenu))
     {
-        const wchar_t *title = UiIsChinese() ? L"插件" : L"Plugins";
-        g_pluginMenu = CreatePopupMenu();
-        AppendMenuW(root, MF_POPUP, reinterpret_cast<UINT_PTR>(g_pluginMenu), title);
+        const int n = GetMenuItemCount(root);
+        for (int i = 0; i < n; ++i)
+        {
+            if (GetSubMenu(root, i) == g_pluginMenu)
+            {
+                DeleteMenu(root, static_cast<UINT>(i), MF_BYPOSITION);
+                break;
+            }
+        }
+        DestroyMenu(g_pluginMenu);
     }
-    while (GetMenuItemCount(g_pluginMenu) > 0)
-        DeleteMenu(g_pluginMenu, 0, MF_BYPOSITION);
+    g_pluginMenu = nullptr;
+
+    const wchar_t *title = UiIsChinese() ? L"插件" : L"Plugins";
+    g_pluginMenu = CreatePopupMenu();
+    AppendMenuW(root, MF_POPUP, reinterpret_cast<UINT_PTR>(g_pluginMenu), title);
 
     for (size_t i = 0; i < g_menuItems.size(); ++i)
         AppendMenuW(g_pluginMenu, MF_STRING, kCmdBase + static_cast<UINT>(i), g_menuItems[i].text.c_str());
     if (!g_menuItems.empty())
         AppendMenuW(g_pluginMenu, MF_SEPARATOR, 0, nullptr);
+
+    if (!g_plugins.empty())
+    {
+        const wchar_t *mgTitle = UiIsChinese() ? L"插件管理" : L"Manage plugins";
+        HMENU mg = CreatePopupMenu();
+        for (size_t i = 0; i < g_plugins.size(); ++i)
+        {
+            const PluginEntry &p = g_plugins[i];
+            std::wstring name = p.file;
+            const size_t dot = name.rfind(L'.');
+            if (dot != std::wstring::npos)
+                name = name.substr(0, dot);
+            name = (p.mod ? L"● " : L"○ ") + name;
+            if (!p.enabled)
+                name += UiIsChinese() ? L"（已停用）" : L" (disabled)";
+
+            HMENU sub = CreatePopupMenu();
+            AppendMenuW(sub, MF_STRING, static_cast<UINT>(kMgBase + static_cast<int>(i) * 2),
+                        p.mod ? (UiIsChinese() ? L"停用" : L"Disable")
+                              : (UiIsChinese() ? L"启用" : L"Enable"));
+            AppendMenuW(sub, MF_STRING, static_cast<UINT>(kMgBase + static_cast<int>(i) * 2 + 1),
+                        UiIsChinese() ? L"卸载（删除文件）" : L"Uninstall (delete file)");
+            AppendMenuW(mg, MF_POPUP, reinterpret_cast<UINT_PTR>(sub), name.c_str());
+        }
+        AppendMenuW(g_pluginMenu, MF_POPUP, reinterpret_cast<UINT_PTR>(mg), mgTitle);
+        AppendMenuW(g_pluginMenu, MF_STRING, static_cast<UINT>(kMgOpenDir),
+                    UiIsChinese() ? L"打开插件文件夹" : L"Open plugins folder");
+        AppendMenuW(g_pluginMenu, MF_SEPARATOR, 0, nullptr);
+    }
+
     wchar_t info[96] = {};
     _snwprintf_s(info, _countof(info), _TRUNCATE,
                  UiIsChinese() ? L"已加载 %d 个插件（plugins 文件夹）" : L"%d plugin(s) loaded",
                  g_loaded);
     AppendMenuW(g_pluginMenu, MF_STRING | MF_GRAYED, 0, info);
     DrawMenuBar(mainWnd);
+}
+
+bool HandleManageCommand(UINT cmd)
+{
+    if (cmd == static_cast<UINT>(kMgOpenDir))
+    {
+        const std::wstring dir = StorageExeDir() + L"\\plugins";
+        ShellExecuteW(g_hwndMain, L"open", dir.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+        return true;
+    }
+    if (cmd < static_cast<UINT>(kMgBase) ||
+        cmd >= static_cast<UINT>(kMgBase) + static_cast<UINT>(g_plugins.size() * 2))
+        return false;
+
+    const size_t idx = static_cast<size_t>((cmd - kMgBase) / 2);
+    const bool uninstall = ((cmd - kMgBase) % 2) != 0;
+    PluginEntry &p = g_plugins[idx];
+
+    if (uninstall)
+    {
+        std::wstring msg = (UiIsChinese() ? L"卸载插件 " : L"Uninstall ") + p.file +
+                           (UiIsChinese() ? L"？\n\n将删除文件：\n" : L"?\n\nFile will be deleted:\n") + p.path;
+        if (MessageBoxW(g_hwndMain, msg.c_str(),
+                        UiIsChinese() ? L"卸载插件" : L"Uninstall plugin",
+                        MB_YESNO | MB_ICONWARNING) != IDYES)
+            return true;
+        UnloadPlugin(p, false);
+        if (!DeleteFileW(p.path.c_str()))
+        {
+            const DWORD err = GetLastError();
+            // 文件被占用时退到重启后删除，不让用户卡在这里
+            if (!MoveFileExW(p.path.c_str(), nullptr, MOVEFILE_DELAY_UNTIL_REBOOT))
+            {
+                wchar_t buf[128];
+                _snwprintf_s(buf, _countof(buf), _TRUNCATE,
+                             UiIsChinese() ? L"删除失败（错误 %lu），插件已停用。"
+                                           : L"Delete failed (error %lu). Plugin is now disabled.",
+                             err);
+                MessageBoxW(g_hwndMain, buf, UiIsChinese() ? L"卸载插件" : L"Uninstall plugin",
+                            MB_OK | MB_ICONERROR);
+                p.enabled = false;
+                WriteDisabledList();
+                g_loaded = CountLoaded();
+                RebuildPluginMenu(g_hwndMain);
+                return true;
+            }
+        }
+        g_plugins.erase(g_plugins.begin() + static_cast<long long>(idx));
+        WriteDisabledList();
+        g_loaded = CountLoaded();
+        RebuildPluginMenu(g_hwndMain);
+        return true;
+    }
+
+    if (p.mod)
+    {
+        UnloadPlugin(p, false);
+        p.enabled = false;
+    }
+    else
+    {
+        p.enabled = true;
+        if (!LoadPlugin(p))
+            p.enabled = false;
+    }
+    WriteDisabledList();
+    g_loaded = CountLoaded();
+    RebuildPluginMenu(g_hwndMain);
+    return true;
 }
 } // namespace
 
@@ -339,6 +571,9 @@ void PluginsInit(HWND mainWnd)
     done = true;
 
     const std::wstring dir = StorageExeDir() + L"\\plugins";
+    std::vector<std::wstring> disabled;
+    ReadDisabledList(&disabled);
+
     WIN32_FIND_DATAW fd = {};
     HANDLE hFind = FindFirstFileW((dir + L"\\*.dll").c_str(), &fd);
     std::vector<std::wstring> dlls;
@@ -348,30 +583,25 @@ void PluginsInit(HWND mainWnd)
         {
             if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)
                 continue;
-            dlls.push_back(dir + L"\\" + fd.cFileName);
+            dlls.push_back(fd.cFileName);
         } while (FindNextFileW(hFind, &fd));
         FindClose(hFind);
     }
     std::sort(dlls.begin(), dlls.end());
 
-    for (const std::wstring &dll : dlls)
+    for (const std::wstring &file : dlls)
     {
-        HMODULE mod = LoadLibraryW(dll.c_str());
-        if (!mod)
-        {
-            OutputDebugStringW((L"[QNP] load failed: " + dll + L"\n").c_str());
-            continue;
-        }
-        int (*init)() = reinterpret_cast<int (*)()>(GetProcAddress(mod, "QNP_PluginInit"));
-        if (!init)
-        {
-            FreeLibrary(mod);
-            OutputDebugStringW((L"[QNP] no QNP_PluginInit: " + dll + L"\n").c_str());
-            continue;
-        }
-        SafeInitCall(init);
-        ++g_loaded;
+        PluginEntry p;
+        p.file = file;
+        p.path = dir + L"\\" + file;
+        p.mod = nullptr;
+        p.enabled = std::find(disabled.begin(), disabled.end(), file) == disabled.end();
+        g_plugins.push_back(p);
     }
+    for (PluginEntry &p : g_plugins)
+        if (p.enabled)
+            LoadPlugin(p);
+    g_loaded = CountLoaded();
     RebuildPluginMenu(mainWnd);
 }
 
@@ -404,6 +634,8 @@ void PluginsRemoveMenu(HWND mainWnd)
 
 bool PluginsHandleCommand(UINT cmd)
 {
+    if (HandleManageCommand(cmd))
+        return true;
     if (cmd < static_cast<UINT>(kCmdBase) || cmd >= static_cast<UINT>(kCmdBase) + g_menuItems.size())
         return false;
     MenuItem &it = g_menuItems[static_cast<size_t>(cmd - kCmdBase)];
