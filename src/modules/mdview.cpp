@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <map>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -96,6 +97,8 @@ void DestroyFonts()
 
 /* ---------------- 数据模型 ---------------- */
 
+struct MathNode;
+
 struct MdSeg
 {
     std::wstring text;
@@ -103,6 +106,7 @@ struct MdSeg
     int style = 0;
     COLORREF color = 0;
     std::wstring url;
+    std::wstring math;   // 非空表示这是一段 $...$ 公式
 };
 
 struct MdLine
@@ -115,6 +119,8 @@ struct MdLine
     int quoteLevel = 0;
     bool rule = false;     // 分隔线
     bool tableHead = false;
+    std::wstring mathBlock; // 非空表示 $$...$$ 独占一段
+    int mathPx = 18;
 };
 
 struct RowSeg
@@ -126,6 +132,9 @@ struct RowSeg
     int style = 0;
     COLORREF color = 0;
     std::wstring url;
+    std::shared_ptr<MathNode> mnode;
+    int mpx = 0;
+    int md = 0;   // 公式在基线以下的高度
 };
 
 struct MdRow
@@ -146,6 +155,449 @@ struct MdDoc
     std::vector<MdRow> rows;
     int height = 0;
 };
+
+/* ---------------- 数学公式（轻量 LaTeX 子集） ---------------- */
+
+struct MathNode
+{
+    int kind = 0;   // 0=符号 1=横排 2=分式 3=上下标 4=根号
+    std::wstring text;
+    int style = 0;
+    int pad = 0;    // 符号左右额外间距
+    std::vector<std::shared_ptr<MathNode>> kids;
+};
+
+using MathPtr = std::shared_ptr<MathNode>;
+
+struct MathBox
+{
+    int w = 0;
+    int a = 0;  // 基线上方高度
+    int d = 0;  // 基线下方高度
+};
+
+MathPtr MakeSym(const std::wstring &t, int style, int pad)
+{
+    MathPtr n = std::make_shared<MathNode>();
+    n->kind = 0;
+    n->text = t;
+    n->style = style;
+    n->pad = pad;
+    return n;
+}
+
+MathPtr MakeKind(int kind)
+{
+    MathPtr n = std::make_shared<MathNode>();
+    n->kind = kind;
+    return n;
+}
+
+const wchar_t *MathCommand(const std::wstring &cmd)
+{
+    struct Ent
+    {
+        const wchar_t *name;
+        const wchar_t *sym;
+    };
+    static const Ent kMap[] = {
+        {L"alpha", L"α"}, {L"beta", L"β"}, {L"gamma", L"γ"}, {L"delta", L"δ"},
+        {L"epsilon", L"ε"}, {L"varepsilon", L"ε"}, {L"zeta", L"ζ"}, {L"eta", L"η"},
+        {L"theta", L"θ"}, {L"iota", L"ι"}, {L"kappa", L"κ"}, {L"lambda", L"λ"},
+        {L"mu", L"μ"}, {L"nu", L"ν"}, {L"xi", L"ξ"}, {L"pi", L"π"}, {L"rho", L"ρ"},
+        {L"sigma", L"σ"}, {L"tau", L"τ"}, {L"upsilon", L"υ"}, {L"phi", L"φ"},
+        {L"varphi", L"φ"}, {L"chi", L"χ"}, {L"psi", L"ψ"}, {L"omega", L"ω"},
+        {L"Gamma", L"Γ"}, {L"Delta", L"Δ"}, {L"Theta", L"Θ"}, {L"Lambda", L"Λ"},
+        {L"Xi", L"Ξ"}, {L"Pi", L"Π"}, {L"Sigma", L"Σ"}, {L"Phi", L"Φ"},
+        {L"Psi", L"Ψ"}, {L"Omega", L"Ω"},
+        {L"infty", L"∞"}, {L"times", L"×"}, {L"cdot", L"·"}, {L"div", L"÷"},
+        {L"pm", L"±"}, {L"mp", L"∓"}, {L"le", L"≤"}, {L"leq", L"≤"},
+        {L"ge", L"≥"}, {L"geq", L"≥"}, {L"ne", L"≠"}, {L"neq", L"≠"},
+        {L"approx", L"≈"}, {L"equiv", L"≡"}, {L"propto", L"∝"},
+        {L"to", L"→"}, {L"rightarrow", L"→"}, {L"leftarrow", L"←"},
+        {L"Rightarrow", L"⇒"}, {L"Leftarrow", L"⇐"}, {L"leftrightarrow", L"↔"},
+        {L"sum", L"∑"}, {L"prod", L"∏"}, {L"int", L"∫"}, {L"oint", L"∮"},
+        {L"partial", L"∂"}, {L"nabla", L"∇"}, {L"forall", L"∀"}, {L"exists", L"∃"},
+        {L"in", L"∈"}, {L"notin", L"∉"}, {L"subset", L"⊂"}, {L"supset", L"⊃"},
+        {L"cup", L"∪"}, {L"cap", L"∩"}, {L"emptyset", L"∅"}, {L"angle", L"∠"},
+        {L"degree", L"°"}, {L"prime", L"′"}, {L"ldots", L"…"}, {L"cdots", L"⋯"},
+        {L"mid", L"|"}, {L"vert", L"|"}, {L"Vert", L"‖"}, {L"perp", L"⊥"},
+        {L"parallel", L"∥"}, {L"sim", L"∼"}, {L"cong", L"≅"},
+        {L"sin", L"sin"}, {L"cos", L"cos"}, {L"tan", L"tan"}, {L"cot", L"cot"},
+        {L"log", L"log"}, {L"ln", L"ln"}, {L"exp", L"exp"}, {L"lim", L"lim"},
+        {L"max", L"max"}, {L"min", L"min"}, {L"det", L"det"},
+    };
+    for (const Ent &e : kMap)
+        if (cmd == e.name)
+            return e.sym;
+    return nullptr;
+}
+
+MathPtr MathParseSeq(const std::wstring &s, size_t &i, bool stopBrace);
+
+void MathSkipSpaces(const std::wstring &s, size_t &i)
+{
+    while (i < s.size() && (s[i] == L' ' || s[i] == L'\t' || s[i] == L'\n' || s[i] == L'\r'))
+        ++i;
+}
+
+MathPtr MathParseAtom(const std::wstring &s, size_t &i)
+{
+    MathSkipSpaces(s, i);
+    if (i >= s.size())
+        return MakeSym(L"", 0, 0);
+    const wchar_t c = s[i];
+
+    if (c == L'{')
+    {
+        ++i;
+        MathPtr row = MathParseSeq(s, i, true);
+        if (i < s.size() && s[i] == L'}')
+            ++i;
+        return row;
+    }
+    if (c == L'\\')
+    {
+        ++i;
+        std::wstring cmd;
+        while (i < s.size() && ((s[i] >= L'a' && s[i] <= L'z') || (s[i] >= L'A' && s[i] <= L'Z')))
+        {
+            cmd += s[i];
+            ++i;
+        }
+        if (cmd.empty())
+        {
+            // 转义的单个字符，如 \{ \}
+            if (i < s.size())
+            {
+                const wchar_t ch = s[i];
+                ++i;
+                return MakeSym(std::wstring(1, ch), 0, 0);
+            }
+            return MakeSym(L"", 0, 0);
+        }
+        if (cmd == L"frac")
+        {
+            MathPtr a = MathParseAtom(s, i);
+            MathPtr b = MathParseAtom(s, i);
+            MathPtr n = MakeKind(2);
+            n->kids.push_back(a ? a : MakeSym(L"", 0, 0));
+            n->kids.push_back(b ? b : MakeSym(L"", 0, 0));
+            return n;
+        }
+        if (cmd == L"sqrt")
+        {
+            if (i < s.size() && s[i] == L'[')
+            {
+                const size_t e = s.find(L']', i + 1);
+                i = (e == std::wstring::npos) ? s.size() : e + 1;
+            }
+            MathPtr a = MathParseAtom(s, i);
+            MathPtr n = MakeKind(4);
+            n->kids.push_back(a ? a : MakeSym(L"", 0, 0));
+            return n;
+        }
+        if (cmd == L"text" || cmd == L"mathrm" || cmd == L"mathbf" || cmd == L"mathit")
+        {
+            MathSkipSpaces(s, i);
+            std::wstring body;
+            if (i < s.size() && s[i] == L'{')
+            {
+                int depth = 0;
+                ++i;
+                while (i < s.size())
+                {
+                    if (s[i] == L'{')
+                        ++depth;
+                    else if (s[i] == L'}')
+                    {
+                        if (depth == 0)
+                        {
+                            ++i;
+                            break;
+                        }
+                        --depth;
+                    }
+                    body += s[i];
+                    ++i;
+                }
+            }
+            int st = 0;
+            if (cmd == L"mathbf")
+                st = SBold;
+            else if (cmd == L"mathit")
+                st = SItalic;
+            return MakeSym(body, st, 0);
+        }
+        if (cmd == L"left" || cmd == L"right")
+        {
+            MathSkipSpaces(s, i);
+            if (i < s.size())
+                ++i;   // 丢掉紧随其后的括号字符
+            return MakeSym(L"", 0, 0);
+        }
+        if (cmd == L"," || cmd == L";" || cmd == L":" || cmd == L"quad" || cmd == L"qquad")
+            return MakeSym(L" ", 0, (cmd == L"qquad") ? 10 : 4);
+        const wchar_t *sym = MathCommand(cmd);
+        const bool word = (cmd == L"sin" || cmd == L"cos" || cmd == L"tan" || cmd == L"cot" ||
+                           cmd == L"log" || cmd == L"ln" || cmd == L"exp" || cmd == L"lim" ||
+                           cmd == L"max" || cmd == L"min" || cmd == L"det");
+        if (sym)
+            return MakeSym(sym, word ? 0 : SItalic, word ? 2 : 0);
+        return MakeSym(cmd, 0, 0);
+    }
+    if (c == L'^' || c == L'_')
+    {
+        // 没有底数的上下标，跳过标记本身
+        ++i;
+        return MathParseAtom(s, i);
+    }
+
+    ++i;
+    if (c >= L'0' && c <= L'9')
+    {
+        std::wstring num(1, c);
+        while (i < s.size() && s[i] >= L'0' && s[i] <= L'9')
+        {
+            num += s[i];
+            ++i;
+        }
+        return MakeSym(num, 0, 0);
+    }
+    if ((c >= L'a' && c <= L'z') || (c >= L'A' && c <= L'Z'))
+        return MakeSym(std::wstring(1, c), SItalic, 0);
+    if (c == L'+' || c == L'-' || c == L'=' || c == L'<' || c == L'>' || c == L'±')
+        return MakeSym(std::wstring(1, c), 0, 4);
+    return MakeSym(std::wstring(1, c), 0, 0);
+}
+
+MathPtr MathParseSeq(const std::wstring &s, size_t &i, bool stopBrace)
+{
+    MathPtr row = MakeKind(1);
+    while (true)
+    {
+        MathSkipSpaces(s, i);
+        if (i >= s.size())
+            break;
+        if (stopBrace && s[i] == L'}')
+            break;
+
+        MathPtr base = MathParseAtom(s, i);
+        MathPtr sup, sub;
+        while (i < s.size() && (s[i] == L'^' || s[i] == L'_'))
+        {
+            const wchar_t k = s[i];
+            ++i;
+            MathPtr arg = MathParseAtom(s, i);
+            if (k == L'^')
+                sup = arg;
+            else
+                sub = arg;
+            MathSkipSpaces(s, i);
+        }
+        if (sup || sub)
+        {
+            MathPtr n = MakeKind(3);
+            n->kids.push_back(base ? base : MakeSym(L"", 0, 0));
+            n->kids.push_back(sup);
+            n->kids.push_back(sub);
+            row->kids.push_back(n);
+        }
+        else if (base)
+            row->kids.push_back(base);
+    }
+    return row;
+}
+
+void MathFontMetrics(HWND hwnd, HDC dc, int px, int style, int *a, int *d)
+{
+    HFONT f = GetFont(hwnd, px, style);
+    HGDIOBJ old = SelectObject(dc, f);
+    TEXTMETRICW tm = {};
+    GetTextMetricsW(dc, &tm);
+    *a = static_cast<int>(tm.tmAscent);
+    *d = static_cast<int>(tm.tmDescent);
+    SelectObject(dc, old);
+}
+
+int MathTextWidth(HWND hwnd, HDC dc, int px, int style, const std::wstring &t)
+{
+    if (t.empty())
+        return 0;
+    HFONT f = GetFont(hwnd, px, style);
+    HGDIOBJ old = SelectObject(dc, f);
+    SIZE sz = {};
+    GetTextExtentPoint32W(dc, t.c_str(), static_cast<int>(t.size()), &sz);
+    SelectObject(dc, old);
+    return sz.cx;
+}
+
+MathBox MathMeasure(const MathPtr &n, HWND hwnd, HDC dc, int px)
+{
+    MathBox b;
+    if (!n || px < 6)
+        return b;
+    switch (n->kind)
+    {
+    case 0:
+    {
+        int a = 0, d = 0;
+        MathFontMetrics(hwnd, dc, px, n->style, &a, &d);
+        b.w = MathTextWidth(hwnd, dc, px, n->style, n->text) + n->pad * 2;
+        b.a = a;
+        b.d = d;
+        break;
+    }
+    case 1:
+    {
+        for (const MathPtr &k : n->kids)
+        {
+            const MathBox kb = MathMeasure(k, hwnd, dc, px);
+            b.w += kb.w;
+            b.a = (std::max)(b.a, kb.a);
+            b.d = (std::max)(b.d, kb.d);
+        }
+        break;
+    }
+    case 2:
+    {
+        const int sub = (std::max)(6, px * 3 / 4);
+        const MathBox num = MathMeasure(n->kids[0], hwnd, dc, sub);
+        const MathBox den = MathMeasure(n->kids[1], hwnd, dc, sub);
+        b.w = (std::max)(num.w, den.w) + 6;
+        b.a = px / 4 + 6 + num.a;
+        b.d = (std::max)(0, den.a + 6 - px / 4) + den.d;
+        break;
+    }
+    case 3:
+    {
+        const MathBox base = MathMeasure(n->kids[0], hwnd, dc, px);
+        const int sp = (std::max)(7, px * 2 / 3);
+        MathBox sup, sub;
+        if (n->kids.size() > 1 && n->kids[1])
+            sup = MathMeasure(n->kids[1], hwnd, dc, sp);
+        if (n->kids.size() > 2 && n->kids[2])
+            sub = MathMeasure(n->kids[2], hwnd, dc, sp);
+        b.w = base.w + (std::max)(sup.w, sub.w) + 1;
+        b.a = (std::max)(base.a, px / 2 + sup.a);
+        b.d = (std::max)(base.d, px / 5 + sub.d);
+        break;
+    }
+    case 4:
+    {
+        const MathBox in = MathMeasure(n->kids[0], hwnd, dc, px);
+        b.w = MathTextWidth(hwnd, dc, px, 0, L"√") + in.w + 4;
+        b.a = in.a + 5;
+        b.d = in.d;
+        break;
+    }
+    default:
+        break;
+    }
+    return b;
+}
+
+void MathDraw(const MathPtr &n, HWND hwnd, HDC dc, int x, int yBase, int px, COLORREF color, int baseStyle);
+
+void MathDrawChildren(const std::vector<std::shared_ptr<MathNode>> &kids, HWND hwnd, HDC dc, int x, int yBase,
+                      int px, COLORREF color, int baseStyle, int from)
+{
+    for (size_t k = static_cast<size_t>(from); k < kids.size(); ++k)
+    {
+        const MathPtr &c = kids[k];
+        if (!c)
+            continue;
+        const MathBox cb = MathMeasure(c, hwnd, dc, px);
+        MathDraw(c, hwnd, dc, x, yBase, px, color, baseStyle);
+        x += cb.w;
+    }
+}
+
+void MathDraw(const MathPtr &n, HWND hwnd, HDC dc, int x, int yBase, int px, COLORREF color, int baseStyle)
+{
+    if (!n || px < 6)
+        return;
+    switch (n->kind)
+    {
+    case 0:
+    {
+        if (n->text.empty())
+            break;
+        HFONT f = GetFont(hwnd, px, n->style);
+        HGDIOBJ old = SelectObject(dc, f);
+        int a = 0, d = 0;
+        MathFontMetrics(hwnd, dc, px, n->style, &a, &d);
+        (void)d;
+        SetTextColor(dc, color);
+        TextOutW(dc, x + n->pad, yBase - a, n->text.c_str(), static_cast<int>(n->text.size()));
+        SelectObject(dc, old);
+        break;
+    }
+    case 1:
+        MathDrawChildren(n->kids, hwnd, dc, x, yBase, px, color, baseStyle, 0);
+        break;
+    case 2:
+    {
+        const int sub = (std::max)(6, px * 3 / 4);
+        const MathBox num = MathMeasure(n->kids[0], hwnd, dc, sub);
+        const MathBox den = MathMeasure(n->kids[1], hwnd, dc, sub);
+        const MathBox all = MathMeasure(n, hwnd, dc, px);
+        const int yBar = yBase - px / 4;
+        MathDraw(n->kids[0], hwnd, dc, x + (all.w - num.w) / 2, yBar - 5, sub, color, baseStyle);
+        MathDraw(n->kids[1], hwnd, dc, x + (all.w - den.w) / 2, yBar + 5 + den.a, sub, color,
+                 baseStyle);
+        HPEN pen = CreatePen(PS_SOLID, 1, color);
+        HGDIOBJ oldPen = SelectObject(dc, pen);
+        MoveToEx(dc, x, yBar, nullptr);
+        LineTo(dc, x + all.w, yBar);
+        SelectObject(dc, oldPen);
+        DeleteObject(pen);
+        break;
+    }
+    case 3:
+    {
+        const MathBox base = MathMeasure(n->kids[0], hwnd, dc, px);
+        const int sp = (std::max)(7, px * 2 / 3);
+        MathDraw(n->kids[0], hwnd, dc, x, yBase, px, color, baseStyle);
+        if (n->kids.size() > 1 && n->kids[1])
+            MathDraw(n->kids[1], hwnd, dc, x + base.w + 1, yBase - px / 2, sp, color, baseStyle);
+        if (n->kids.size() > 2 && n->kids[2])
+            MathDraw(n->kids[2], hwnd, dc, x + base.w + 1, yBase + px / 5, sp, color, baseStyle);
+        break;
+    }
+    case 4:
+    {
+        const MathBox in = MathMeasure(n->kids[0], hwnd, dc, px);
+        const int rw = MathTextWidth(hwnd, dc, px, 0, L"√");
+        HFONT f = GetFont(hwnd, px, 0);
+        HGDIOBJ old = SelectObject(dc, f);
+        int a = 0, d = 0;
+        MathFontMetrics(hwnd, dc, px, 0, &a, &d);
+        (void)d;
+        SetTextColor(dc, color);
+        TextOutW(dc, x, yBase - a, L"√", 1);
+        SelectObject(dc, old);
+        MathDraw(n->kids[0], hwnd, dc, x + rw + 2, yBase, px, color, baseStyle);
+        HPEN pen = CreatePen(PS_SOLID, 1, color);
+        HGDIOBJ oldPen = SelectObject(dc, pen);
+        const int yLine = yBase - in.a - 3;
+        MoveToEx(dc, x + rw - 1, yLine - 2, nullptr);
+        LineTo(dc, x + rw + in.w + 2, yLine - 2);
+        SelectObject(dc, oldPen);
+        DeleteObject(pen);
+        break;
+    }
+    default:
+        break;
+    }
+}
+
+MathPtr MathParse(const std::wstring &src)
+{
+    size_t i = 0;
+    MathPtr row = MathParseSeq(src, i, false);
+    return row;
+}
 
 struct MdState
 {
@@ -175,8 +627,8 @@ void PushText(std::vector<MdSeg> &out, const std::wstring &text, int px, int sty
 {
     if (text.empty())
         return;
-    if (!out.empty() && out.back().url == url && out.back().px == px && out.back().style == style &&
-        out.back().color == color)
+    if (!out.empty() && out.back().math.empty() && out.back().url == url && out.back().px == px &&
+        out.back().style == style && out.back().color == color)
         out.back().text += text;
     else
     {
@@ -202,6 +654,23 @@ void ParseInline(const std::wstring &raw, int px, int style, std::vector<MdSeg> 
             PushText(out, std::wstring(1, raw[i + 1]), px, style, ColText(), L"");
             i += 2;
             continue;
+        }
+        if (c == L'$')
+        {
+            const bool display = (i + 1 < n && raw[i + 1] == L'$');
+            const size_t body = i + (display ? 2 : 1);
+            const size_t e = raw.find(display ? L"$$" : L"$", body);
+            if (e != std::wstring::npos && e > body)
+            {
+                MdSeg s;
+                s.math = raw.substr(body, e - body);
+                s.px = px;
+                s.style = style;
+                s.color = ColText();
+                out.push_back(s);
+                i = e + (display ? 2 : 1);
+                continue;
+            }
         }
         if (c == L'`')
         {
@@ -290,7 +759,8 @@ void ParseInline(const std::wstring &raw, int px, int style, std::vector<MdSeg> 
         while (e < n)
         {
             const wchar_t d = raw[e];
-            if (d == L'`' || d == L'*' || d == L'_' || d == L'~' || d == L'[' || d == L'\\')
+            if (d == L'`' || d == L'*' || d == L'_' || d == L'~' || d == L'[' || d == L'\\' ||
+                d == L'$')
                 break;
             if (d == L'!' && e + 1 < n && raw[e + 1] == L'[')
                 break;
@@ -431,6 +901,48 @@ std::vector<MdLine> ParseDoc(const std::wstring &text)
             AddLine(lines, l);
             ++i;
             continue;
+        }
+
+        // 独占一段的公式 $$...$$
+        if (StartsWith(src.substr(first), L"$$"))
+        {
+            std::wstring body;
+            size_t closeLine = std::wstring::npos;
+            const size_t e = src.find(L"$$", first + 2);
+            bool found = (e != std::wstring::npos);
+            if (found)
+                body = src.substr(first + 2, e - first - 2);
+            else
+            {
+                std::wstring buf = src.substr(first + 2);
+                for (size_t k = i + 1; k < raw.size(); ++k)
+                {
+                    const size_t c2 = raw[k].find(L"$$");
+                    if (c2 != std::wstring::npos)
+                    {
+                        if (!buf.empty())
+                            buf += L" ";
+                        buf += raw[k].substr(0, c2);
+                        body = buf;
+                        closeLine = k;
+                        found = true;
+                        break;
+                    }
+                    if (!buf.empty())
+                        buf += L" ";
+                    buf += raw[k];
+                }
+            }
+            if (found)
+            {
+                MdLine l;
+                l.mathBlock = body;
+                l.mathPx = 18;
+                l.spaceBefore = 10;
+                AddLine(lines, l);
+                i = (closeLine == std::wstring::npos) ? i + 1 : closeLine + 1;
+                continue;
+            }
         }
 
         // 标题
@@ -650,6 +1162,23 @@ MdDoc BuildDoc(HWND hwnd, const std::wstring &text, int width)
             flush();
             continue;
         }
+        if (!line.mathBlock.empty())
+        {
+            begin(false, false, 0, false, false);
+            MathPtr n = MathParse(line.mathBlock);
+            const MathBox mb = MathMeasure(n, hwnd, dc, line.mathPx);
+            RowSeg rs;
+            rs.mnode = n;
+            rs.mpx = line.mathPx;
+            rs.w = mb.w;
+            rs.md = mb.d;
+            rs.color = ColText();
+            rs.x = pad + (std::max)(0, (contentW - mb.w) / 2);
+            row.segs.push_back(rs);
+            row.h = mb.a + mb.d + DpiScale(hwnd, 10);
+            flush();
+            continue;
+        }
         if (line.segs.empty())
         {
             begin(line.code, line.quote, line.quoteLevel, false, false);
@@ -664,6 +1193,30 @@ MdDoc BuildDoc(HWND hwnd, const std::wstring &text, int width)
 
         for (const MdSeg &seg : line.segs)
         {
+            if (!seg.math.empty())
+            {
+                MathPtr n = MathParse(seg.math);
+                const MathBox mb = MathMeasure(n, hwnd, dc, seg.px);
+                if (x + mb.w > pad + contentW && x > indent)
+                {
+                    begin(line.code, line.quote, line.quoteLevel, false, line.tableHead);
+                    x = indent;
+                }
+                RowSeg rs;
+                rs.mnode = n;
+                rs.mpx = seg.px;
+                rs.w = mb.w;
+                rs.md = mb.d;
+                rs.color = seg.color;
+                rs.x = x;
+                row.segs.push_back(rs);
+                x += mb.w;
+                const int mh = mb.a + mb.d;
+                if (mh + DpiScale(hwnd, 2) > row.h)
+                    row.h = mh + DpiScale(hwnd, 4);
+                continue;
+            }
+
             HFONT font = GetFont(hwnd, seg.px, seg.style);
             grow(seg.px);
 
@@ -863,6 +1416,12 @@ void Paint(HWND hwnd, MdState *st)
 
         for (const RowSeg &seg : row.segs)
         {
+            if (seg.mnode)
+            {
+                const int baseY = y + row.h - seg.md - DpiScale(hwnd, 3);
+                MathDraw(seg.mnode, hwnd, mem, seg.x, baseY, seg.mpx, seg.color, 0);
+                continue;
+            }
             HFONT font = GetFont(hwnd, seg.px, seg.style);
             HGDIOBJ old = SelectObject(mem, font);
             SetTextColor(mem, seg.color);
