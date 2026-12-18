@@ -112,7 +112,7 @@ extern "C" __declspec(dllexport) int QNP_ApiVersion()
 
 extern "C" __declspec(dllexport) const wchar_t *QNP_HostVersion()
 {
-    return L"4.9.0";
+    return L"4.10.0";
 }
 
 extern "C" __declspec(dllexport) void QNP_AddMenuItem(const wchar_t *text, void (*cb)(void *), void *user)
@@ -243,6 +243,35 @@ extern "C" __declspec(dllexport) void QNP_InsertText(const wchar_t *text)
 {
     if (text && g_hwndEditor)
         CE_InsertAtCaret(g_hwndEditor, std::wstring(text));
+}
+
+/* 全文读写（4.10.0）：给插件做统计、排序、格式化等整篇处理用。
+   以前插件只能拿到选区，做不了整篇工具。 */
+extern "C" __declspec(dllexport) int QNP_GetEditorTextLen()
+{
+    if (!g_hwndEditor)
+        return 0;
+    return static_cast<int>(CE_GetText(g_hwndEditor).size());
+}
+
+extern "C" __declspec(dllexport) int QNP_GetEditorText(wchar_t *buf, int cap)
+{
+    if (!buf || cap <= 1 || !g_hwndEditor)
+        return 0;
+    const std::wstring t = CE_GetText(g_hwndEditor);
+    const int n = (std::min)(cap - 1, static_cast<int>(t.size()));
+    if (n > 0)
+        memcpy(buf, t.c_str(), static_cast<size_t>(n) * sizeof(wchar_t));
+    buf[n] = 0;
+    return n;
+}
+
+extern "C" __declspec(dllexport) int QNP_SetEditorText(const wchar_t *text)
+{
+    if (!g_hwndEditor)
+        return 0;
+    CE_SetText(g_hwndEditor, text ? std::wstring(text) : std::wstring());
+    return 1;
 }
 
 extern "C" __declspec(dllexport) int QNP_GetSelection(wchar_t *buf, int cap)

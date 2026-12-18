@@ -69,6 +69,13 @@ Copy-Item -LiteralPath $appExe -Destination $srcDir -Force
 Copy-Item -LiteralPath (Join-Path $root "LICENSE") -Destination (Join-Path $srcDir "LICENSE.txt") -Force
 Copy-Item -LiteralPath (Join-Path $root "README.md") -Destination $srcDir -Force
 Copy-Item -LiteralPath (Join-Path $root "src\icon.ico") -Destination $srcDir -Force
+# 10 个内置插件随安装包一起装进 plugins 文件夹
+$plugSrc = Join-Path $root "plugins\pack\build_v\Release"
+if (Test-Path -LiteralPath $plugSrc) {
+    New-Item -ItemType Directory -Force -Path (Join-Path $srcDir "plugins") | Out-Null
+    Copy-Item -Path (Join-Path $plugSrc "qnp_*.dll") -Destination (Join-Path $srcDir "plugins") -Force
+    Copy-Item -LiteralPath (Join-Path $root "plugins\pack\README.md") -Destination (Join-Path $srcDir "plugins") -Force -ErrorAction SilentlyContinue
+}
 
 # 3. 调用构建器命令行打包（不弹窗、不点鼠标）
 Step "调用安装包构建器（CLI 模式）"
@@ -118,6 +125,10 @@ Copy-Item -LiteralPath (Join-Path $root "LICENSE") -Destination (Join-Path $port
 Copy-Item -LiteralPath (Join-Path $root "README.md") -Destination $portDir -Force
 Copy-Item -LiteralPath (Join-Path $root "src\icon.ico") -Destination $portDir -Force
 New-Item -ItemType File -Force -Path (Join-Path $portDir "qingxinotepad.portable") | Out-Null
+if (Test-Path -LiteralPath $plugSrc) {
+    New-Item -ItemType Directory -Force -Path (Join-Path $portDir "plugins") | Out-Null
+    Copy-Item -Path (Join-Path $plugSrc "qnp_*.dll") -Destination (Join-Path $portDir "plugins") -Force
+}
 
 $zip = Join-Path $dist ("qingxinotepad-portable-" + $Version + ".zip")
 Remove-Item -LiteralPath $zip -Force -ErrorAction SilentlyContinue
