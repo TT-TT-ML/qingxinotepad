@@ -580,6 +580,131 @@ static void ListDirs(const std::wstring &dir, std::vector<std::wstring> &out)
     std::sort(out.begin(), out.end());
 }
 
+/* ------------------------------------------------------------------ */
+/*  自定义（手动指定）的编译器                                          */
+/*  列表里除了 cp 下的下载包和本机 MSVC，还要记住用户「自定义…」选过的 */
+/*  任意目录，下次打开「编译环境」时仍然显示，并能直接设为编译命令。    */
+/* ------------------------------------------------------------------ */
+
+static std::wstring StripTrailingSlash(std::wstring s)
+{
+    while (!s.empty() && (s.back() == L'\\' || s.back() == L'/'))
+        s.pop_back();
+    return s;
+}
+
+static std::vector<ToolchainEntry> LoadCustomEntries()
+{
+    std::vector<ToolchainEntry> out;
+    DWORD count = 0;
+    if (!StorageGetDword(COMP_KEY, L"ToolchainCustomCount", &count))
+        return out;
+    for (DWORD i = 0; i < count; ++i)
+    {
+        std::wstring v;
+        const std::wstring key = L"ToolchainCustom_" + std::to_wstring(i);
+        if (!StorageGetString(COMP_KEY, key.c_str(), &v) || v.empty())
+            continue;
+        const size_t a = v.find(L'|');
+        if (a == std::wstring::npos)
+            continue;
+        const size_t b = v.find(L'|', a + 1);
+        if (b == std::wstring::npos)
+            continue;
+        ToolchainEntry e;
+        e.lang = v.substr(0, a);
+        e.root = StripTrailingSlash(v.substr(a + 1, b - a - 1));
+        e.vendor = L"自定义";
+        e.version.clear();
+        e.exe = v.substr(b + 1);
+        if (e.lang.empty() || e.root.empty() || !DirExists(e.root))
+            continue; // 目录已被删掉/移走，就不再显示
+        if (e.exe.empty() || !FileExists(e.exe))
+            e.exe = ToolchainFindExe(e.lang, e.root);
+        out.push_back(e);
+    }
+    return out;
+}
+
+static void SaveCustomEntries(const std::vector<ToolchainEntry> &list)
+{
+    DWORD old = 0;
+    if (!StorageGetDword(COMP_KEY, L"ToolchainCustomCount", &old))
+        old = 0;
+    // 清掉旧键，避免残留的序号在下次读取时复活
+    for (DWORD i = 0; i < old; ++i)
+    {
+        const std::wstring key = L"ToolchainCustom_" + std::to_wstring(i);
+        StorageSetString(COMP_KEY, key.c_str(), std::wstring());
+    }
+    for (size_t i = 0; i < list.size(); ++i)
+    {
+        const ToolchainEntry &e = list[i];
+        const std::wstring key = L"ToolchainCustom_" + std::to_wstring(i);
+        StorageSetString(COMP_KEY, key.c_str(), e.lang + L"|" + e.root + L"|" + e.exe);
+    }
+    StorageSetDword(COMP_KEY, L"ToolchainCustomCount", static_cast<DWORD>(list.size()));
+}
+
+bool ToolchainIsCustomRoot(const std::wstring &root)
+{
+    if (root.empty())
+        return false;
+    const std::wstring norm = StripTrailingSlash(root);
+    for (const ToolchainEntry &e : LoadCustomEntries())
+        if (_wcsicmp(e.root.c_str(), norm.c_str()) == 0)
+            return true;
+    return false;
+}
+
+// 把用户手动选中的编译器目录记进列表；已经在 cp 根目录下的不重复记。
+void ToolchainAddCustom(const std::wstring &lang, const std::wstring &dir, const std::wstring &exe)
+{
+    const std::wstring norm = StripTrailingSlash(dir);
+    if (lang.empty() || norm.empty())
+        return;
+    if (!DirExists(norm))
+        return;
+    if (exe.empty() || GetFileAttributesW(exe.c_str()) == INVALID_FILE_ATTRIBUTES)
+        return; // 记一条指向不存在文件的记录没有意义
+    std::wstring base = StripTrailingSlash(ToolchainRoot());
+    if (!base.empty() && norm.size() > base.size() &&
+        _wcsnicmp(norm.c_str(), base.c_str(), base.size()) == 0 &&
+        (norm[base.size()] == L'\\' || norm[base.size()] == L'/'))
+        return; // 下载下来的包本来就会被扫到
+
+    std::vector<ToolchainEntry> list = LoadCustomEntries();
+    for (const ToolchainEntry &e : list)
+        if (_wcsicmp(e.root.c_str(), norm.c_str()) == 0)
+            return;
+    ToolchainEntry e;
+    e.lang = lang;
+    e.root = norm;
+    e.vendor = L"自定义";
+    e.exe = exe;
+    list.push_back(e);
+    SaveCustomEntries(list);
+}
+
+// 只从列表里移除记录，不碰磁盘上的目录（那是用户自己的编译器）。
+bool ToolchainRemoveCustom(const std::wstring &root)
+{
+    const std::wstring norm = StripTrailingSlash(root);
+    std::vector<ToolchainEntry> list = LoadCustomEntries();
+    std::vector<ToolchainEntry> keep;
+    bool removed = false;
+    for (const ToolchainEntry &e : list)
+    {
+        if (_wcsicmp(e.root.c_str(), norm.c_str()) == 0)
+            removed = true;
+        else
+            keep.push_back(e);
+    }
+    if (removed)
+        SaveCustomEntries(keep);
+    return removed;
+}
+
 std::vector<ToolchainEntry> ToolchainScan()
 {
     std::vector<ToolchainEntry> out;
@@ -625,6 +750,16 @@ std::vector<ToolchainEntry> ToolchainScan()
             e.exe = clExe;
             out.push_back(e);
         }
+    }
+    // 用户手动指定的编译器（任意目录）也列进来
+    for (const ToolchainEntry &ce : LoadCustomEntries())
+    {
+        bool dup = false;
+        for (const ToolchainEntry &e : out)
+            if (_wcsicmp(e.root.c_str(), ce.root.c_str()) == 0)
+                dup = true;
+        if (!dup)
+            out.push_back(ce);
     }
     return out;
 }

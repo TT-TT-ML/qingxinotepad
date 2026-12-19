@@ -47,6 +47,11 @@ std::vector<ToolVendor> ToolchainVendorList();
 // Everything already installed under the root (one level of <lang>/<vendor>/<version>).
 std::vector<ToolchainEntry> ToolchainScan();
 
+// 「自定义…」手动指定的编译器：记进列表（不复制目录），下次打开仍然显示。
+void ToolchainAddCustom(const std::wstring &lang, const std::wstring &dir, const std::wstring &exe);
+bool ToolchainRemoveCustom(const std::wstring &root); // 只移除列表记录，不删目录
+bool ToolchainIsCustomRoot(const std::wstring &root);
+
 // Finds the compiler executable of a language inside a toolchain folder.
 std::wstring ToolchainFindExe(const std::wstring &lang, const std::wstring &root);
 

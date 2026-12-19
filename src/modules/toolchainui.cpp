@@ -29,6 +29,7 @@
 #define IDC_TC_BAR 6013
 #define IDC_TC_PICKEXE 6014
 #define IDC_TC_SPECIFY 6015
+#define IDC_TC_CMD 6016
 
 #define WM_TC_PROGRESS (WM_APP + 20)
 #define WM_TC_DONE (WM_APP + 21)
@@ -100,8 +101,17 @@ static void RefreshList()
         std::wstring line = e.lang;
         line += L"  ·  ";
         line += e.vendor;
-        line += L"  ·  ";
-        line += e.version;
+        if (!e.version.empty())
+        {
+            line += L"  ·  ";
+            line += e.version;
+        }
+        else
+        {
+            // 手动指定的编译器没有版本号，直接显示所在目录，方便认出来
+            line += L"  ·  ";
+            line += e.root;
+        }
         if (e.exe.empty())
         {
             line += L"  ·  （未找到编译器）";
@@ -390,6 +400,18 @@ static void DoDelete()
         return;
     }
     const ToolchainEntry e = g_tcEntries[static_cast<size_t>(sel)];
+    if (ToolchainIsCustomRoot(e.root))
+    {
+        // 手动指定的编译器是用户自己的目录，只从列表移除，绝不删盘
+        std::wstring msg = L"这个编译器是手动指定的：\n\n" + e.root +
+                           L"\n\n只把它从列表里移除（不会删除磁盘上的目录），继续吗？";
+        if (MessageBoxW(g_tcDlg, msg.c_str(), L"从列表移除", MB_YESNO | MB_ICONQUESTION) != IDYES)
+            return;
+        ToolchainRemoveCustom(e.root);
+        RefreshList();
+        SetStatus(L"已从列表移除：" + e.root);
+        return;
+    }
     std::wstring msg = L"确定删除下面这个编译器吗？\n\n" + e.root + L"\n\n整个目录会被移除，不能撤销。";
     if (MessageBoxW(g_tcDlg, msg.c_str(), L"删除编译器", MB_YESNO | MB_ICONWARNING) != IDYES)
         return;
@@ -406,6 +428,16 @@ static void DoDelete()
         SetCompilerCommand(e.lang, L"");
     RefreshList();
     SetStatus(L"已删除：" + e.root);
+}
+
+// 取文件所在目录（不带结尾斜杠）
+static std::wstring DirOfFile(const std::wstring &path)
+{
+    const size_t slash = path.find_last_of(L"\\/");
+    std::wstring dir = (slash == std::wstring::npos) ? std::wstring() : path.substr(0, slash);
+    while (!dir.empty() && (dir.back() == L'\\' || dir.back() == L'/'))
+        dir.pop_back();
+    return dir;
 }
 
 // 把某个 exe 落成该语言的编译命令：extraArgs 是用户额外写在 exe 后面的参数。
@@ -428,7 +460,11 @@ static void ApplyExeAsCompiler(const std::wstring &lang, const std::wstring &exe
             cmd.insert(at + quoted.size(), L" " + extraArgs);
     }
     SetCompilerCommand(lang, cmd);
-    const std::wstring msg = L"已把 " + ToolchainLanguageName(lang) + L" 的编译命令设为：\n\n" + cmd;
+    // 手动选中的编译器目录也记进列表，下次打开「编译环境」时直接能看到、能复用
+    ToolchainAddCustom(lang, DirOfFile(exePath), exePath);
+    RefreshList();
+    const std::wstring msg = L"已把 " + ToolchainLanguageName(lang) + L" 的编译命令设为：\n\n" + cmd +
+                             L"\n\n该编译器所在目录已加入列表。";
     MessageBoxW(g_tcDlg, msg.c_str(), L"编译环境", MB_OK | MB_ICONINFORMATION);
 }
 
@@ -695,7 +731,13 @@ static void DoSpecifyCompiler()
         return;
 
     std::wstring exe, args;
-    SplitExeAndArgs(value, exe, args);
+    // 路径本身带空格（C:\Program Files\...）时不能按空格硬切：整条就是 exe
+    const std::wstring whole = Trimmed(value);
+    const DWORD attr = GetFileAttributesW(whole.c_str());
+    if (attr != INVALID_FILE_ATTRIBUTES && (attr & FILE_ATTRIBUTE_DIRECTORY) == 0)
+        exe = whole;
+    else
+        SplitExeAndArgs(value, exe, args);
     if (exe.empty())
         return;
     ApplyExeAsCompiler(lang, exe, args);
@@ -765,6 +807,7 @@ static LRESULT CALLBACK TcDlgProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPa
         const std::wstring sSpec = L"指定编译器…";
         const std::wstring sDel = L"删除";
         const std::wstring sRef = L"刷新";
+        const std::wstring sCmd = L"编译命令…";
         const std::wstring sClose = L"关闭";
 
         const int rootLblW = FitLabelWidth(hFont, sRoot, 8);
@@ -778,10 +821,11 @@ static LRESULT CALLBACK TcDlgProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPa
         const int specW = FitButtonWidth(hFont, sSpec, 26);
         const int delW = FitButtonWidth(hFont, sDel, 26);
         const int refW = FitButtonWidth(hFont, sRef, 26);
+        const int cmdW = FitButtonWidth(hFont, sCmd, 26);
         const int closeW = FitButtonWidth(hFont, sClose, 26);
 
         const int barW = 14 + langLblW + 8 + 210 + 16 + vendorLblW + 8 + 200 + 8 + fetchW + 14;
-        const int btnRowW = 14 + applyW + 8 + pickW + 8 + specW + 8 + delW + 8 + refW + 8 + closeW + 14;
+        const int btnRowW = 14 + applyW + 8 + pickW + 8 + specW + 8 + delW + 8 + refW + 8 + cmdW + 8 + closeW + 14;
         int contentW = 706;
         if (barW > contentW)
             contentW = barW;
@@ -848,6 +892,10 @@ static LRESULT CALLBACK TcDlgProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPa
         CreateWindowExW(0, L"BUTTON", sRef.c_str(), WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
                         bx, btnY, refW, 28, hwnd, reinterpret_cast<HMENU>(IDC_TC_REFRESH), nullptr, nullptr);
         bx += refW + 8;
+        // 编译命令可以直接写整条命令行（比只按模板生成更自由）
+        CreateWindowExW(0, L"BUTTON", sCmd.c_str(), WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
+                        bx, btnY, cmdW, 28, hwnd, reinterpret_cast<HMENU>(IDC_TC_CMD), nullptr, nullptr);
+        bx += cmdW + 8;
         CreateWindowExW(0, L"BUTTON", sClose.c_str(), WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
                         bx, btnY, closeW, 28, hwnd, reinterpret_cast<HMENU>(IDCANCEL), nullptr, nullptr);
 
@@ -930,6 +978,15 @@ static LRESULT CALLBACK TcDlgProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPa
         case IDC_TC_SPECIFY:
             DoSpecifyCompiler();
             return 0;
+        case IDC_TC_CMD:
+        {
+            // 配置编译命令（语言下拉 + 整条命令行编辑）；期间本窗口也跟着禁用
+            EnableWindow(g_tcDlg, FALSE);
+            BuildShowSettings();
+            EnableWindow(g_tcDlg, TRUE);
+            RefreshList();
+            return 0;
+        }
         case IDC_TC_REFRESH:
             RefreshList();
             return 0;
