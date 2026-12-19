@@ -17,6 +17,7 @@
 
 #include <windows.h>
 #include <string>
+#include <vector>
 
 // Posted from the compile worker thread back to the main window when a
 // background compile finishes. wParam = pointer to a heap-allocated
@@ -45,6 +46,33 @@ void BuildShowSettings();         // modal dialog to view/edit per-language comm
 // Per-language compile command storage (also used by the toolchain window).
 std::wstring CompilerCommandFor(const std::wstring &id);
 void SetCompilerCommand(const std::wstring &id, const std::wstring &cmd);
+
+/* ---------------- 链接库（可视化勾选 + 头文件自动识别） ---------------- */
+
+struct LinkLibInfo
+{
+    std::wstring name;    // 链接名：user32 / ws2_32 / curl …
+    std::wstring headers; // 与之对应的头文件，空格分隔
+    std::wstring note;    // 一句话说明
+};
+
+// 内置库目录（名字 + 头文件 + 说明），供搜索 / 自动匹配。
+std::vector<LinkLibInfo> LinkLibCatalog();
+
+// 某语言已勾选的链接库（持久化在 settings.ini）。
+std::vector<std::wstring> LinkLibsFor(const std::wstring &lang);
+void LinkLibAdd(const std::wstring &lang, const std::wstring &lib);
+void LinkLibRemove(const std::wstring &lang, const std::wstring &lib);
+
+// 扫源码里的 #include，按「头文件 → 库」表自动补全；unmatched 回传不认识的头文件。
+// 自定义映射（LinkLibAddCustomHeader）优先于内置表。
+std::vector<std::wstring> LinkLibAutoCheck(const std::wstring &lang, const std::wstring &source,
+                                           std::vector<std::wstring> &unmatched);
+void LinkLibAddCustomHeader(const std::wstring &header, const std::wstring &lib);
+std::vector<std::wstring> LinkLibCustomHeaders(); // "header|lib"
+
+// 「已勾选的库 → 命令行参数」：按编译器家族决定 -lxxx 还是 xxx.lib。
+std::wstring LinkLibFlagsFor(const std::wstring &cmd, const std::vector<std::wstring> &libs);
 
 // UI-thread handler for the compile-finished notification (WM_APP_COMPILE_DONE).
 void CompileNotifyDone(HWND hwnd, WPARAM wParam);
