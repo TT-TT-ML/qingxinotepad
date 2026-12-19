@@ -6,6 +6,9 @@
 #include "plugui.h"
 #include "codeeditor.h"
 #include "langpack.h"
+#include "sidepanel.h"
+#include "theme.h"
+#include "ui.h"
 
 #include <windows.h>
 #include <shellapi.h>
@@ -28,6 +31,7 @@ struct MenuItem
     void (*cb)(void *);
     void *user;
     HMODULE owner;
+    bool checked = false;
 };
 
 struct EventHook
@@ -123,24 +127,74 @@ void SafeInitCall(int (*fn)())
 
 extern "C" __declspec(dllexport) int QNP_ApiVersion()
 {
-    return 3;
+    return 4;
 }
 
 extern "C" __declspec(dllexport) const wchar_t *QNP_HostVersion()
 {
-    return L"4.17.0";
+    return L"4.18.0";
 }
 
-extern "C" __declspec(dllexport) void QNP_AddMenuItem(const wchar_t *text, void (*cb)(void *), void *user)
+extern "C" __declspec(dllexport) int QNP_AddMenuItem(const wchar_t *text, void (*cb)(void *), void *user)
 {
     if (!text || !cb)
-        return;
+        return -1;
     MenuItem it;
     it.text = text;
     it.cb = cb;
     it.user = user;
     it.owner = g_initMod;
     g_menuItems.push_back(it);
+    return static_cast<int>(g_menuItems.size()) - 1;
+}
+
+extern "C" __declspec(dllexport) int QNP_SetMenuCheck(int index, int on)
+{
+    if (index < 0 || index >= static_cast<int>(g_menuItems.size()))
+        return 0;
+    g_menuItems[static_cast<size_t>(index)].checked = (on != 0);
+    if (g_pluginMenu && IsMenu(g_pluginMenu))
+        CheckMenuItem(g_pluginMenu, static_cast<UINT>(kCmdBase + index),
+                      MF_BYCOMMAND | (on ? MF_CHECKED : MF_UNCHECKED));
+    return 1;
+}
+
+extern "C" __declspec(dllexport) HWND QNP_GetMainWindow()
+{
+    return g_hwndMain;
+}
+
+extern "C" __declspec(dllexport) int QNP_IsDarkTheme()
+{
+    return IsDarkMode() ? 1 : 0;
+}
+
+/* ---------- 侧栏面板 ---------- */
+
+extern "C" __declspec(dllexport) int QNP_RegisterSidePanel(const wchar_t *id, HWND hwnd, int widthPct)
+{
+    if (!id || !*id)
+        return 0;
+    return SidePanelRegister(id, hwnd, widthPct, g_initMod) ? 1 : 0;
+}
+
+extern "C" __declspec(dllexport) int QNP_ToggleSidePanel(const wchar_t *id)
+{
+    if (!id || !*id)
+        return 0;
+    return SidePanelToggle(id) ? 1 : 0;
+}
+
+extern "C" __declspec(dllexport) int QNP_SidePanelVisible(const wchar_t *id)
+{
+    if (!id || !*id)
+        return 0;
+    return SidePanelIsVisible(id) ? 1 : 0;
+}
+
+extern "C" __declspec(dllexport) void QNP_Relayout()
+{
+    ResizeControls();
 }
 
 extern "C" __declspec(dllexport) void QNP_AddEventHook(int ev, void (*cb)(const wchar_t *, void *), void *user)
@@ -423,6 +477,8 @@ void UnloadPlugin(PluginEntry &p, bool keepState)
         return;
     LangPackUnregister(p.mod);
     RemoveOwned(p.mod);
+    // 面板窗口的窗口过程在插件 DLL 里，必须先销毁再卸载，否则残留窗口一重绘就崩
+    SidePanelUnregisterOwner(p.mod);
     FreeLibrary(p.mod);
     p.mod = nullptr;
     if (!keepState)
@@ -457,7 +513,8 @@ void RebuildPluginMenu(HWND mainWnd)
     AppendMenuW(root, MF_POPUP, reinterpret_cast<UINT_PTR>(g_pluginMenu), title);
 
     for (size_t i = 0; i < g_menuItems.size(); ++i)
-        AppendMenuW(g_pluginMenu, MF_STRING, kCmdBase + static_cast<UINT>(i), g_menuItems[i].text.c_str());
+        AppendMenuW(g_pluginMenu, MF_STRING | (g_menuItems[i].checked ? MF_CHECKED : 0),
+                    kCmdBase + static_cast<UINT>(i), g_menuItems[i].text.c_str());
     if (!g_menuItems.empty())
         AppendMenuW(g_pluginMenu, MF_SEPARATOR, 0, nullptr);
 

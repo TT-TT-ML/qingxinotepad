@@ -14,7 +14,8 @@ enum
     QNP_EV_SAVE = 1,   // 保存文件后（path）
     QNP_EV_CHANGE = 2, // 编辑内容变化（path 可能为空）
     QNP_EV_TAB = 3,    // 切换标签（path 为新标签）
-    QNP_EV_COUNT = 4
+    QNP_EV_THEME = 4,  // 深色/浅色切换
+    QNP_EV_COUNT = 5
 };
 
 void PluginsInit(HWND mainWnd);            // 扫描 plugins 文件夹并加载，建“插件”菜单

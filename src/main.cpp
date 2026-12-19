@@ -36,7 +36,7 @@
 #include "modules/toolchainui.h"
 #include "modules/syntax.h"
 #include "modules/symbolpad.h"
-#include "modules/mdview.h"
+#include "modules/sidepanel.h"
 #include "modules/project.h"
 #include "modules/templates.h"
 #include "modules/advanced.h"
@@ -397,7 +397,6 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
             }
             UpdateStatus();
             PluginsFireEvent(QNP_EV_CHANGE, g_state.filePath);
-            MdPreviewNotifyChange();
             return 0;
         }
         if (cmd == IDC_EDITOR && HIWORD(wParam) == EN_SELCHANGE)
@@ -551,11 +550,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
             break;
         case IDM_VIEW_DARKMODE:
             ToggleDarkMode();
-            MdPreviewThemeChanged();
-            break;
-        case IDM_VIEW_MDPREVIEW:
-            MdPreviewToggle(g_hwndMain);
-            ResizeControls();
+            PluginsFireEvent(QNP_EV_THEME, g_state.filePath);
             break;
         case IDM_VIEW_TRANSPARENCY:
             ViewTransparency();

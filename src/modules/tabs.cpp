@@ -7,7 +7,7 @@
 #include "file.h"
 #include "commands.h"
 #include "ui.h"
-#include "mdview.h"
+#include "plugin.h"
 #include "splitview.h"
 #include "theme.h"
 #include "lang/lang.h"
@@ -304,7 +304,7 @@ void ApplyActiveToEditor()
     UpdateTitle();
     UpdateStatus();
     UpdateEncodingMenuChecks();
-    MdPreviewRefreshNow();
+    PluginsFireEvent(QNP_EV_TAB, t.path);
     EnsureActiveVisible();
     if (g_tabBar)
         InvalidateRect(g_tabBar, nullptr, TRUE);

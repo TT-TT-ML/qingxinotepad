@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(qingxinotepad VERSION 4.17.0 LANGUAGES CXX)
+project(qingxinotepad VERSION 4.18.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -39,7 +39,7 @@ add_executable(qingxinotepad WIN32
     src/modules/dialog.cpp
     src/modules/textfit.cpp
     src/modules/symbolpad.cpp
-src/modules/mdview.cpp
+    src/modules/sidepanel.cpp
 src/modules/project.cpp
 src/modules/templates.cpp
     src/modules/buildprops.cpp

@@ -604,6 +604,12 @@ MIT License，见 [LICENSE](LICENSE)。
 
 [x.com/forloopcodes](https://x.com/forloopcodes)
 
+### 4.18.0.202612_c
+- Markdown 预览与数学公式渲染改为插件（qnp_mdpreview.dll / qnp_math.dll），可在插件管理中停用/卸载
+- 插件 API v4：新增 QNP_GetMainWindow / QNP_IsDarkTheme / QNP_RegisterSidePanel / QNP_ToggleSidePanel / QNP_SidePanelVisible / QNP_Relayout / QNP_SetMenuCheck，新增主题事件 QNP_EV_THEME，切换标签时真正触发 QNP_EV_TAB
+- 新增「数学公式渲染」插件：输入 LaTeX 子集实时渲染，可复制或插入编辑器
+- 预览面板里过宽的公式自动缩放，不再被右侧裁切
+
 ### 4.17.0.202612_c
 - 「开发库」下载 C++ 库成功后：自动解压/构建，并自动把成品接入当前工程（包含目录、库目录、依赖），随后自动构建一次工程
 - 新增 Ctrl+Tab / Ctrl+Shift+Tab 切换文档标签页

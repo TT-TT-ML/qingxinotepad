@@ -8,7 +8,7 @@
 
 struct QnpApi
 {
-    void (*Menu)(const wchar_t *, void (*)(void *), void *);
+    int (*Menu)(const wchar_t *, void (*)(void *), void *);
     void (*Hook)(int, void (*)(const wchar_t *, void *), void *);
     void (*Highlight)(const wchar_t *, const wchar_t *, unsigned int);
     void (*Insert)(const wchar_t *);
@@ -28,6 +28,14 @@ struct QnpApi
     int (*GetTextLen)();
     int (*GetText)(wchar_t *, int);
     int (*SetText)(const wchar_t *);
+    // 4.18.0：窗口/主题/侧栏面板
+    HWND (*Main)();
+    int (*Dark)();
+    int (*RegPanel)(const wchar_t *, HWND, int);
+    int (*TogglePanel)(const wchar_t *);
+    int (*PanelVis)(const wchar_t *);
+    int (*SetCheck)(int, int);
+    void (*Relayout)();
 };
 
 static QnpApi qnp = {};
@@ -35,7 +43,7 @@ static QnpApi qnp = {};
 inline bool QnpLoad()
 {
     HMODULE host = GetModuleHandleW(nullptr);
-    qnp.Menu = reinterpret_cast<void (*)(const wchar_t *, void (*)(void *), void *)>(
+    qnp.Menu = reinterpret_cast<int (*)(const wchar_t *, void (*)(void *), void *)>(
         GetProcAddress(host, "QNP_AddMenuItem"));
     qnp.Hook = reinterpret_cast<void (*)(int, void (*)(const wchar_t *, void *), void *)>(
         GetProcAddress(host, "QNP_AddEventHook"));
@@ -58,6 +66,14 @@ inline bool QnpLoad()
     qnp.GetTextLen = reinterpret_cast<int (*)()>(GetProcAddress(host, "QNP_GetEditorTextLen"));
     qnp.GetText = reinterpret_cast<int (*)(wchar_t *, int)>(GetProcAddress(host, "QNP_GetEditorText"));
     qnp.SetText = reinterpret_cast<int (*)(const wchar_t *)>(GetProcAddress(host, "QNP_SetEditorText"));
+    qnp.Main = reinterpret_cast<HWND (*)()>(GetProcAddress(host, "QNP_GetMainWindow"));
+    qnp.Dark = reinterpret_cast<int (*)()>(GetProcAddress(host, "QNP_IsDarkTheme"));
+    qnp.RegPanel = reinterpret_cast<int (*)(const wchar_t *, HWND, int)>(
+        GetProcAddress(host, "QNP_RegisterSidePanel"));
+    qnp.TogglePanel = reinterpret_cast<int (*)(const wchar_t *)>(GetProcAddress(host, "QNP_ToggleSidePanel"));
+    qnp.PanelVis = reinterpret_cast<int (*)(const wchar_t *)>(GetProcAddress(host, "QNP_SidePanelVisible"));
+    qnp.SetCheck = reinterpret_cast<int (*)(int, int)>(GetProcAddress(host, "QNP_SetMenuCheck"));
+    qnp.Relayout = reinterpret_cast<void (*)()>(GetProcAddress(host, "QNP_Relayout"));
     return qnp.Menu != nullptr && qnp.Insert != nullptr;
 }
 

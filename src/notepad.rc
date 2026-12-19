@@ -111,7 +111,6 @@ BEGIN
         MENUITEM "&Restore Default Zoom\tCtrl+0", IDM_VIEW_ZOOMDEFAULT
         MENUITEM SEPARATOR
         MENUITEM "&Status Bar", IDM_VIEW_STATUSBAR, CHECKED
-        MENUITEM "Markdown &Preview\tCtrl+Shift+M", IDM_VIEW_MDPREVIEW
         MENUITEM "&Dark Mode", IDM_VIEW_DARKMODE
         MENUITEM SEPARATOR
         POPUP "&Background"
@@ -278,7 +277,6 @@ BEGIN
     "O", IDM_FILE_OPEN, VIRTKEY, CONTROL
     "S", IDM_FILE_SAVE, VIRTKEY, CONTROL
     "S", IDM_FILE_SAVEAS, VIRTKEY, CONTROL, SHIFT
-    "M", IDM_VIEW_MDPREVIEW, VIRTKEY, CONTROL, SHIFT
     "P", IDM_FILE_PRINT, VIRTKEY, CONTROL
     "Z", IDM_EDIT_UNDO, VIRTKEY, CONTROL
     "Y", IDM_EDIT_REDO, VIRTKEY, CONTROL
@@ -319,8 +317,8 @@ END
 1 24 "notepad.manifest"
 
 VS_VERSION_INFO VERSIONINFO
- FILEVERSION 4,17,0,0
- PRODUCTVERSION 4,17,0,0
+ FILEVERSION 4,18,0,0
+ PRODUCTVERSION 4,18,0,0
  FILEFLAGSMASK 0x3fL
  FILEFLAGS 0x0L
  FILEOS 0x40004L
@@ -333,12 +331,12 @@ BEGIN
         BEGIN
             VALUE "CompanyName", "Qingxi Notepad"
             VALUE "FileDescription", "Qingxi Notepad"
-            VALUE "FileVersion", "4.17.0.202612_c"
+            VALUE "FileVersion", "4.18.0.202612_c"
             VALUE "InternalName", "qingxinotepad"
             VALUE "LegalCopyright", "Qingxi Notepad"
             VALUE "OriginalFilename", "qingxinotepad.exe"
             VALUE "ProductName", "Qingxi Notepad"
-            VALUE "ProductVersion", "4.17.0.202612_c"
+            VALUE "ProductVersion", "4.18.0.202612_c"
         END
     END
     BLOCK "VarFileInfo"

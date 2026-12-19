@@ -7,7 +7,7 @@
 #include "tabs.h"
 #include "splitview.h"
 #include "project.h"
-#include "mdview.h"
+#include "sidepanel.h"
 #include <commctrl.h>
 #include <shlwapi.h>
 #include <algorithm>
@@ -95,38 +95,39 @@ void ResizeControls()
     if (projW > 0)
         ProjectLayout(0, tabH, projW, (std::max)(1, bodyH));
     const int availW = rc.right - projW;
-    // 预览面板：仅在与分屏互斥时占用右侧
-    HWND preview = MdPreviewHwnd();
-    int previewW = 0;
-    if (MdPreviewVisible() && !SplitViewActive() && availW > 480)
+    // 插件侧栏面板（Markdown 预览等）：仅在与分屏互斥时占用右侧
+    HWND panel = SidePanelVisibleHwnd();
+    int panelW = 0;
+    if (panel && !SplitViewActive() && availW > 480)
     {
-        int want = (std::max)(280, availW * 45 / 100);
+        const int pct = SidePanelWidthPct();
+        int want = (std::max)(280, availW * (pct > 0 ? pct : 45) / 100);
         if (want > availW - 240)
             want = availW - 240;
         if (want > 0)
-            previewW = want;
+            panelW = want;
     }
 
     if (SplitViewActive())
     {
-        if (preview)
-            ShowWindow(preview, SW_HIDE);
+        if (panel)
+            ShowWindow(panel, SW_HIDE);
         ShowWindow(g_hwndEditor, SW_HIDE);
         SplitViewLayout(projW, tabH, rc.right - projW, bodyH);
     }
     else
     {
         ShowWindow(g_hwndEditor, SW_SHOW);
-        MoveWindow(g_hwndEditor, projW, tabH, availW - previewW, bodyH, TRUE);
-        if (preview)
+        MoveWindow(g_hwndEditor, projW, tabH, availW - panelW, bodyH, TRUE);
+        if (panel)
         {
-            if (previewW > 0)
+            if (panelW > 0)
             {
-                ShowWindow(preview, SW_SHOW);
-                MdPreviewLayout(projW + availW - previewW, tabH, previewW, bodyH);
+                ShowWindow(panel, SW_SHOW);
+                SidePanelLayout(projW + availW - panelW, tabH, panelW, bodyH);
             }
             else
-                ShowWindow(preview, SW_HIDE);
+                ShowWindow(panel, SW_HIDE);
         }
     }
     SetupStatusBarParts();

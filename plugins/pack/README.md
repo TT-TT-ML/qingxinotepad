@@ -31,3 +31,22 @@ cmake --build build_v --config Release
 
 基础菜单/高亮/选区/插入来自 4.2.0；面板与子窗口来自 4.3.0；全文读取 `QNP_GetEditorTextLen / QNP_GetEditorText` 与 `QNP_SetEditorText` 来自 4.10.0。
 在更老的宿主上，需要整篇处理的命令会退化为只处理选区。
+
+## 4.18.0 新增：窗口 / 主题 / 侧栏面板
+
+```cpp
+HWND (*Main)()            = GetProcAddress(host, "QNP_GetMainWindow");
+int  (*Dark)()            = GetProcAddress(host, "QNP_IsDarkTheme");        // 1=深色
+int  (*RegPanel)(const wchar_t *id, HWND child, int widthPct) =
+                           GetProcAddress(host, "QNP_RegisterSidePanel");   // 注册右侧面板，child 必须是主窗口子窗口
+int  (*TogglePanel)(const wchar_t *id)  = GetProcAddress(host, "QNP_ToggleSidePanel");
+int  (*PanelVis)(const wchar_t *id)     = GetProcAddress(host, "QNP_SidePanelVisible");
+int  (*SetCheck)(int menuIndex, int on) = GetProcAddress(host, "QNP_SetMenuCheck"); // QNP_AddMenuItem 的返回值
+void (*Relayout)()                      = GetProcAddress(host, "QNP_Relayout");
+```
+
+事件：`0=打开 1=保存 2=内容变化 3=切换标签 4=主题切换`。
+
+面板由宿主负责显示/隐藏、占宽度和布局，插件只负责面板窗口自己的绘制；插件卸载前宿主会先销毁面板窗口，不会留下悬空窗口过程。
+
+参考实现：`qnp_mdpreview.cpp`（Markdown 预览面板，含 LaTeX 子集公式排版）、`qnp_math.cpp`（独立公式渲染窗口）。

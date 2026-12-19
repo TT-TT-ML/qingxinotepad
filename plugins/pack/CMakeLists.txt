@@ -4,7 +4,7 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
-set(NAMES time case lines json base64 escape regex stats todo table)
+set(NAMES time case lines json base64 escape regex stats todo table mdpreview math)
 foreach(n ${NAMES})
   add_library(qnp_${n} SHARED qnp_${n}.cpp)
   set_target_properties(qnp_${n} PROPERTIES OUTPUT_NAME "qnp_${n}" PREFIX "" SUFFIX ".dll"
