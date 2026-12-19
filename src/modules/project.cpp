@@ -1084,7 +1084,9 @@ void ApplyTreeColors()
 /*  Git 工具条 + 一键补充工程文件                                       */
 /* ------------------------------------------------------------------ */
 
-const int kGitBarH = 58;
+// 9 个 Git/工具按钮按 4 列排成 3 行，每行 27px，必须留够 3 行：
+// 原来只留 58px（两行），第三行的「开发库」按钮压到文件树上。
+const int kGitBarH = 3 * 27 + 3;
 const int kGitSup = 3301;
 const int kGitInit = 3302;
 const int kGitStatus = 3303;
