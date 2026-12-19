@@ -407,13 +407,15 @@ void EnsureIcons()
     // 用一个确定存在的目录取文件夹图标，再用一个文本文件取通用文件图标
     wchar_t sys[MAX_PATH] = {};
     GetWindowsDirectoryW(sys, MAX_PATH);
-    if (SHGetFileInfoW(sys, FILE_ATTRIBUTE_DIRECTORY, &sfi, sizeof(sfi), SHGFI_SMALLICON | SHGFI_ICON | SHGFI_USEFILEATTRIBUTES))
+    if (SHGetFileInfoW(sys, FILE_ATTRIBUTE_DIRECTORY, &sfi, sizeof(sfi), SHGFI_SMALLICON | SHGFI_ICON | SHGFI_USEFILEATTRIBUTES) &&
+        sfi.hIcon)
     {
         ImageList_AddIcon(il, sfi.hIcon);
         DestroyIcon(sfi.hIcon);
     }
     SHFILEINFOW sfi2 = {};
-    if (SHGetFileInfoW(L"qi.txt", FILE_ATTRIBUTE_NORMAL, &sfi2, sizeof(sfi2), SHGFI_SMALLICON | SHGFI_ICON | SHGFI_USEFILEATTRIBUTES))
+    if (SHGetFileInfoW(L"qi.txt", FILE_ATTRIBUTE_NORMAL, &sfi2, sizeof(sfi2), SHGFI_SMALLICON | SHGFI_ICON | SHGFI_USEFILEATTRIBUTES) &&
+        sfi2.hIcon)
     {
         ImageList_AddIcon(il, sfi2.hIcon);
         DestroyIcon(sfi2.hIcon);

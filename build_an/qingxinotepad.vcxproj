@@ -1,0 +1,478 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<Project DefaultTargets="Build" ToolsVersion="18.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <PropertyGroup>
+    <PreferredToolArchitecture>x64</PreferredToolArchitecture>
+  </PropertyGroup>
+  <ItemGroup Label="ProjectConfigurations">
+    <ProjectConfiguration Include="Debug|x64">
+      <Configuration>Debug</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+    <ProjectConfiguration Include="Release|x64">
+      <Configuration>Release</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+    <ProjectConfiguration Include="MinSizeRel|x64">
+      <Configuration>MinSizeRel</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+    <ProjectConfiguration Include="RelWithDebInfo|x64">
+      <Configuration>RelWithDebInfo</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+  </ItemGroup>
+  <PropertyGroup Label="Globals">
+    <ProjectGuid>{57FF323A-98E7-3965-870A-64B6970E15D8}</ProjectGuid>
+    <Keyword>Win32Proj</Keyword>
+    <WindowsTargetPlatformVersion>10.0.26100.0</WindowsTargetPlatformVersion>
+    <Platform>x64</Platform>
+    <ProjectName>qingxinotepad</ProjectName>
+    <VCProjectUpgraderObjectName>NoUpgrade</VCProjectUpgraderObjectName>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'" Label="Configuration">
+    <ConfigurationType>Application</ConfigurationType>
+    <CharacterSet>Unicode</CharacterSet>
+    <PlatformToolset>v145</PlatformToolset>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'" Label="Configuration">
+    <ConfigurationType>Application</ConfigurationType>
+    <CharacterSet>Unicode</CharacterSet>
+    <PlatformToolset>v145</PlatformToolset>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='MinSizeRel|x64'" Label="Configuration">
+    <ConfigurationType>Application</ConfigurationType>
+    <CharacterSet>Unicode</CharacterSet>
+    <PlatformToolset>v145</PlatformToolset>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='RelWithDebInfo|x64'" Label="Configuration">
+    <ConfigurationType>Application</ConfigurationType>
+    <CharacterSet>Unicode</CharacterSet>
+    <PlatformToolset>v145</PlatformToolset>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
+  <ImportGroup Label="ExtensionSettings">
+  </ImportGroup>
+  <ImportGroup Label="PropertySheets">
+    <Import Project="$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props" Condition="exists('$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props')" Label="LocalAppDataPlatform" />
+  </ImportGroup>
+  <PropertyGroup Label="UserMacros" />
+  <PropertyGroup>
+    <_ProjectFileVersion>10.0.20506.1</_ProjectFileVersion>
+    <OutDir Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">C:\work\qingxinotepad\build_an\Debug\</OutDir>
+    <IntDir Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">qingxinotepad.dir\Debug\</IntDir>
+    <TargetName Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">qingxinotepad</TargetName>
+    <TargetExt Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">.exe</TargetExt>
+    <LinkIncremental Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">true</LinkIncremental>
+    <GenerateManifest Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">false</GenerateManifest>
+    <OutDir Condition="'$(Configuration)|$(Platform)'=='Release|x64'">C:\work\qingxinotepad\build_an\Release\</OutDir>
+    <IntDir Condition="'$(Configuration)|$(Platform)'=='Release|x64'">qingxinotepad.dir\Release\</IntDir>
+    <TargetName Condition="'$(Configuration)|$(Platform)'=='Release|x64'">qingxinotepad</TargetName>
+    <TargetExt Condition="'$(Configuration)|$(Platform)'=='Release|x64'">.exe</TargetExt>
+    <LinkIncremental Condition="'$(Configuration)|$(Platform)'=='Release|x64'">false</LinkIncremental>
+    <GenerateManifest Condition="'$(Configuration)|$(Platform)'=='Release|x64'">false</GenerateManifest>
+    <OutDir Condition="'$(Configuration)|$(Platform)'=='MinSizeRel|x64'">C:\work\qingxinotepad\build_an\MinSizeRel\</OutDir>
+    <IntDir Condition="'$(Configuration)|$(Platform)'=='MinSizeRel|x64'">qingxinotepad.dir\MinSizeRel\</IntDir>
+    <TargetName Condition="'$(Configuration)|$(Platform)'=='MinSizeRel|x64'">qingxinotepad</TargetName>
+    <TargetExt Condition="'$(Configuration)|$(Platform)'=='MinSizeRel|x64'">.exe</TargetExt>
+    <LinkIncremental Condition="'$(Configuration)|$(Platform)'=='MinSizeRel|x64'">false</LinkIncremental>
+    <GenerateManifest Condition="'$(Configuration)|$(Platform)'=='MinSizeRel|x64'">false</GenerateManifest>
+    <OutDir Condition="'$(Configuration)|$(Platform)'=='RelWithDebInfo|x64'">C:\work\qingxinotepad\build_an\RelWithDebInfo\</OutDir>
+    <IntDir Condition="'$(Configuration)|$(Platform)'=='RelWithDebInfo|x64'">qingxinotepad.dir\RelWithDebInfo\</IntDir>
+    <TargetName Condition="'$(Configuration)|$(Platform)'=='RelWithDebInfo|x64'">qingxinotepad</TargetName>
+    <TargetExt Condition="'$(Configuration)|$(Platform)'=='RelWithDebInfo|x64'">.exe</TargetExt>
+    <LinkIncremental Condition="'$(Configuration)|$(Platform)'=='RelWithDebInfo|x64'">true</LinkIncremental>
+    <GenerateManifest Condition="'$(Configuration)|$(Platform)'=='RelWithDebInfo|x64'">false</GenerateManifest>
+  </PropertyGroup>
+  <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">
+    <ClCompile>
+      <AdditionalIncludeDirectories>C:\work\qingxinotepad\src;C:\work\qingxinotepad\src\modules;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalOptions>%(AdditionalOptions) /utf-8</AdditionalOptions>
+      <AssemblerListingLocation>$(IntDir)</AssemblerListingLocation>
+      <BasicRuntimeChecks>EnableFastChecks</BasicRuntimeChecks>
+      <BufferSecurityCheck></BufferSecurityCheck>
+      <CallingConvention></CallingConvention>
+      <ConformanceMode>true</ConformanceMode>
+      <DebugInformationFormat>ProgramDatabase</DebugInformationFormat>
+      <EnablePREfast>true</EnablePREfast>
+      <ExceptionHandling>
+      </ExceptionHandling>
+      <FloatingPointModel></FloatingPointModel>
+      <ForceConformanceInForLoopScope></ForceConformanceInForLoopScope>
+      <InlineFunctionExpansion>Disabled</InlineFunctionExpansion>
+      <LanguageStandard>stdcpp17</LanguageStandard>
+      <MinimalRebuild></MinimalRebuild>
+      <Optimization>Disabled</Optimization>
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <RemoveUnreferencedCodeData></RemoveUnreferencedCodeData>
+      <RuntimeLibrary>MultiThreadedDebug</RuntimeLibrary>
+      <SupportJustMyCode></SupportJustMyCode>
+      <TreatWChar_tAsBuiltInType></TreatWChar_tAsBuiltInType>
+      <TreatWarningAsError>true</TreatWarningAsError>
+      <UseFullPaths>false</UseFullPaths>
+      <WarningLevel>Level4</WarningLevel>
+      <PreprocessorDefinitions>%(PreprocessorDefinitions);UNICODE;_UNICODE;CMAKE_INTDIR="Debug"</PreprocessorDefinitions>
+      <ObjectFileName>$(IntDir)</ObjectFileName>
+      <ScanSourceForModuleDependencies>false</ScanSourceForModuleDependencies>
+    </ClCompile>
+    <ResourceCompile>
+      <PreprocessorDefinitions>%(PreprocessorDefinitions);WIN32;_DEBUG;UNICODE;_UNICODE;CMAKE_INTDIR=\"Debug\"</PreprocessorDefinitions>
+      <AdditionalIncludeDirectories>C:\work\qingxinotepad\src;C:\work\qingxinotepad\src\modules;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ResourceCompile>
+    <Midl>
+      <AdditionalIncludeDirectories>C:\work\qingxinotepad\src;C:\work\qingxinotepad\src\modules;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <OutputDirectory>$(ProjectDir)/$(IntDir)</OutputDirectory>
+      <HeaderFileName>%(Filename).h</HeaderFileName>
+      <TypeLibraryName>%(Filename).tlb</TypeLibraryName>
+      <InterfaceIdentifierFileName>%(Filename)_i.c</InterfaceIdentifierFileName>
+      <ProxyFileName>%(Filename)_p.c</ProxyFileName>
+    </Midl>
+    <Link>
+      <AdditionalDependencies>comctl32.lib;shlwapi.lib;comdlg32.lib;shell32.lib;ole32.lib;gdiplus.lib;msimg32.lib;user32.lib;gdi32.lib;kernel32.lib;dwmapi.lib;uxtheme.lib;imm32.lib;winhttp.lib;ole32.lib;gdiplus.lib;msimg32.lib;user32.lib;gdi32.lib;kernel32.lib;dwmapi.lib;uxtheme.lib;imm32.lib;winhttp.lib;kernel32.lib;user32.lib;gdi32.lib;winspool.lib;shell32.lib;ole32.lib;oleaut32.lib;uuid.lib;comdlg32.lib;advapi32.lib</AdditionalDependencies>
+      <AdditionalLibraryDirectories>%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
+      <AdditionalOptions>%(AdditionalOptions) /machine:x64</AdditionalOptions>
+      <DataExecutionPrevention></DataExecutionPrevention>
+      <EntryPointSymbol>wWinMainCRTStartup</EntryPointSymbol>
+      <GenerateDebugInformation>true</GenerateDebugInformation>
+      <IgnoreSpecificDefaultLibraries>%(IgnoreSpecificDefaultLibraries)</IgnoreSpecificDefaultLibraries>
+      <ImageHasSafeExceptionHandlers></ImageHasSafeExceptionHandlers>
+      <ImportLibrary>C:/work/qingxinotepad/build_an/Debug/qingxinotepad.lib</ImportLibrary>
+      <LinkErrorReporting></LinkErrorReporting>
+      <ProgramDataBaseFile>C:/work/qingxinotepad/build_an/Debug/qingxinotepad.pdb</ProgramDataBaseFile>
+      <RandomizedBaseAddress></RandomizedBaseAddress>
+      <SubSystem>Windows</SubSystem>
+    </Link>
+    <ProjectReference>
+      <LinkLibraryDependencies>false</LinkLibraryDependencies>
+    </ProjectReference>
+    <Manifest>
+      <AdditionalManifestFiles>C:\work\qingxinotepad\src\notepad.manifest;</AdditionalManifestFiles>
+    </Manifest>
+  </ItemDefinitionGroup>
+  <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
+    <ClCompile>
+      <AdditionalIncludeDirectories>C:\work\qingxinotepad\src;C:\work\qingxinotepad\src\modules;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalOptions>%(AdditionalOptions) /utf-8</AdditionalOptions>
+      <AssemblerListingLocation>$(IntDir)</AssemblerListingLocation>
+      <BasicRuntimeChecks>Default</BasicRuntimeChecks>
+      <BufferSecurityCheck></BufferSecurityCheck>
+      <CallingConvention></CallingConvention>
+      <ConformanceMode>true</ConformanceMode>
+      <EnablePREfast>true</EnablePREfast>
+      <ExceptionHandling>
+      </ExceptionHandling>
+      <FloatingPointModel></FloatingPointModel>
+      <ForceConformanceInForLoopScope></ForceConformanceInForLoopScope>
+      <InlineFunctionExpansion>AnySuitable</InlineFunctionExpansion>
+      <LanguageStandard>stdcpp17</LanguageStandard>
+      <MinimalRebuild></MinimalRebuild>
+      <Optimization>MaxSpeed</Optimization>
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <RemoveUnreferencedCodeData></RemoveUnreferencedCodeData>
+      <RuntimeLibrary>MultiThreaded</RuntimeLibrary>
+      <SupportJustMyCode></SupportJustMyCode>
+      <TreatWChar_tAsBuiltInType></TreatWChar_tAsBuiltInType>
+      <TreatWarningAsError>true</TreatWarningAsError>
+      <UseFullPaths>false</UseFullPaths>
+      <WarningLevel>Level4</WarningLevel>
+      <PreprocessorDefinitions>%(PreprocessorDefinitions);NDEBUG;UNICODE;_UNICODE;CMAKE_INTDIR="Release"</PreprocessorDefinitions>
+      <ObjectFileName>$(IntDir)</ObjectFileName>
+      <DebugInformationFormat>
+      </DebugInformationFormat>
+      <ScanSourceForModuleDependencies>false</ScanSourceForModuleDependencies>
+    </ClCompile>
+    <ResourceCompile>
+      <PreprocessorDefinitions>%(PreprocessorDefinitions);WIN32;NDEBUG;UNICODE;_UNICODE;CMAKE_INTDIR=\"Release\"</PreprocessorDefinitions>
+      <AdditionalIncludeDirectories>C:\work\qingxinotepad\src;C:\work\qingxinotepad\src\modules;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ResourceCompile>
+    <Midl>
+      <AdditionalIncludeDirectories>C:\work\qingxinotepad\src;C:\work\qingxinotepad\src\modules;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <OutputDirectory>$(ProjectDir)/$(IntDir)</OutputDirectory>
+      <HeaderFileName>%(Filename).h</HeaderFileName>
+      <TypeLibraryName>%(Filename).tlb</TypeLibraryName>
+      <InterfaceIdentifierFileName>%(Filename)_i.c</InterfaceIdentifierFileName>
+      <ProxyFileName>%(Filename)_p.c</ProxyFileName>
+    </Midl>
+    <Link>
+      <AdditionalDependencies>comctl32.lib;shlwapi.lib;comdlg32.lib;shell32.lib;ole32.lib;gdiplus.lib;msimg32.lib;user32.lib;gdi32.lib;kernel32.lib;dwmapi.lib;uxtheme.lib;imm32.lib;winhttp.lib;ole32.lib;gdiplus.lib;msimg32.lib;user32.lib;gdi32.lib;kernel32.lib;dwmapi.lib;uxtheme.lib;imm32.lib;winhttp.lib;kernel32.lib;user32.lib;gdi32.lib;winspool.lib;shell32.lib;ole32.lib;oleaut32.lib;uuid.lib;comdlg32.lib;advapi32.lib</AdditionalDependencies>
+      <AdditionalLibraryDirectories>%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
+      <AdditionalOptions>%(AdditionalOptions) /machine:x64</AdditionalOptions>
+      <DataExecutionPrevention></DataExecutionPrevention>
+      <EntryPointSymbol>wWinMainCRTStartup</EntryPointSymbol>
+      <GenerateDebugInformation>false</GenerateDebugInformation>
+      <IgnoreSpecificDefaultLibraries>%(IgnoreSpecificDefaultLibraries)</IgnoreSpecificDefaultLibraries>
+      <ImageHasSafeExceptionHandlers></ImageHasSafeExceptionHandlers>
+      <ImportLibrary>C:/work/qingxinotepad/build_an/Release/qingxinotepad.lib</ImportLibrary>
+      <LinkErrorReporting></LinkErrorReporting>
+      <ProgramDataBaseFile>C:/work/qingxinotepad/build_an/Release/qingxinotepad.pdb</ProgramDataBaseFile>
+      <RandomizedBaseAddress></RandomizedBaseAddress>
+      <SubSystem>Windows</SubSystem>
+    </Link>
+    <ProjectReference>
+      <LinkLibraryDependencies>false</LinkLibraryDependencies>
+    </ProjectReference>
+    <Manifest>
+      <AdditionalManifestFiles>C:\work\qingxinotepad\src\notepad.manifest;</AdditionalManifestFiles>
+    </Manifest>
+  </ItemDefinitionGroup>
+  <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='MinSizeRel|x64'">
+    <ClCompile>
+      <AdditionalIncludeDirectories>C:\work\qingxinotepad\src;C:\work\qingxinotepad\src\modules;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalOptions>%(AdditionalOptions) /utf-8</AdditionalOptions>
+      <AssemblerListingLocation>$(IntDir)</AssemblerListingLocation>
+      <BasicRuntimeChecks>Default</BasicRuntimeChecks>
+      <BufferSecurityCheck></BufferSecurityCheck>
+      <CallingConvention></CallingConvention>
+      <ConformanceMode>true</ConformanceMode>
+      <EnablePREfast>true</EnablePREfast>
+      <ExceptionHandling>
+      </ExceptionHandling>
+      <FloatingPointModel></FloatingPointModel>
+      <ForceConformanceInForLoopScope></ForceConformanceInForLoopScope>
+      <InlineFunctionExpansion>OnlyExplicitInline</InlineFunctionExpansion>
+      <LanguageStandard>stdcpp17</LanguageStandard>
+      <MinimalRebuild></MinimalRebuild>
+      <Optimization>MinSpace</Optimization>
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <RemoveUnreferencedCodeData></RemoveUnreferencedCodeData>
+      <RuntimeLibrary>MultiThreaded</RuntimeLibrary>
+      <SupportJustMyCode></SupportJustMyCode>
+      <TreatWChar_tAsBuiltInType></TreatWChar_tAsBuiltInType>
+      <TreatWarningAsError>true</TreatWarningAsError>
+      <UseFullPaths>false</UseFullPaths>
+      <WarningLevel>Level4</WarningLevel>
+      <PreprocessorDefinitions>%(PreprocessorDefinitions);NDEBUG;UNICODE;_UNICODE;CMAKE_INTDIR="MinSizeRel"</PreprocessorDefinitions>
+      <ObjectFileName>$(IntDir)</ObjectFileName>
+      <DebugInformationFormat>
+      </DebugInformationFormat>
+      <ScanSourceForModuleDependencies>false</ScanSourceForModuleDependencies>
+    </ClCompile>
+    <ResourceCompile>
+      <PreprocessorDefinitions>%(PreprocessorDefinitions);WIN32;NDEBUG;UNICODE;_UNICODE;CMAKE_INTDIR=\"MinSizeRel\"</PreprocessorDefinitions>
+      <AdditionalIncludeDirectories>C:\work\qingxinotepad\src;C:\work\qingxinotepad\src\modules;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ResourceCompile>
+    <Midl>
+      <AdditionalIncludeDirectories>C:\work\qingxinotepad\src;C:\work\qingxinotepad\src\modules;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <OutputDirectory>$(ProjectDir)/$(IntDir)</OutputDirectory>
+      <HeaderFileName>%(Filename).h</HeaderFileName>
+      <TypeLibraryName>%(Filename).tlb</TypeLibraryName>
+      <InterfaceIdentifierFileName>%(Filename)_i.c</InterfaceIdentifierFileName>
+      <ProxyFileName>%(Filename)_p.c</ProxyFileName>
+    </Midl>
+    <Link>
+      <AdditionalDependencies>comctl32.lib;shlwapi.lib;comdlg32.lib;shell32.lib;ole32.lib;gdiplus.lib;msimg32.lib;user32.lib;gdi32.lib;kernel32.lib;dwmapi.lib;uxtheme.lib;imm32.lib;winhttp.lib;ole32.lib;gdiplus.lib;msimg32.lib;user32.lib;gdi32.lib;kernel32.lib;dwmapi.lib;uxtheme.lib;imm32.lib;winhttp.lib;kernel32.lib;user32.lib;gdi32.lib;winspool.lib;shell32.lib;ole32.lib;oleaut32.lib;uuid.lib;comdlg32.lib;advapi32.lib</AdditionalDependencies>
+      <AdditionalLibraryDirectories>%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
+      <AdditionalOptions>%(AdditionalOptions) /machine:x64</AdditionalOptions>
+      <DataExecutionPrevention></DataExecutionPrevention>
+      <EntryPointSymbol>wWinMainCRTStartup</EntryPointSymbol>
+      <GenerateDebugInformation>false</GenerateDebugInformation>
+      <IgnoreSpecificDefaultLibraries>%(IgnoreSpecificDefaultLibraries)</IgnoreSpecificDefaultLibraries>
+      <ImageHasSafeExceptionHandlers></ImageHasSafeExceptionHandlers>
+      <ImportLibrary>C:/work/qingxinotepad/build_an/MinSizeRel/qingxinotepad.lib</ImportLibrary>
+      <LinkErrorReporting></LinkErrorReporting>
+      <ProgramDataBaseFile>C:/work/qingxinotepad/build_an/MinSizeRel/qingxinotepad.pdb</ProgramDataBaseFile>
+      <RandomizedBaseAddress></RandomizedBaseAddress>
+      <SubSystem>Windows</SubSystem>
+    </Link>
+    <ProjectReference>
+      <LinkLibraryDependencies>false</LinkLibraryDependencies>
+    </ProjectReference>
+    <Manifest>
+      <AdditionalManifestFiles>C:\work\qingxinotepad\src\notepad.manifest;</AdditionalManifestFiles>
+    </Manifest>
+  </ItemDefinitionGroup>
+  <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='RelWithDebInfo|x64'">
+    <ClCompile>
+      <AdditionalIncludeDirectories>C:\work\qingxinotepad\src;C:\work\qingxinotepad\src\modules;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalOptions>%(AdditionalOptions) /utf-8</AdditionalOptions>
+      <AssemblerListingLocation>$(IntDir)</AssemblerListingLocation>
+      <BasicRuntimeChecks>Default</BasicRuntimeChecks>
+      <BufferSecurityCheck></BufferSecurityCheck>
+      <CallingConvention></CallingConvention>
+      <ConformanceMode>true</ConformanceMode>
+      <DebugInformationFormat>ProgramDatabase</DebugInformationFormat>
+      <EnablePREfast>true</EnablePREfast>
+      <ExceptionHandling>
+      </ExceptionHandling>
+      <FloatingPointModel></FloatingPointModel>
+      <ForceConformanceInForLoopScope></ForceConformanceInForLoopScope>
+      <InlineFunctionExpansion>OnlyExplicitInline</InlineFunctionExpansion>
+      <LanguageStandard>stdcpp17</LanguageStandard>
+      <MinimalRebuild></MinimalRebuild>
+      <Optimization>MaxSpeed</Optimization>
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <RemoveUnreferencedCodeData></RemoveUnreferencedCodeData>
+      <RuntimeLibrary>MultiThreaded</RuntimeLibrary>
+      <SupportJustMyCode></SupportJustMyCode>
+      <TreatWChar_tAsBuiltInType></TreatWChar_tAsBuiltInType>
+      <TreatWarningAsError>true</TreatWarningAsError>
+      <UseFullPaths>false</UseFullPaths>
+      <WarningLevel>Level4</WarningLevel>
+      <PreprocessorDefinitions>%(PreprocessorDefinitions);NDEBUG;UNICODE;_UNICODE;CMAKE_INTDIR="RelWithDebInfo"</PreprocessorDefinitions>
+      <ObjectFileName>$(IntDir)</ObjectFileName>
+      <ScanSourceForModuleDependencies>false</ScanSourceForModuleDependencies>
+    </ClCompile>
+    <ResourceCompile>
+      <PreprocessorDefinitions>%(PreprocessorDefinitions);WIN32;NDEBUG;UNICODE;_UNICODE;CMAKE_INTDIR=\"RelWithDebInfo\"</PreprocessorDefinitions>
+      <AdditionalIncludeDirectories>C:\work\qingxinotepad\src;C:\work\qingxinotepad\src\modules;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ResourceCompile>
+    <Midl>
+      <AdditionalIncludeDirectories>C:\work\qingxinotepad\src;C:\work\qingxinotepad\src\modules;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <OutputDirectory>$(ProjectDir)/$(IntDir)</OutputDirectory>
+      <HeaderFileName>%(Filename).h</HeaderFileName>
+      <TypeLibraryName>%(Filename).tlb</TypeLibraryName>
+      <InterfaceIdentifierFileName>%(Filename)_i.c</InterfaceIdentifierFileName>
+      <ProxyFileName>%(Filename)_p.c</ProxyFileName>
+    </Midl>
+    <Link>
+      <AdditionalDependencies>comctl32.lib;shlwapi.lib;comdlg32.lib;shell32.lib;ole32.lib;gdiplus.lib;msimg32.lib;user32.lib;gdi32.lib;kernel32.lib;dwmapi.lib;uxtheme.lib;imm32.lib;winhttp.lib;ole32.lib;gdiplus.lib;msimg32.lib;user32.lib;gdi32.lib;kernel32.lib;dwmapi.lib;uxtheme.lib;imm32.lib;winhttp.lib;kernel32.lib;user32.lib;gdi32.lib;winspool.lib;shell32.lib;ole32.lib;oleaut32.lib;uuid.lib;comdlg32.lib;advapi32.lib</AdditionalDependencies>
+      <AdditionalLibraryDirectories>%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
+      <AdditionalOptions>%(AdditionalOptions) /machine:x64</AdditionalOptions>
+      <DataExecutionPrevention></DataExecutionPrevention>
+      <EntryPointSymbol>wWinMainCRTStartup</EntryPointSymbol>
+      <GenerateDebugInformation>true</GenerateDebugInformation>
+      <IgnoreSpecificDefaultLibraries>%(IgnoreSpecificDefaultLibraries)</IgnoreSpecificDefaultLibraries>
+      <ImageHasSafeExceptionHandlers></ImageHasSafeExceptionHandlers>
+      <ImportLibrary>C:/work/qingxinotepad/build_an/RelWithDebInfo/qingxinotepad.lib</ImportLibrary>
+      <LinkErrorReporting></LinkErrorReporting>
+      <ProgramDataBaseFile>C:/work/qingxinotepad/build_an/RelWithDebInfo/qingxinotepad.pdb</ProgramDataBaseFile>
+      <RandomizedBaseAddress></RandomizedBaseAddress>
+      <SubSystem>Windows</SubSystem>
+    </Link>
+    <ProjectReference>
+      <LinkLibraryDependencies>false</LinkLibraryDependencies>
+    </ProjectReference>
+    <Manifest>
+      <AdditionalManifestFiles>C:\work\qingxinotepad\src\notepad.manifest;</AdditionalManifestFiles>
+    </Manifest>
+  </ItemDefinitionGroup>
+  <ItemGroup>
+    <CustomBuild Include="C:\work\qingxinotepad\CMakeLists.txt">
+      <UseUtf8Encoding>Always</UseUtf8Encoding>
+      <Message Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">Building Custom Rule C:/work/qingxinotepad/CMakeLists.txt</Message>
+      <Command Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">setlocal
+D:\Cmake\bin\cmake.exe -SC:/work/qingxinotepad -BC:/work/qingxinotepad/build_an --check-stamp-file C:/work/qingxinotepad/build_an/CMakeFiles/generate.stamp
+if %errorlevel% neq 0 goto :cmEnd
+:cmEnd
+endlocal &amp; call :cmErrorLevel %errorlevel% &amp; goto :cmDone
+:cmErrorLevel
+exit /b %1
+:cmDone
+if %errorlevel% neq 0 goto :VCEnd</Command>
+      <AdditionalInputs Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">C:\work\qingxinotepad\build_an\CMakeFiles\4.3.2\CMakeCXXCompiler.cmake;C:\work\qingxinotepad\build_an\CMakeFiles\4.3.2\CMakeRCCompiler.cmake;C:\work\qingxinotepad\build_an\CMakeFiles\4.3.2\CMakeSystem.cmake;D:\Cmake\share\cmake-4.3\Modules\CMakeCXXCompiler.cmake.in;D:\Cmake\share\cmake-4.3\Modules\CMakeCXXCompilerABI.cpp;D:\Cmake\share\cmake-4.3\Modules\CMakeCXXInformation.cmake;D:\Cmake\share\cmake-4.3\Modules\CMakeCommonLanguageInclude.cmake;D:\Cmake\share\cmake-4.3\Modules\CMakeCompilerIdDetection.cmake;D:\Cmake\share\cmake-4.3\Modules\CMakeDetermineCXXCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\CMakeDetermineCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\CMakeDetermineCompilerABI.cmake;D:\Cmake\share\cmake-4.3\Modules\CMakeDetermineCompilerId.cmake;D:\Cmake\share\cmake-4.3\Modules\CMakeDetermineCompilerSupport.cmake;D:\Cmake\share\cmake-4.3\Modules\CMakeDetermineRCCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\CMakeDetermineSystem.cmake;D:\Cmake\share\cmake-4.3\Modules\CMakeFindBinUtils.cmake;D:\Cmake\share\cmake-4.3\Modules\CMakeGenericSystem.cmake;D:\Cmake\share\cmake-4.3\Modules\CMakeInitializeConfigs.cmake;D:\Cmake\share\cmake-4.3\Modules\CMakeLanguageInformation.cmake;D:\Cmake\share\cmake-4.3\Modules\CMakeParseImplicitIncludeInfo.cmake;D:\Cmake\share\cmake-4.3\Modules\CMakeParseImplicitLinkInfo.cmake;D:\Cmake\share\cmake-4.3\Modules\CMakeParseLibraryArchitecture.cmake;D:\Cmake\share\cmake-4.3\Modules\CMakeRCCompiler.cmake.in;D:\Cmake\share\cmake-4.3\Modules\CMakeRCInformation.cmake;D:\Cmake\share\cmake-4.3\Modules\CMakeSystem.cmake.in;D:\Cmake\share\cmake-4.3\Modules\CMakeSystemSpecificInformation.cmake;D:\Cmake\share\cmake-4.3\Modules\CMakeSystemSpecificInitialize.cmake;D:\Cmake\share\cmake-4.3\Modules\CMakeTestCXXCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\CMakeTestCompilerCommon.cmake;D:\Cmake\share\cmake-4.3\Modules\CMakeTestRCCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\CPack.cmake;D:\Cmake\share\cmake-4.3\Modules\CPackComponent.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\ADSP-DetermineCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\ARMCC-DetermineCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\ARMClang-DetermineCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\AppleClang-DetermineCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\Borland-DetermineCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\CMakeCommonCompilerMacros.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\Clang-DetermineCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\Clang-DetermineCompilerInternal.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\Compaq-CXX-DetermineCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\Cray-DetermineCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\CrayClang-DetermineCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\Diab-DetermineCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\Embarcadero-DetermineCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\Fujitsu-DetermineCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\FujitsuClang-DetermineCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\GHS-DetermineCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\GNU-CXX-DetermineCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\HP-CXX-DetermineCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\IAR-DetermineCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\IBMCPP-CXX-DetermineVersionInternal.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\IBMClang-CXX-DetermineCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\Intel-DetermineCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\IntelLLVM-DetermineCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\LCC-CXX-DetermineCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\MSVC-CXX.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\MSVC-DetermineCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\MSVC.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\NVHPC-DetermineCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\NVIDIA-DetermineCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\OpenWatcom-DetermineCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\OrangeC-DetermineCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\PGI-DetermineCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\PathScale-DetermineCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\Renesas-DetermineCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\SCO-DetermineCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\SunPro-CXX-DetermineCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\TI-DetermineCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\TIClang-DetermineCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\Tasking-DetermineCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\VisualAge-CXX-DetermineCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\Watcom-DetermineCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\XL-CXX-DetermineCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\XLClang-CXX-DetermineCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\zOS-CXX-DetermineCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\CompilerId\VS-10.vcxproj.in;D:\Cmake\share\cmake-4.3\Modules\Internal\CMakeCXXLinkerInformation.cmake;D:\Cmake\share\cmake-4.3\Modules\Internal\CMakeCommonLinkerInformation.cmake;D:\Cmake\share\cmake-4.3\Modules\Internal\CMakeDetermineLinkerId.cmake;D:\Cmake\share\cmake-4.3\Modules\Internal\CMakeInspectCXXLinker.cmake;D:\Cmake\share\cmake-4.3\Modules\Internal\FeatureTesting.cmake;D:\Cmake\share\cmake-4.3\Modules\Linker\MSVC-CXX.cmake;D:\Cmake\share\cmake-4.3\Modules\Linker\MSVC.cmake;D:\Cmake\share\cmake-4.3\Modules\Platform\Linker\Windows-MSVC-CXX.cmake;D:\Cmake\share\cmake-4.3\Modules\Platform\Linker\Windows-MSVC.cmake;D:\Cmake\share\cmake-4.3\Modules\Platform\Windows-Determine-CXX.cmake;D:\Cmake\share\cmake-4.3\Modules\Platform\Windows-Initialize.cmake;D:\Cmake\share\cmake-4.3\Modules\Platform\Windows-MSVC-CXX.cmake;D:\Cmake\share\cmake-4.3\Modules\Platform\Windows-MSVC.cmake;D:\Cmake\share\cmake-4.3\Modules\Platform\Windows.cmake;D:\Cmake\share\cmake-4.3\Modules\Platform\WindowsPaths.cmake;D:\Cmake\share\cmake-4.3\Templates\CPackConfig.cmake.in;%(AdditionalInputs)</AdditionalInputs>
+      <Outputs Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">C:\work\qingxinotepad\build_an\CMakeFiles\generate.stamp</Outputs>
+      <LinkObjects Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">false</LinkObjects>
+      <Message Condition="'$(Configuration)|$(Platform)'=='Release|x64'">Building Custom Rule C:/work/qingxinotepad/CMakeLists.txt</Message>
+      <Command Condition="'$(Configuration)|$(Platform)'=='Release|x64'">setlocal
+D:\Cmake\bin\cmake.exe -SC:/work/qingxinotepad -BC:/work/qingxinotepad/build_an --check-stamp-file C:/work/qingxinotepad/build_an/CMakeFiles/generate.stamp
+if %errorlevel% neq 0 goto :cmEnd
+:cmEnd
+endlocal &amp; call :cmErrorLevel %errorlevel% &amp; goto :cmDone
+:cmErrorLevel
+exit /b %1
+:cmDone
+if %errorlevel% neq 0 goto :VCEnd</Command>
+      <AdditionalInputs Condition="'$(Configuration)|$(Platform)'=='Release|x64'">C:\work\qingxinotepad\build_an\CMakeFiles\4.3.2\CMakeCXXCompiler.cmake;C:\work\qingxinotepad\build_an\CMakeFiles\4.3.2\CMakeRCCompiler.cmake;C:\work\qingxinotepad\build_an\CMakeFiles\4.3.2\CMakeSystem.cmake;D:\Cmake\share\cmake-4.3\Modules\CMakeCXXCompiler.cmake.in;D:\Cmake\share\cmake-4.3\Modules\CMakeCXXCompilerABI.cpp;D:\Cmake\share\cmake-4.3\Modules\CMakeCXXInformation.cmake;D:\Cmake\share\cmake-4.3\Modules\CMakeCommonLanguageInclude.cmake;D:\Cmake\share\cmake-4.3\Modules\CMakeCompilerIdDetection.cmake;D:\Cmake\share\cmake-4.3\Modules\CMakeDetermineCXXCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\CMakeDetermineCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\CMakeDetermineCompilerABI.cmake;D:\Cmake\share\cmake-4.3\Modules\CMakeDetermineCompilerId.cmake;D:\Cmake\share\cmake-4.3\Modules\CMakeDetermineCompilerSupport.cmake;D:\Cmake\share\cmake-4.3\Modules\CMakeDetermineRCCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\CMakeDetermineSystem.cmake;D:\Cmake\share\cmake-4.3\Modules\CMakeFindBinUtils.cmake;D:\Cmake\share\cmake-4.3\Modules\CMakeGenericSystem.cmake;D:\Cmake\share\cmake-4.3\Modules\CMakeInitializeConfigs.cmake;D:\Cmake\share\cmake-4.3\Modules\CMakeLanguageInformation.cmake;D:\Cmake\share\cmake-4.3\Modules\CMakeParseImplicitIncludeInfo.cmake;D:\Cmake\share\cmake-4.3\Modules\CMakeParseImplicitLinkInfo.cmake;D:\Cmake\share\cmake-4.3\Modules\CMakeParseLibraryArchitecture.cmake;D:\Cmake\share\cmake-4.3\Modules\CMakeRCCompiler.cmake.in;D:\Cmake\share\cmake-4.3\Modules\CMakeRCInformation.cmake;D:\Cmake\share\cmake-4.3\Modules\CMakeSystem.cmake.in;D:\Cmake\share\cmake-4.3\Modules\CMakeSystemSpecificInformation.cmake;D:\Cmake\share\cmake-4.3\Modules\CMakeSystemSpecificInitialize.cmake;D:\Cmake\share\cmake-4.3\Modules\CMakeTestCXXCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\CMakeTestCompilerCommon.cmake;D:\Cmake\share\cmake-4.3\Modules\CMakeTestRCCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\CPack.cmake;D:\Cmake\share\cmake-4.3\Modules\CPackComponent.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\ADSP-DetermineCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\ARMCC-DetermineCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\ARMClang-DetermineCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\AppleClang-DetermineCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\Borland-DetermineCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\CMakeCommonCompilerMacros.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\Clang-DetermineCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\Clang-DetermineCompilerInternal.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\Compaq-CXX-DetermineCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\Cray-DetermineCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\CrayClang-DetermineCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\Diab-DetermineCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\Embarcadero-DetermineCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\Fujitsu-DetermineCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\FujitsuClang-DetermineCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\GHS-DetermineCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\GNU-CXX-DetermineCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\HP-CXX-DetermineCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\IAR-DetermineCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\IBMCPP-CXX-DetermineVersionInternal.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\IBMClang-CXX-DetermineCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\Intel-DetermineCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\IntelLLVM-DetermineCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\LCC-CXX-DetermineCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\MSVC-CXX.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\MSVC-DetermineCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\MSVC.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\NVHPC-DetermineCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\NVIDIA-DetermineCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\OpenWatcom-DetermineCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\OrangeC-DetermineCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\PGI-DetermineCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\PathScale-DetermineCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\Renesas-DetermineCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\SCO-DetermineCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\SunPro-CXX-DetermineCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\TI-DetermineCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\TIClang-DetermineCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\Tasking-DetermineCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\VisualAge-CXX-DetermineCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\Watcom-DetermineCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\XL-CXX-DetermineCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\XLClang-CXX-DetermineCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\zOS-CXX-DetermineCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\CompilerId\VS-10.vcxproj.in;D:\Cmake\share\cmake-4.3\Modules\Internal\CMakeCXXLinkerInformation.cmake;D:\Cmake\share\cmake-4.3\Modules\Internal\CMakeCommonLinkerInformation.cmake;D:\Cmake\share\cmake-4.3\Modules\Internal\CMakeDetermineLinkerId.cmake;D:\Cmake\share\cmake-4.3\Modules\Internal\CMakeInspectCXXLinker.cmake;D:\Cmake\share\cmake-4.3\Modules\Internal\FeatureTesting.cmake;D:\Cmake\share\cmake-4.3\Modules\Linker\MSVC-CXX.cmake;D:\Cmake\share\cmake-4.3\Modules\Linker\MSVC.cmake;D:\Cmake\share\cmake-4.3\Modules\Platform\Linker\Windows-MSVC-CXX.cmake;D:\Cmake\share\cmake-4.3\Modules\Platform\Linker\Windows-MSVC.cmake;D:\Cmake\share\cmake-4.3\Modules\Platform\Windows-Determine-CXX.cmake;D:\Cmake\share\cmake-4.3\Modules\Platform\Windows-Initialize.cmake;D:\Cmake\share\cmake-4.3\Modules\Platform\Windows-MSVC-CXX.cmake;D:\Cmake\share\cmake-4.3\Modules\Platform\Windows-MSVC.cmake;D:\Cmake\share\cmake-4.3\Modules\Platform\Windows.cmake;D:\Cmake\share\cmake-4.3\Modules\Platform\WindowsPaths.cmake;D:\Cmake\share\cmake-4.3\Templates\CPackConfig.cmake.in;%(AdditionalInputs)</AdditionalInputs>
+      <Outputs Condition="'$(Configuration)|$(Platform)'=='Release|x64'">C:\work\qingxinotepad\build_an\CMakeFiles\generate.stamp</Outputs>
+      <LinkObjects Condition="'$(Configuration)|$(Platform)'=='Release|x64'">false</LinkObjects>
+      <Message Condition="'$(Configuration)|$(Platform)'=='MinSizeRel|x64'">Building Custom Rule C:/work/qingxinotepad/CMakeLists.txt</Message>
+      <Command Condition="'$(Configuration)|$(Platform)'=='MinSizeRel|x64'">setlocal
+D:\Cmake\bin\cmake.exe -SC:/work/qingxinotepad -BC:/work/qingxinotepad/build_an --check-stamp-file C:/work/qingxinotepad/build_an/CMakeFiles/generate.stamp
+if %errorlevel% neq 0 goto :cmEnd
+:cmEnd
+endlocal &amp; call :cmErrorLevel %errorlevel% &amp; goto :cmDone
+:cmErrorLevel
+exit /b %1
+:cmDone
+if %errorlevel% neq 0 goto :VCEnd</Command>
+      <AdditionalInputs Condition="'$(Configuration)|$(Platform)'=='MinSizeRel|x64'">C:\work\qingxinotepad\build_an\CMakeFiles\4.3.2\CMakeCXXCompiler.cmake;C:\work\qingxinotepad\build_an\CMakeFiles\4.3.2\CMakeRCCompiler.cmake;C:\work\qingxinotepad\build_an\CMakeFiles\4.3.2\CMakeSystem.cmake;D:\Cmake\share\cmake-4.3\Modules\CMakeCXXCompiler.cmake.in;D:\Cmake\share\cmake-4.3\Modules\CMakeCXXCompilerABI.cpp;D:\Cmake\share\cmake-4.3\Modules\CMakeCXXInformation.cmake;D:\Cmake\share\cmake-4.3\Modules\CMakeCommonLanguageInclude.cmake;D:\Cmake\share\cmake-4.3\Modules\CMakeCompilerIdDetection.cmake;D:\Cmake\share\cmake-4.3\Modules\CMakeDetermineCXXCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\CMakeDetermineCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\CMakeDetermineCompilerABI.cmake;D:\Cmake\share\cmake-4.3\Modules\CMakeDetermineCompilerId.cmake;D:\Cmake\share\cmake-4.3\Modules\CMakeDetermineCompilerSupport.cmake;D:\Cmake\share\cmake-4.3\Modules\CMakeDetermineRCCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\CMakeDetermineSystem.cmake;D:\Cmake\share\cmake-4.3\Modules\CMakeFindBinUtils.cmake;D:\Cmake\share\cmake-4.3\Modules\CMakeGenericSystem.cmake;D:\Cmake\share\cmake-4.3\Modules\CMakeInitializeConfigs.cmake;D:\Cmake\share\cmake-4.3\Modules\CMakeLanguageInformation.cmake;D:\Cmake\share\cmake-4.3\Modules\CMakeParseImplicitIncludeInfo.cmake;D:\Cmake\share\cmake-4.3\Modules\CMakeParseImplicitLinkInfo.cmake;D:\Cmake\share\cmake-4.3\Modules\CMakeParseLibraryArchitecture.cmake;D:\Cmake\share\cmake-4.3\Modules\CMakeRCCompiler.cmake.in;D:\Cmake\share\cmake-4.3\Modules\CMakeRCInformation.cmake;D:\Cmake\share\cmake-4.3\Modules\CMakeSystem.cmake.in;D:\Cmake\share\cmake-4.3\Modules\CMakeSystemSpecificInformation.cmake;D:\Cmake\share\cmake-4.3\Modules\CMakeSystemSpecificInitialize.cmake;D:\Cmake\share\cmake-4.3\Modules\CMakeTestCXXCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\CMakeTestCompilerCommon.cmake;D:\Cmake\share\cmake-4.3\Modules\CMakeTestRCCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\CPack.cmake;D:\Cmake\share\cmake-4.3\Modules\CPackComponent.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\ADSP-DetermineCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\ARMCC-DetermineCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\ARMClang-DetermineCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\AppleClang-DetermineCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\Borland-DetermineCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\CMakeCommonCompilerMacros.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\Clang-DetermineCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\Clang-DetermineCompilerInternal.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\Compaq-CXX-DetermineCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\Cray-DetermineCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\CrayClang-DetermineCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\Diab-DetermineCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\Embarcadero-DetermineCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\Fujitsu-DetermineCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\FujitsuClang-DetermineCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\GHS-DetermineCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\GNU-CXX-DetermineCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\HP-CXX-DetermineCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\IAR-DetermineCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\IBMCPP-CXX-DetermineVersionInternal.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\IBMClang-CXX-DetermineCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\Intel-DetermineCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\IntelLLVM-DetermineCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\LCC-CXX-DetermineCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\MSVC-CXX.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\MSVC-DetermineCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\MSVC.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\NVHPC-DetermineCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\NVIDIA-DetermineCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\OpenWatcom-DetermineCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\OrangeC-DetermineCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\PGI-DetermineCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\PathScale-DetermineCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\Renesas-DetermineCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\SCO-DetermineCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\SunPro-CXX-DetermineCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\TI-DetermineCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\TIClang-DetermineCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\Tasking-DetermineCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\VisualAge-CXX-DetermineCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\Watcom-DetermineCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\XL-CXX-DetermineCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\XLClang-CXX-DetermineCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\zOS-CXX-DetermineCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\CompilerId\VS-10.vcxproj.in;D:\Cmake\share\cmake-4.3\Modules\Internal\CMakeCXXLinkerInformation.cmake;D:\Cmake\share\cmake-4.3\Modules\Internal\CMakeCommonLinkerInformation.cmake;D:\Cmake\share\cmake-4.3\Modules\Internal\CMakeDetermineLinkerId.cmake;D:\Cmake\share\cmake-4.3\Modules\Internal\CMakeInspectCXXLinker.cmake;D:\Cmake\share\cmake-4.3\Modules\Internal\FeatureTesting.cmake;D:\Cmake\share\cmake-4.3\Modules\Linker\MSVC-CXX.cmake;D:\Cmake\share\cmake-4.3\Modules\Linker\MSVC.cmake;D:\Cmake\share\cmake-4.3\Modules\Platform\Linker\Windows-MSVC-CXX.cmake;D:\Cmake\share\cmake-4.3\Modules\Platform\Linker\Windows-MSVC.cmake;D:\Cmake\share\cmake-4.3\Modules\Platform\Windows-Determine-CXX.cmake;D:\Cmake\share\cmake-4.3\Modules\Platform\Windows-Initialize.cmake;D:\Cmake\share\cmake-4.3\Modules\Platform\Windows-MSVC-CXX.cmake;D:\Cmake\share\cmake-4.3\Modules\Platform\Windows-MSVC.cmake;D:\Cmake\share\cmake-4.3\Modules\Platform\Windows.cmake;D:\Cmake\share\cmake-4.3\Modules\Platform\WindowsPaths.cmake;D:\Cmake\share\cmake-4.3\Templates\CPackConfig.cmake.in;%(AdditionalInputs)</AdditionalInputs>
+      <Outputs Condition="'$(Configuration)|$(Platform)'=='MinSizeRel|x64'">C:\work\qingxinotepad\build_an\CMakeFiles\generate.stamp</Outputs>
+      <LinkObjects Condition="'$(Configuration)|$(Platform)'=='MinSizeRel|x64'">false</LinkObjects>
+      <Message Condition="'$(Configuration)|$(Platform)'=='RelWithDebInfo|x64'">Building Custom Rule C:/work/qingxinotepad/CMakeLists.txt</Message>
+      <Command Condition="'$(Configuration)|$(Platform)'=='RelWithDebInfo|x64'">setlocal
+D:\Cmake\bin\cmake.exe -SC:/work/qingxinotepad -BC:/work/qingxinotepad/build_an --check-stamp-file C:/work/qingxinotepad/build_an/CMakeFiles/generate.stamp
+if %errorlevel% neq 0 goto :cmEnd
+:cmEnd
+endlocal &amp; call :cmErrorLevel %errorlevel% &amp; goto :cmDone
+:cmErrorLevel
+exit /b %1
+:cmDone
+if %errorlevel% neq 0 goto :VCEnd</Command>
+      <AdditionalInputs Condition="'$(Configuration)|$(Platform)'=='RelWithDebInfo|x64'">C:\work\qingxinotepad\build_an\CMakeFiles\4.3.2\CMakeCXXCompiler.cmake;C:\work\qingxinotepad\build_an\CMakeFiles\4.3.2\CMakeRCCompiler.cmake;C:\work\qingxinotepad\build_an\CMakeFiles\4.3.2\CMakeSystem.cmake;D:\Cmake\share\cmake-4.3\Modules\CMakeCXXCompiler.cmake.in;D:\Cmake\share\cmake-4.3\Modules\CMakeCXXCompilerABI.cpp;D:\Cmake\share\cmake-4.3\Modules\CMakeCXXInformation.cmake;D:\Cmake\share\cmake-4.3\Modules\CMakeCommonLanguageInclude.cmake;D:\Cmake\share\cmake-4.3\Modules\CMakeCompilerIdDetection.cmake;D:\Cmake\share\cmake-4.3\Modules\CMakeDetermineCXXCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\CMakeDetermineCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\CMakeDetermineCompilerABI.cmake;D:\Cmake\share\cmake-4.3\Modules\CMakeDetermineCompilerId.cmake;D:\Cmake\share\cmake-4.3\Modules\CMakeDetermineCompilerSupport.cmake;D:\Cmake\share\cmake-4.3\Modules\CMakeDetermineRCCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\CMakeDetermineSystem.cmake;D:\Cmake\share\cmake-4.3\Modules\CMakeFindBinUtils.cmake;D:\Cmake\share\cmake-4.3\Modules\CMakeGenericSystem.cmake;D:\Cmake\share\cmake-4.3\Modules\CMakeInitializeConfigs.cmake;D:\Cmake\share\cmake-4.3\Modules\CMakeLanguageInformation.cmake;D:\Cmake\share\cmake-4.3\Modules\CMakeParseImplicitIncludeInfo.cmake;D:\Cmake\share\cmake-4.3\Modules\CMakeParseImplicitLinkInfo.cmake;D:\Cmake\share\cmake-4.3\Modules\CMakeParseLibraryArchitecture.cmake;D:\Cmake\share\cmake-4.3\Modules\CMakeRCCompiler.cmake.in;D:\Cmake\share\cmake-4.3\Modules\CMakeRCInformation.cmake;D:\Cmake\share\cmake-4.3\Modules\CMakeSystem.cmake.in;D:\Cmake\share\cmake-4.3\Modules\CMakeSystemSpecificInformation.cmake;D:\Cmake\share\cmake-4.3\Modules\CMakeSystemSpecificInitialize.cmake;D:\Cmake\share\cmake-4.3\Modules\CMakeTestCXXCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\CMakeTestCompilerCommon.cmake;D:\Cmake\share\cmake-4.3\Modules\CMakeTestRCCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\CPack.cmake;D:\Cmake\share\cmake-4.3\Modules\CPackComponent.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\ADSP-DetermineCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\ARMCC-DetermineCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\ARMClang-DetermineCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\AppleClang-DetermineCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\Borland-DetermineCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\CMakeCommonCompilerMacros.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\Clang-DetermineCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\Clang-DetermineCompilerInternal.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\Compaq-CXX-DetermineCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\Cray-DetermineCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\CrayClang-DetermineCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\Diab-DetermineCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\Embarcadero-DetermineCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\Fujitsu-DetermineCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\FujitsuClang-DetermineCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\GHS-DetermineCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\GNU-CXX-DetermineCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\HP-CXX-DetermineCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\IAR-DetermineCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\IBMCPP-CXX-DetermineVersionInternal.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\IBMClang-CXX-DetermineCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\Intel-DetermineCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\IntelLLVM-DetermineCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\LCC-CXX-DetermineCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\MSVC-CXX.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\MSVC-DetermineCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\MSVC.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\NVHPC-DetermineCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\NVIDIA-DetermineCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\OpenWatcom-DetermineCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\OrangeC-DetermineCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\PGI-DetermineCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\PathScale-DetermineCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\Renesas-DetermineCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\SCO-DetermineCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\SunPro-CXX-DetermineCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\TI-DetermineCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\TIClang-DetermineCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\Tasking-DetermineCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\VisualAge-CXX-DetermineCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\Watcom-DetermineCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\XL-CXX-DetermineCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\XLClang-CXX-DetermineCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\Compiler\zOS-CXX-DetermineCompiler.cmake;D:\Cmake\share\cmake-4.3\Modules\CompilerId\VS-10.vcxproj.in;D:\Cmake\share\cmake-4.3\Modules\Internal\CMakeCXXLinkerInformation.cmake;D:\Cmake\share\cmake-4.3\Modules\Internal\CMakeCommonLinkerInformation.cmake;D:\Cmake\share\cmake-4.3\Modules\Internal\CMakeDetermineLinkerId.cmake;D:\Cmake\share\cmake-4.3\Modules\Internal\CMakeInspectCXXLinker.cmake;D:\Cmake\share\cmake-4.3\Modules\Internal\FeatureTesting.cmake;D:\Cmake\share\cmake-4.3\Modules\Linker\MSVC-CXX.cmake;D:\Cmake\share\cmake-4.3\Modules\Linker\MSVC.cmake;D:\Cmake\share\cmake-4.3\Modules\Platform\Linker\Windows-MSVC-CXX.cmake;D:\Cmake\share\cmake-4.3\Modules\Platform\Linker\Windows-MSVC.cmake;D:\Cmake\share\cmake-4.3\Modules\Platform\Windows-Determine-CXX.cmake;D:\Cmake\share\cmake-4.3\Modules\Platform\Windows-Initialize.cmake;D:\Cmake\share\cmake-4.3\Modules\Platform\Windows-MSVC-CXX.cmake;D:\Cmake\share\cmake-4.3\Modules\Platform\Windows-MSVC.cmake;D:\Cmake\share\cmake-4.3\Modules\Platform\Windows.cmake;D:\Cmake\share\cmake-4.3\Modules\Platform\WindowsPaths.cmake;D:\Cmake\share\cmake-4.3\Templates\CPackConfig.cmake.in;%(AdditionalInputs)</AdditionalInputs>
+      <Outputs Condition="'$(Configuration)|$(Platform)'=='RelWithDebInfo|x64'">C:\work\qingxinotepad\build_an\CMakeFiles\generate.stamp</Outputs>
+      <LinkObjects Condition="'$(Configuration)|$(Platform)'=='RelWithDebInfo|x64'">false</LinkObjects>
+    </CustomBuild>
+  </ItemGroup>
+  <ItemGroup>
+    <ClCompile Include="C:\work\qingxinotepad\src\main.cpp" />
+    <ClCompile Include="C:\work\qingxinotepad\src\core\globals.cpp" />
+    <ClCompile Include="C:\work\qingxinotepad\src\core\storage.cpp" />
+    <ClCompile Include="C:\work\qingxinotepad\src\lang\lang.cpp" />
+    <ClCompile Include="C:\work\qingxinotepad\src\modules\theme.cpp" />
+    <ClCompile Include="C:\work\qingxinotepad\src\modules\editor.cpp" />
+    <ClCompile Include="C:\work\qingxinotepad\src\modules\file.cpp" />
+    <ClCompile Include="C:\work\qingxinotepad\src\modules\ui.cpp" />
+    <ClCompile Include="C:\work\qingxinotepad\src\modules\background.cpp" />
+    <ClCompile Include="C:\work\qingxinotepad\src\modules\dialog.cpp" />
+    <ClCompile Include="C:\work\qingxinotepad\src\modules\textfit.cpp" />
+    <ClCompile Include="C:\work\qingxinotepad\src\modules\symbolpad.cpp" />
+    <ClCompile Include="C:\work\qingxinotepad\src\modules\mdview.cpp" />
+    <ClCompile Include="C:\work\qingxinotepad\src\modules\project.cpp" />
+    <ClCompile Include="C:\work\qingxinotepad\src\modules\templates.cpp" />
+    <ClCompile Include="C:\work\qingxinotepad\src\modules\buildprops.cpp" />
+    <ClCompile Include="C:\work\qingxinotepad\src\modules\advanced.cpp" />
+    <ClCompile Include="C:\work\qingxinotepad\src\modules\commands.cpp" />
+    <ClCompile Include="C:\work\qingxinotepad\src\modules\menu.cpp" />
+    <ClCompile Include="C:\work\qingxinotepad\src\modules\menu_skin.cpp" />
+    <ClCompile Include="C:\work\qingxinotepad\src\modules\settings.cpp" />
+    <ClCompile Include="C:\work\qingxinotepad\src\modules\syntax.cpp" />
+    <ClCompile Include="C:\work\qingxinotepad\src\modules\codeeditor.cpp" />
+    <ClCompile Include="C:\work\qingxinotepad\src\modules\compiler.cpp" />
+    <ClCompile Include="C:\work\qingxinotepad\src\modules\toolchains.cpp" />
+    <ClCompile Include="C:\work\qingxinotepad\src\modules\toolchainui.cpp" />
+    <ClCompile Include="C:\work\qingxinotepad\src\modules\compilewindow.cpp" />
+    <ClCompile Include="C:\work\qingxinotepad\src\modules\consolewindow.cpp" />
+    <ClCompile Include="C:\work\qingxinotepad\src\modules\tabs.cpp" />
+    <ClCompile Include="C:\work\qingxinotepad\src\modules\netlib.cpp" />
+    <ClCompile Include="C:\work\qingxinotepad\src\modules\libsource.cpp" />
+    <ClCompile Include="C:\work\qingxinotepad\src\modules\binaryview.cpp" />
+    <ClCompile Include="C:\work\qingxinotepad\src\modules\splitview.cpp" />
+    <ClCompile Include="C:\work\qingxinotepad\src\modules\libcatalog.cpp" />
+    <ClCompile Include="C:\work\qingxinotepad\src\modules\libconfig.cpp" />
+    <ClCompile Include="C:\work\qingxinotepad\src\modules\libwindow.cpp" />
+    <ClCompile Include="C:\work\qingxinotepad\src\modules\presets.cpp" />
+    <ClCompile Include="C:\work\qingxinotepad\src\modules\symbols.cpp" />
+    <ClCompile Include="C:\work\qingxinotepad\src\modules\plugin.cpp">
+      <ExceptionHandling Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">Async</ExceptionHandling>
+      <ExceptionHandling Condition="'$(Configuration)|$(Platform)'=='Release|x64'">Async</ExceptionHandling>
+      <ExceptionHandling Condition="'$(Configuration)|$(Platform)'=='MinSizeRel|x64'">Async</ExceptionHandling>
+      <ExceptionHandling Condition="'$(Configuration)|$(Platform)'=='RelWithDebInfo|x64'">Async</ExceptionHandling>
+    </ClCompile>
+    <ClCompile Include="C:\work\qingxinotepad\src\modules\mode.cpp" />
+    <ClCompile Include="C:\work\qingxinotepad\src\modules\plugui.cpp">
+      <ExceptionHandling Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">Async</ExceptionHandling>
+      <ExceptionHandling Condition="'$(Configuration)|$(Platform)'=='Release|x64'">Async</ExceptionHandling>
+      <ExceptionHandling Condition="'$(Configuration)|$(Platform)'=='MinSizeRel|x64'">Async</ExceptionHandling>
+      <ExceptionHandling Condition="'$(Configuration)|$(Platform)'=='RelWithDebInfo|x64'">Async</ExceptionHandling>
+    </ClCompile>
+    <ClCompile Include="C:\work\qingxinotepad\src\modules\langpack.cpp">
+      <ExceptionHandling Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">Async</ExceptionHandling>
+      <ExceptionHandling Condition="'$(Configuration)|$(Platform)'=='Release|x64'">Async</ExceptionHandling>
+      <ExceptionHandling Condition="'$(Configuration)|$(Platform)'=='MinSizeRel|x64'">Async</ExceptionHandling>
+      <ExceptionHandling Condition="'$(Configuration)|$(Platform)'=='RelWithDebInfo|x64'">Async</ExceptionHandling>
+    </ClCompile>
+    <ResourceCompile Include="C:\work\qingxinotepad\src\notepad.rc" />
+  </ItemGroup>
+  <ItemGroup />
+  <ItemGroup>
+    <ProjectReference Include="C:\work\qingxinotepad\build_an\ZERO_CHECK.vcxproj">
+      <Project>{855E3083-665B-3C6D-9FD9-2C34CB66F155}</Project>
+      <Name>ZERO_CHECK</Name>
+      <ReferenceOutputAssembly>false</ReferenceOutputAssembly>
+      <CopyToOutputDirectory>Never</CopyToOutputDirectory>
+    </ProjectReference>
+  </ItemGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+  <ImportGroup Label="ExtensionTargets">
+  </ImportGroup>
+</Project>

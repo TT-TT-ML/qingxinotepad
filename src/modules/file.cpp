@@ -345,6 +345,8 @@ void LoadFile(const std::wstring &path)
             if (!BinaryAskOpenMode(g_hwndMain, path, &mode))
                 return;
         }
+        if (SplitViewActive() && !SplitViewConfirmClose())
+            return; // 上一个分屏里还有未保存内容，用户不让走就别覆盖
         SplitViewShow(g_hwndMain, path, data,
                           mode == BinaryOpenMode::Bits ? PaneMode::Bits
                                                        : (mode == BinaryOpenMode::Text ? PaneMode::Utf8 : PaneMode::Hex));

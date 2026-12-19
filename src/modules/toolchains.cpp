@@ -1573,10 +1573,16 @@ static bool RunCurlCapture(const std::wstring &args, std::string &out, DWORD tim
         return false;
     }
     CloseHandle(wr);
-    const DWORD start = GetTickCount();
+    const ULONGLONG start = GetTickCount64();
     char tmp[4096];
     for (;;)
     {
+        // 超时判断放在最前：进程持续刷输出时 continue 会跳过原来的判断，永远不超时
+        if (GetTickCount64() - start > timeoutMs)
+        {
+            TerminateProcess(pi.hProcess, 1);
+            break;
+        }
         DWORD avail = 0;
         if (PeekNamedPipe(rd, nullptr, 0, nullptr, &avail, nullptr) && avail > 0)
         {
@@ -1591,11 +1597,6 @@ static bool RunCurlCapture(const std::wstring &args, std::string &out, DWORD tim
             DWORD gotBytes = 0;
             while (ReadFile(rd, tmp, sizeof(tmp), &gotBytes, nullptr) && gotBytes > 0)
                 out.append(tmp, gotBytes);
-            break;
-        }
-        if (GetTickCount() - start > timeoutMs)
-        {
-            TerminateProcess(pi.hProcess, 1);
             break;
         }
     }

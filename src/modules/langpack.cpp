@@ -274,14 +274,25 @@ const wchar_t *kCacheSection = L"LangPackCache";
 
 void SaveCache();
 
-void StoreRowValue(int i, const std::wstring &v)
+// 译文缓存按「原文语言 + 行号」存：以前只存当前语言，切换过原文语言再关闭，
+// 其它语言的译文全部丢失。旧版本的 "<行号>" 键仍然兼容读取。
+void StoreRowValue(int lang, int i, const std::wstring &v)
 {
-    wchar_t name[16] = {};
-    _snwprintf_s(name, _countof(name), _TRUNCATE, L"%d", i);
+    wchar_t name[24] = {};
+    _snwprintf_s(name, _countof(name), _TRUNCATE, L"%d_%d", lang, i);
     StorageSetString(kCacheSection, name, v);
 }
 
-std::wstring LoadRowValue(int i)
+std::wstring LoadRowValue(int lang, int i)
+{
+    wchar_t name[24] = {};
+    _snwprintf_s(name, _countof(name), _TRUNCATE, L"%d_%d", lang, i);
+    std::wstring v;
+    StorageGetString(kCacheSection, name, &v);
+    return v;
+}
+
+std::wstring LoadRowValueLegacy(int i)
 {
     wchar_t name[16] = {};
     _snwprintf_s(name, _countof(name), _TRUNCATE, L"%d", i);
@@ -317,17 +328,21 @@ void SaveCache()
     StorageSetString(kCacheSection, L"Name", name);
     StorageSetString(kCacheSection, L"Code", code);
     StorageSetDword(kCacheSection, L"Source", static_cast<DWORD>(g_m.srcLang));
-    for (int i = 0; i < static_cast<int>(g_m.rowCtl.size()); ++i)
+    SaveCurrentTranslations(); // 把界面上正在编辑的这一列先落回内存表
+    for (int lang = 0; lang < static_cast<int>(LangID::COUNT); ++lang)
     {
-        std::wstring t;
-        const int len = GetWindowTextLengthW(g_m.rowCtl[static_cast<size_t>(i)].edit);
-        if (len > 0)
+        const std::vector<std::wstring> &trs = g_m.tr[lang];
+        for (int i = 0; i < static_cast<int>(trs.size()); ++i)
         {
-            t.resize(static_cast<size_t>(len) + 1);
-            GetWindowTextW(g_m.rowCtl[static_cast<size_t>(i)].edit, t.data(), len + 1);
-            t.resize(static_cast<size_t>(len));
+            StoreRowValue(lang, i, trs[static_cast<size_t>(i)]);
+            // 当前语言的旧键仍然写一份，老版本程序读缓存时还能用
+            if (lang == g_m.srcLang)
+            {
+                wchar_t oldName[16] = {};
+                _snwprintf_s(oldName, _countof(oldName), _TRUNCATE, L"%d", i);
+                StorageSetString(kCacheSection, oldName, trs[static_cast<size_t>(i)]);
+            }
         }
-        StoreRowValue(i, t);
     }
 }
 
@@ -347,10 +362,27 @@ bool LoadCache()
 
     const LangStrings *base = LangStringsFor(static_cast<LangID>(g_m.srcLang));
     const std::vector<std::wstring> srclist = LangStringsToVector(*base);
-    std::vector<std::wstring> &trs = g_m.tr[g_m.srcLang];
-    trs.resize(srclist.size());
-    for (int i = 0; i < static_cast<int>(srclist.size()); ++i)
-        trs[static_cast<size_t>(i)] = LoadRowValue(i);
+    // 每种原文语言的译文各读一份，保证切换过原文语言再重启也不丢
+    for (int lang = 0; lang < static_cast<int>(LangID::COUNT); ++lang)
+    {
+        const LangStrings *srcBase = LangStringsFor(static_cast<LangID>(lang));
+        if (!srcBase)
+            continue;
+        std::vector<std::wstring> trs = LangStringsToVector(*srcBase);
+        int nonEmpty = 0;
+        for (int i = 0; i < static_cast<int>(trs.size()); ++i)
+        {
+            std::wstring v = LoadRowValue(lang, i);
+            if (v.empty() && lang == g_m.srcLang)
+                v = LoadRowValueLegacy(i); // 老格式缓存只有当前语言
+            trs[static_cast<size_t>(i)] = v;
+            if (!v.empty())
+                ++nonEmpty;
+        }
+        if (nonEmpty > 0 || lang == g_m.srcLang)
+            g_m.tr[lang] = std::move(trs);
+    }
+    g_m.tr[g_m.srcLang].resize(srclist.size());
     return true;
 }
 

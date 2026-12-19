@@ -5,6 +5,7 @@
 #include "ui.h"
 #include "settings.h"
 #include "tabs.h"
+#include "splitview.h"
 #include "resource.h"
 #include "lang/lang.h"
 #include <commdlg.h>
@@ -61,6 +62,13 @@ bool ConfirmDiscard()
 
 void FileNew()
 {
+    // 分屏视图开着时新建文件：先确认未保存内容，否则编辑器被切走等于静默丢弃
+    if (SplitViewActive())
+    {
+        if (!SplitViewConfirmClose())
+            return;
+        SplitViewClose();
+    }
     // Every "new" creates another tab instead of replacing the current file.
     TabsAddDocument(L"", L"", Encoding::UTF8, LineEnding::CRLF, false, true);
     UpdateTitle();
@@ -115,6 +123,8 @@ void FilePrint()
     if (!PrintDlgW(&pd))
         return;
     HDC hDC = pd.hDC;
+    if (!hDC) // PD_RETURNDC 失败时不给 DC：后面 GetDeviceCaps/除行高都会崩
+        return;
     DOCINFOW di = {};
     di.cbSize = sizeof(di);
     const auto &lang = GetLangStrings();
@@ -135,6 +145,14 @@ void FilePrint()
         TEXTMETRICW tm;
         GetTextMetricsW(hDC, &tm);
         int lineHeight = tm.tmHeight + tm.tmExternalLeading;
+        if (lineHeight <= 0 || printHeight <= 0)
+        {
+            SelectObject(hDC, hOldFont);
+            DeleteObject(hPrintFont);
+            EndDoc(hDC);
+            DeleteDC(hDC);
+            return;
+        }
         int linesPerPage = printHeight / lineHeight;
         std::vector<std::wstring> lines;
         std::wstring line;

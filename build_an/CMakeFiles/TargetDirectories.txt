@@ -1,0 +1,5 @@
+C:/work/qingxinotepad/build_an/CMakeFiles/qingxinotepad.dir
+C:/work/qingxinotepad/build_an/CMakeFiles/PACKAGE.dir
+C:/work/qingxinotepad/build_an/CMakeFiles/INSTALL.dir
+C:/work/qingxinotepad/build_an/CMakeFiles/ALL_BUILD.dir
+C:/work/qingxinotepad/build_an/CMakeFiles/ZERO_CHECK.dir

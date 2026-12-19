@@ -8,6 +8,7 @@
 #include "commands.h"
 #include "ui.h"
 #include "mdview.h"
+#include "splitview.h"
 #include "theme.h"
 #include "lang/lang.h"
 #include "core/globals.h"
@@ -37,6 +38,7 @@ int g_active = -1;
 HWND g_tabBar = nullptr;
 HFONT g_tabFont = nullptr;
 int g_hover = -1;
+int g_tabOffset = 0; // 标签条横向滚动偏移：文件开多了右侧标签原来会被裁掉、点不到
 
 void TabLabel(const DocTab &t, std::wstring &out)
 {
@@ -55,6 +57,61 @@ int TabWidth(HDC dc, const DocTab &t)
     SIZE sz = {};
     GetTextExtentPoint32W(dc, label.c_str(), static_cast<int>(label.size()), &sz);
     return 12 + 10 + 6 + sz.cx + 26;
+}
+
+int ContentWidth(HDC dc)
+{
+    int x = 6;
+    for (const DocTab &t : g_tabs)
+        x += TabWidth(dc, t) + 4;
+    return x;
+}
+
+void ClampTabOffset()
+{
+    if (!g_tabBar)
+        return;
+    RECT rc;
+    if (!GetClientRect(g_tabBar, &rc))
+        return;
+    HDC dc = GetDC(g_tabBar);
+    HFONT useFont = g_tabFont ? g_tabFont : static_cast<HFONT>(GetStockObject(DEFAULT_GUI_FONT));
+    HFONT old = reinterpret_cast<HFONT>(SelectObject(dc, useFont));
+    int maxOff = ContentWidth(dc) - static_cast<int>(rc.right) + 8;
+    SelectObject(dc, old);
+    ReleaseDC(g_tabBar, dc);
+    if (maxOff < 0)
+        maxOff = 0;
+    if (g_tabOffset < 0)
+        g_tabOffset = 0;
+    if (g_tabOffset > maxOff)
+        g_tabOffset = maxOff;
+}
+
+// 切换/新建/关闭标签后保证当前标签在可见范围内
+void EnsureActiveVisible()
+{
+    if (!g_tabBar || g_active < 0 || g_active >= static_cast<int>(g_tabs.size()))
+        return;
+    RECT rc;
+    if (!GetClientRect(g_tabBar, &rc))
+        return;
+    HDC dc = GetDC(g_tabBar);
+    HFONT useFont = g_tabFont ? g_tabFont : static_cast<HFONT>(GetStockObject(DEFAULT_GUI_FONT));
+    HFONT old = reinterpret_cast<HFONT>(SelectObject(dc, useFont));
+    int x = 6;
+    for (int i = 0; i < g_active; ++i)
+        x += TabWidth(dc, g_tabs[static_cast<size_t>(i)]) + 4;
+    const int left = x;
+    const int right = x + TabWidth(dc, g_tabs[static_cast<size_t>(g_active)]);
+    SelectObject(dc, old);
+    ReleaseDC(g_tabBar, dc);
+
+    if (left - g_tabOffset < 0)
+        g_tabOffset = left > 6 ? left - 6 : 0;
+    else if (right - g_tabOffset > rc.right)
+        g_tabOffset = right - rc.right + 8;
+    ClampTabOffset();
 }
 
 void PaintBar(HWND hwnd)
@@ -79,14 +136,19 @@ void PaintBar(HWND hwnd)
     HFONT old = reinterpret_cast<HFONT>(SelectObject(dc, useFont));
     SetBkMode(dc, TRANSPARENT);
 
-    int x = 6;
+    int x = 6 - g_tabOffset;
     for (size_t i = 0; i < g_tabs.size(); ++i)
     {
         const DocTab &t = g_tabs[i];
         int w = TabWidth(dc, t);
         RECT tr = {x, 4, x + w, rc.bottom - 4};
-        if (tr.right > rc.right)
+        if (tr.left >= rc.right)
             break;
+        if (tr.right <= 0) // 已经滚出左边
+        {
+            x += w + 4;
+            continue;
+        }
 
         const bool activeTab = (static_cast<int>(i) == g_active);
         COLORREF fill;
@@ -146,7 +208,7 @@ int HitTest(HWND hwnd, int mx, bool &onClose)
     HDC dc = GetDC(hwnd);
     HFONT useFont = g_tabFont ? g_tabFont : static_cast<HFONT>(GetStockObject(DEFAULT_GUI_FONT));
     HFONT old = reinterpret_cast<HFONT>(SelectObject(dc, useFont));
-    int x = 6;
+    int x = 6 - g_tabOffset;
     int hit = -1;
     for (size_t i = 0; i < g_tabs.size(); ++i)
     {
@@ -207,6 +269,15 @@ LRESULT CALLBACK TabBarProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
             TabsClose(hit);
         return 0;
     }
+    case WM_MOUSEWHEEL:
+    {
+        // 文件开多了用滚轮横向滚动标签条
+        const int delta = GET_WHEEL_DELTA_WPARAM(wParam);
+        g_tabOffset -= (delta / WHEEL_DELTA) * 80;
+        ClampTabOffset();
+        InvalidateRect(hwnd, nullptr, FALSE);
+        return 0;
+    }
     case WM_THEMECHANGED:
         InvalidateRect(hwnd, nullptr, TRUE);
         return 0;
@@ -234,6 +305,7 @@ void ApplyActiveToEditor()
     UpdateStatus();
     UpdateEncodingMenuChecks();
     MdPreviewRefreshNow();
+    EnsureActiveVisible();
     if (g_tabBar)
         InvalidateRect(g_tabBar, nullptr, TRUE);
 }
@@ -321,6 +393,13 @@ void TabsSwitchTo(int index)
 {
     if (index < 0 || index >= static_cast<int>(g_tabs.size()) || index == g_active)
         return;
+    // 分屏视图是盖在编辑器上的临时视图：切标签前必须退出，否则界面还停在旧文件上
+    if (SplitViewActive())
+    {
+        if (!SplitViewConfirmClose())
+            return;
+        SplitViewClose();
+    }
     TabsSyncActive();
     g_active = index;
     ApplyActiveToEditor();
@@ -393,6 +472,12 @@ void TabsClose(int index)
 {
     if (index < 0 || index >= static_cast<int>(g_tabs.size()))
         return;
+    if (SplitViewActive())
+    {
+        if (!SplitViewConfirmClose())
+            return;
+        SplitViewClose();
+    }
     if (index == g_active)
         TabsSyncActive();
 

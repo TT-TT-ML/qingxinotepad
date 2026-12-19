@@ -223,11 +223,12 @@ bool StorageGetString(const wchar_t *key, const wchar_t *name, std::wstring *out
         return false;
     EnsureSettingsFile();
     std::wstring sec = SectionOf(key);
-    wchar_t buf[8192] = {};
-    const DWORD got = GetPrivateProfileStringW(sec.c_str(), name, L"", buf, 8192, StorageIniPath().c_str());
+    // 8K 宽字符放堆上：原来 16KB 的栈帧在深调用链里容易碰栈上限
+    std::wstring buf(8192, L'\0');
+    const DWORD got = GetPrivateProfileStringW(sec.c_str(), name, L"", &buf[0], 8192, StorageIniPath().c_str());
     if (got == 0)
         return false;
-    out->assign(DecodeValue(std::wstring(buf, static_cast<size_t>(got))));
+    out->assign(DecodeValue(std::wstring(buf.c_str(), static_cast<size_t>(got))));
     return true;
 }
 

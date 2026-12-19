@@ -25,9 +25,12 @@ bool CrackUrl(const std::wstring &url, UrlParts &p)
     uc.dwExtraInfoLength = static_cast<DWORD>(-1);
     if (!WinHttpCrackUrl(url.c_str(), static_cast<DWORD>(url.size()), 0, &uc))
         return false;
-
+    // CrackUrl 成功但个别字段仍可能为空（例如只有主机名的 URL），直接 assign 会崩
+    if (!uc.lpszHostName || uc.dwHostNameLength == 0)
+        return false;
     p.host.assign(uc.lpszHostName, uc.dwHostNameLength);
-    p.path.assign(uc.lpszUrlPath, uc.dwUrlPathLength);
+    if (uc.lpszUrlPath)
+        p.path.assign(uc.lpszUrlPath, uc.dwUrlPathLength);
     if (uc.lpszExtraInfo && uc.dwExtraInfoLength)
         p.path.append(uc.lpszExtraInfo, uc.dwExtraInfoLength);
     p.https = (uc.nScheme == INTERNET_SCHEME_HTTPS);
@@ -283,7 +286,7 @@ long NetLatency(const std::wstring &url, DWORD timeoutMs)
     if (!session)
         return -1;
 
-    const DWORD begin = GetTickCount();
+    const ULONGLONG begin = GetTickCount64();
     HINTERNET conn = WinHttpConnect(session, p.host.c_str(), p.port, 0);
     HINTERNET req = WinHttpOpenRequest(
         conn,
@@ -291,6 +294,8 @@ long NetLatency(const std::wstring &url, DWORD timeoutMs)
         p.https ? WINHTTP_FLAG_SECURE : 0);
     if (!req)
     {
+        if (conn)
+            WinHttpCloseHandle(conn); // 否则每次测速都漏一个连接句柄
         WinHttpCloseHandle(session);
         return -1;
     }
@@ -299,7 +304,7 @@ long NetLatency(const std::wstring &url, DWORD timeoutMs)
     if (WinHttpSendRequest(req, WINHTTP_NO_ADDITIONAL_HEADERS, 0, WINHTTP_NO_REQUEST_DATA, 0, 0, 0) &&
         WinHttpReceiveResponse(req, nullptr))
     {
-        ms = static_cast<long>(GetTickCount() - begin);
+        ms = static_cast<long>(GetTickCount64() - begin);
     }
     CloseChain(req, session);
     return ms;

@@ -1656,6 +1656,12 @@ void MdPreviewToggle(HWND mainWnd)
     {
         if (!g_hwnd)
             CreatePreview(mainWnd);
+        if (!g_hwnd) // 创建失败：别留下“菜单已勾选但没面板”的假状态
+        {
+            g_visible = false;
+            CheckMenu(mainWnd, false);
+            return;
+        }
         ShowWindow(g_hwnd, SW_SHOW);
         MdState *st = State(g_hwnd);
         if (st)

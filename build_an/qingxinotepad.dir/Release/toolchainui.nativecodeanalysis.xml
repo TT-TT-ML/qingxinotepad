@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<DEFECTS>
+  <DEFECT>
+    <SFA>
+      <FILEPATH>C:\work\qingxinotepad\src\modules\</FILEPATH>
+      <FILENAME>toolchainui.cpp</FILENAME>
+      <LINE>1041</LINE>
+      <COLUMN>18</COLUMN>
+    </SFA>
+    <DEFECTCODE>6031</DEFECTCODE>
+    <DESCRIPTION>返回值被忽略: “CoInitializeEx”。</DESCRIPTION>
+    <FUNCTION>ShowToolchainWindow</FUNCTION>
+    <DECORATED>?ShowToolchainWindow@@YAXPEAUHWND__@@@Z</DECORATED>
+    <FUNCLINE>1034</FUNCLINE>
+    <PATH></PATH>
+  </DEFECT>
+</DEFECTS>

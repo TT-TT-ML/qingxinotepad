@@ -363,6 +363,18 @@ void ApplyPaneEdit(Viewer *v, HWND source)
     SetWindowTextW(v->hwnd, (L"二进制视图 * - " + v->path).c_str());
 }
 
+/* EN_CHANGE 是延后处理的：保存 / 关闭之前必须先把队列里的最后一次编辑同步进去，
+   否则会保存（或丢掉）上一次的内容。 */
+void FlushPendingEdit(Viewer *v)
+{
+    if (!v || !v->pendingEdit)
+        return;
+    HWND h = v->pendingEdit;
+    v->pendingEdit = nullptr;
+    v->pendingPosted = false;
+    ApplyPaneEdit(v, h);
+}
+
 /* ---------- 保存 ---------- */
 
 struct SaveDlgState
@@ -470,6 +482,7 @@ int AskSaveChoice(HWND owner)
 
 void DoSave(Viewer *v)
 {
+    FlushPendingEdit(v);
     // 每次编辑都会把字节写回 v->data，这里直接取用（截断预览时也保持原字节）
     std::vector<BYTE> bytes = v->data;
 
@@ -600,6 +613,8 @@ LRESULT CALLBACK ViewerProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             Layout(v);
         break;
     case WM_CLOSE:
+        if (v)
+            FlushPendingEdit(v);
         if (v && v->dirty)
         {
             if (MessageBoxW(hwnd, L"内容已修改，还没有保存。确定关闭？", L"二进制视图",

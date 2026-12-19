@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<DEFECTS>
+  <DEFECT>
+    <SFA>
+      <FILEPATH>C:\work\qingxinotepad\src\modules\</FILEPATH>
+      <FILENAME>libcatalog.cpp</FILENAME>
+      <LINE>1028</LINE>
+      <COLUMN>12</COLUMN>
+    </SFA>
+    <DEFECTCODE>6031</DEFECTCODE>
+    <DESCRIPTION>返回值被忽略: “ReadFile”。</DESCRIPTION>
+    <FUNCTION>LogTail</FUNCTION>
+    <DECORATED>?LogTail@@YA?AV?$basic_string@_WU?$char_traits@_W@std@@V?$allocator@_W@2@@std@@AEBV12@_K@Z</DECORATED>
+    <FUNCLINE>1014</FUNCLINE>
+    <PATH></PATH>
+  </DEFECT>
+</DEFECTS>

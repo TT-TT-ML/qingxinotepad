@@ -4,6 +4,7 @@
 #include "../core/storage.h"
 #include "binaryview.h"
 #include "textfit.h"
+#include "ui.h"
 
 #include <windows.h>
 #include <string>
@@ -323,6 +324,25 @@ void ApplyEdit(SplitView *v, int idx)
     RefreshPanes(v, idx);
 }
 
+/* 最后一次编辑是通过 PostMessage 延后应用的：保存 / 关闭 / 换格式之前
+   必须先把它同步落进去，否则丢掉最后敲的字。 */
+void FlushPendingEdit(SplitView *v)
+{
+    if (!v || !v->pendingEdit)
+        return;
+    HWND h = v->pendingEdit;
+    v->pendingEdit = nullptr;
+    v->pendingPosted = false; // 已投递的 WM_APP+2 会因 pendingEdit 为空自然跳过
+    for (int i = 0; i < kMaxPanes; ++i)
+    {
+        if (h == v->edits[i])
+        {
+            ApplyEdit(v, i);
+            break;
+        }
+    }
+}
+
 /* ---------- 保存对话框 ---------- */
 
 bool GetSaveChoice(HWND owner, int *choice)
@@ -372,6 +392,7 @@ bool WriteText(const std::wstring &path, const std::wstring &text)
 
 void DoSave(SplitView *v)
 {
+    FlushPendingEdit(v); // 保存前把排队中的最后编辑落进 v->data
     int choice = 0;
     if (!GetSaveChoice(v->hwnd, &choice))
         return;
@@ -473,6 +494,7 @@ LRESULT CALLBACK Proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         const int code = HIWORD(wp);
         if (code == CBN_SELCHANGE && reinterpret_cast<HWND>(lp) == v->countCombo)
         {
+            FlushPendingEdit(v); // 换栏数会重排全部格子，先吃掉未应用的输入
             const int sel = static_cast<int>(SendMessageW(v->countCombo, CB_GETCURSEL, 0, 0));
             v->count = sel >= 0 && sel < kMaxPanes ? sel + 1 : 4;
             StorageSetDword(kStoreKey, kPanesValue, static_cast<DWORD>(v->count));
@@ -484,6 +506,7 @@ LRESULT CALLBACK Proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         {
             if (code == CBN_SELCHANGE && reinterpret_cast<HWND>(lp) == v->modeCombos[i])
             {
+                FlushPendingEdit(v);
                 const int sel = static_cast<int>(SendMessageW(v->modeCombos[i], CB_GETCURSEL, 0, 0));
                 if (sel >= 0 && sel < kModeCount)
                 {
@@ -693,7 +716,10 @@ bool SplitViewHandleSave()
 
 bool SplitViewConfirmClose()
 {
-    if (!SplitViewActive() || !g_split->dirty)
+    if (!SplitViewActive() || !g_split)
+        return true;
+    FlushPendingEdit(g_split);
+    if (!g_split->dirty)
         return true;
     return MessageBoxW(g_split->hwnd, L"内容已修改，还没有保存。确定关闭？", L"关闭",
                        MB_YESNO | MB_ICONWARNING) == IDYES;
@@ -709,8 +735,10 @@ void SplitViewClose()
     g_split->dirty = false;
     g_split->data.clear();
     g_split->truncated = false;
-    if (g_hwndMain)
-        SetWindowTextW(g_hwndMain, L"Untitled - Qingxi Notepad");
+    g_split->pendingEdit = nullptr;
+    g_split->pendingPosted = false;
+    // 标题跟着当前活动标签走，不能硬写 Untitled（会让用户以为文档没了）
+    UpdateTitle();
     if (g_hwndEditor)
         SetFocus(g_hwndEditor);
 }

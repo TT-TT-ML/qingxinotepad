@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<DEFECTS>
+  <DEFECT>
+    <SFA>
+      <FILEPATH>C:\work\qingxinotepad\src\modules\</FILEPATH>
+      <FILENAME>advanced.cpp</FILENAME>
+      <LINE>339</LINE>
+      <COLUMN>19</COLUMN>
+    </SFA>
+    <DEFECTCODE>6031</DEFECTCODE>
+    <DESCRIPTION>返回值被忽略: “StringFromGUID2”。</DESCRIPTION>
+    <FUNCTION>`anonymous-namespace'::MakeGuid</FUNCTION>
+    <DECORATED>?MakeGuid@?A0xfb2bde47@@YAXAEAV?$basic_string@_WU?$char_traits@_W@std@@V?$allocator@_W@2@@std@@@Z</DECORATED>
+    <FUNCLINE>330</FUNCLINE>
+    <PATH></PATH>
+  </DEFECT>
+</DEFECTS>
