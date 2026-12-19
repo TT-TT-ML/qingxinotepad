@@ -3931,6 +3931,9 @@ LRESULT CALLBACK CodeEditorWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
                     if (x0 + st->charW <= st->gutterW)
                         continue;
                     COLORREF tc = ColTok(t.type);
+                    COLORREF lc = 0;
+                    if (st->lang && LangTokenColor(st->lang->id, static_cast<int>(t.type), &lc))
+                        tc = lc;
                     if (t.type == TokType::Default && st->lang)
                     {
                         COLORREF pc = 0;

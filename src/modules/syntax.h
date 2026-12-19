@@ -100,3 +100,24 @@ void TokenizeLine(const LanguageDef *lang, const std::wstring &line,
 
 bool IsIdentifierStart(wchar_t c);
 bool IsIdentifierChar(wchar_t c);
+
+// 插件语言扩展（4.19.0）：运行时改写任意语言（内置语言首次改写时克隆一份，
+// 之后一直用克隆的版本）。kind：0 关键字，1 类型，2 字面量。
+LanguageDef *LangMutable(const wchar_t *id);
+bool LangAddWord(const wchar_t *id, int kind, const wchar_t *word);
+bool LangRemoveWord(const wchar_t *id, int kind, const wchar_t *word);
+void LangClearWords(const wchar_t *id, int kind);
+int LangWordCount(const wchar_t *id, int kind);
+const wchar_t *LangWordAt(const wchar_t *id, int kind, int index);
+bool LangSetLineComment(const wchar_t *id, const wchar_t *s);
+bool LangSetBlockComment(const wchar_t *id, const wchar_t *open, const wchar_t *close);
+bool LangSetFlags(const wchar_t *id, int flags);
+int LangGetFlags(const wchar_t *id);
+bool LangAddExtension(const wchar_t *id, const wchar_t *ext);
+bool LangRemoveExtension(const wchar_t *id, const wchar_t *ext);
+int LangExtensionCount(const wchar_t *id);
+const wchar_t *LangExtensionAt(const wchar_t *id, int index);
+bool LangTokenColor(const wchar_t *id, int tokType, COLORREF *out);
+void LangSetColor(const wchar_t *id, int tokType, COLORREF c);
+void LangResetColor(const wchar_t *id, int tokType);
+const wchar_t *LangGuessFromText(const wchar_t *text);

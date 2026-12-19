@@ -604,6 +604,16 @@ MIT License，见 [LICENSE](LICENSE)。
 
 [x.com/forloopcodes](https://x.com/forloopcodes)
 
+### 4.19.0.202612_d
+- 插件 API v5：新增 250 个扩展接口，按 `QNP_GetProc("名字")` 现取现用
+  - 语言扩展 `QNP_Lang*` 50 个：运行时追加/删除关键字、类型、字面量，改注释符与字符串规则、加扩展名、按 token 改高亮颜色、括号对与折叠标记、按内容猜语言
+  - 文件操作 `QNP_File*` 46 个 + `QNP_Clipboard*` 4 个：整文件读写、指定编码、目录遍历、路径拆分合并、CRC32/FNV、INI、分块读写、目录变更轮询、剪贴板文本与文件、文件对话框
+  - 界面控件 `QNP_Ui*` 50 个：分组框、单行/多行/密码框、数字框、滑条、进度条、下拉/列表项操作、选项卡与页面、树控件、间距、分隔线、启用隐藏、字体字号、主题色、消息框、输入框、颜色框、DPI 换算
+  - 窗口 `QNP_Win*` 50 个：主窗口/编辑器/状态栏/标签栏句柄、建窗口、显示隐藏、位置尺寸、置顶、透明度、闪烁、深色标题、工作区与多显示器、模态循环、子类化、定时器
+  - 编辑器 `QNP_Ed*` 50 个：整篇与行级读写、光标与选区、插入删除替换、查找计数、书签、行列换算、缩进注释大小写排序、换行、修改标记、语言与字号
+- 内置语言被插件改写时自动克隆副本，原始定义不受影响；`LangSetColor` 设定的颜色直接作用于编辑器绘制
+- `plugins/pack/README.md` 补齐 5 个方向的完整接口清单
+
 ### 4.18.0.202612_c
 - Markdown 预览与数学公式渲染改为插件（qnp_mdpreview.dll / qnp_math.dll），可在插件管理中停用/卸载
 - 插件 API v4：新增 QNP_GetMainWindow / QNP_IsDarkTheme / QNP_RegisterSidePanel / QNP_ToggleSidePanel / QNP_SidePanelVisible / QNP_Relayout / QNP_SetMenuCheck，新增主题事件 QNP_EV_THEME，切换标签时真正触发 QNP_EV_TAB

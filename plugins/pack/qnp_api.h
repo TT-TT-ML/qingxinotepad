@@ -36,6 +36,9 @@ struct QnpApi
     int (*PanelVis)(const wchar_t *);
     int (*SetCheck)(int, int);
     void (*Relayout)();
+    // 4.19.0：按名字取任意宿主导出（250 个扩展接口 QNP_Lang* / QNP_File* /
+    // QNP_Ui* / QNP_Win* / QNP_Ed* 都从这里拿）
+    void *(*Proc)(const char *);
 };
 
 static QnpApi qnp = {};
@@ -74,10 +77,18 @@ inline bool QnpLoad()
     qnp.PanelVis = reinterpret_cast<int (*)(const wchar_t *)>(GetProcAddress(host, "QNP_SidePanelVisible"));
     qnp.SetCheck = reinterpret_cast<int (*)(int, int)>(GetProcAddress(host, "QNP_SetMenuCheck"));
     qnp.Relayout = reinterpret_cast<void (*)()>(GetProcAddress(host, "QNP_Relayout"));
+    qnp.Proc = reinterpret_cast<void *(*)(const char *)>(GetProcAddress(host, "QNP_GetProc"));
     return qnp.Menu != nullptr && qnp.Insert != nullptr;
 }
 
 // ---- 通用文本读写：有选区就作用于选区，没有就作用于整篇 ----
+
+// 取扩展接口：template <int(*)(const wchar_t*,int)> F = QnpFn<...>("QNP_EdTextLen");
+template <typename T>
+inline T QnpFn(const char *name)
+{
+    return reinterpret_cast<T>(qnp.Proc ? qnp.Proc(name) : nullptr);
+}
 
 inline bool QnpHasSelection()
 {

@@ -775,6 +775,7 @@ struct DynLanguage
 std::vector<DynLanguage *> g_dyn;
 std::map<std::wstring, size_t> g_dynById;
 }
+LanguageDef *MutFind(const wchar_t *id);
 
 static std::wstring TrimW(const std::wstring &s)
 {
@@ -877,7 +878,10 @@ const LanguageDef *LanguageByIndex(int i)
     if (i < 0)
         return &g_languages[0];
     if (i < static_cast<int>(kLanguageCount))
-        return &g_languages[i];
+    {
+        LanguageDef *m = MutFind(g_languages[i].id);
+        return m ? m : &g_languages[i];
+    }
     const size_t k = static_cast<size_t>(i) - kLanguageCount;
     if (k >= g_dyn.size())
         return &g_languages[0];
@@ -887,6 +891,9 @@ const LanguageDef *LanguageById(const wchar_t *id)
 {
     if (!id)
         return &g_languages[0];
+    LanguageDef *m = MutFind(id);
+    if (m)
+        return m;
     for (size_t i = 0; i < kLanguageCount; ++i)
         if (wcscmp(g_languages[i].id, id) == 0)
             return &g_languages[i];
@@ -1403,4 +1410,400 @@ void TokenizeLine(const LanguageDef *lang, const std::wstring &line,
         tokens.push_back({TokType::Default, i, 1});
         ++i;
     }
+}
+
+
+/* ------------------------------------------------------------------ */
+/*  插件语言扩展（4.19.0）                                              */
+/*  内置语言第一次被改写时克隆成可变副本，之后一直用副本，原表不变。      */
+/* ------------------------------------------------------------------ */
+
+namespace
+{
+struct MutLang
+{
+    LanguageDef def = {};
+    std::list<std::wstring> pool;      // 注释符等零散字符串
+    std::vector<std::wstring> words[3]; // 0 关键字 1 类型 2 字面量
+    std::vector<const wchar_t *> ptr[3];
+    std::vector<std::wstring> exts;
+    std::wstring idStore;
+    std::wstring displayStore;
+};
+
+struct LangColor
+{
+    std::wstring id;
+    COLORREF c[8] = {};
+    bool has[8] = {};
+};
+
+std::vector<MutLang *> g_mut;
+std::map<std::wstring, size_t> g_mutById;
+std::vector<LangColor> g_colors;
+
+void SyncWords(MutLang *m)
+{
+    for (int k = 0; k < 3; ++k)
+    {
+        m->ptr[k].clear();
+        m->ptr[k].reserve(m->words[k].size() + 1);
+        for (const std::wstring &w : m->words[k])
+            m->ptr[k].push_back(w.c_str());
+        m->ptr[k].push_back(nullptr);
+    }
+    m->def.keywords = m->ptr[0].data();
+    m->def.types = m->ptr[1].data();
+    m->def.literals = m->ptr[2].data();
+}
+
+void CopyList(const wchar_t *const *src, std::vector<std::wstring> &dst)
+{
+    if (!src)
+        return;
+    for (int i = 0; src[i]; ++i)
+        dst.push_back(src[i]);
+}
+
+const wchar_t *PutPool(MutLang *m, const wchar_t *s)
+{
+    if (!s || !*s)
+        return nullptr;
+    m->pool.push_back(s);
+    return m->pool.back().c_str();
+}
+
+MutLang *EnsureMut(const wchar_t *id)
+{
+    if (!id || !*id)
+        return nullptr;
+    auto it = g_mutById.find(id);
+    if (it != g_mutById.end())
+        return g_mut[it->second];
+
+    const LanguageDef *src = nullptr;
+    for (size_t i = 0; i < kLanguageCount; ++i)
+        if (wcscmp(g_languages[i].id, id) == 0)
+        {
+            src = &g_languages[i];
+            break;
+        }
+    if (!src)
+    {
+        auto d = g_dynById.find(id);
+        if (d != g_dynById.end())
+            src = &g_dyn[d->second]->def;
+    }
+    if (!src)
+        return nullptr;
+
+    MutLang *m = new MutLang();
+    m->idStore = src->id;
+    m->displayStore = src->display;
+    m->def.id = m->idStore.c_str();
+    m->def.display = m->displayStore.c_str();
+    CopyList(src->keywords, m->words[0]);
+    CopyList(src->types, m->words[1]);
+    CopyList(src->literals, m->words[2]);
+    m->def.lineComment = PutPool(m, src->lineComment);
+    m->def.blockStart = PutPool(m, src->blockStart);
+    m->def.blockEnd = PutPool(m, src->blockEnd);
+    m->def.stringDouble = src->stringDouble;
+    m->def.stringSingle = src->stringSingle;
+    m->def.stringBacktick = src->stringBacktick;
+    m->def.tripleString = src->tripleString;
+    m->def.preprocessor = src->preprocessor;
+    SyncWords(m);
+    g_mutById[id] = g_mut.size();
+    g_mut.push_back(m);
+    return m;
+}
+} // namespace
+
+LanguageDef *MutFind(const wchar_t *id)
+{
+    if (!id)
+        return nullptr;
+    auto it = g_mutById.find(id);
+    if (it == g_mutById.end())
+        return nullptr;
+    return &g_mut[it->second]->def;
+}
+
+LanguageDef *LangMutable(const wchar_t *id)
+{
+    MutLang *m = EnsureMut(id);
+    return m ? &m->def : nullptr;
+}
+
+bool LangAddWord(const wchar_t *id, int kind, const wchar_t *word)
+{
+    if (kind < 0 || kind > 2 || !word || !*word)
+        return false;
+    MutLang *m = EnsureMut(id);
+    if (!m)
+        return false;
+    for (const std::wstring &w : m->words[kind])
+        if (wcscmp(w.c_str(), word) == 0)
+            return true;
+    m->words[kind].push_back(word);
+    SyncWords(m);
+    return true;
+}
+
+bool LangRemoveWord(const wchar_t *id, int kind, const wchar_t *word)
+{
+    if (kind < 0 || kind > 2 || !word)
+        return false;
+    MutLang *m = EnsureMut(id);
+    if (!m)
+        return false;
+    bool removed = false;
+    std::vector<std::wstring> &v = m->words[kind];
+    for (size_t i = 0; i < v.size();)
+    {
+        if (wcscmp(v[i].c_str(), word) == 0)
+        {
+            v.erase(v.begin() + static_cast<long long>(i));
+            removed = true;
+        }
+        else
+        {
+            ++i;
+        }
+    }
+    if (removed)
+        SyncWords(m);
+    return removed;
+}
+
+void LangClearWords(const wchar_t *id, int kind)
+{
+    if (kind < 0 || kind > 2)
+        return;
+    MutLang *m = EnsureMut(id);
+    if (!m)
+        return;
+    m->words[kind].clear();
+    SyncWords(m);
+}
+
+int LangWordCount(const wchar_t *id, int kind)
+{
+    if (kind < 0 || kind > 2)
+        return 0;
+    MutLang *m = EnsureMut(id);
+    if (!m)
+        return 0;
+    return static_cast<int>(m->words[kind].size());
+}
+
+const wchar_t *LangWordAt(const wchar_t *id, int kind, int index)
+{
+    if (kind < 0 || kind > 2 || index < 0)
+        return nullptr;
+    MutLang *m = EnsureMut(id);
+    if (!m || index >= static_cast<int>(m->words[kind].size()))
+        return nullptr;
+    return m->words[kind][static_cast<size_t>(index)].c_str();
+}
+
+bool LangSetLineComment(const wchar_t *id, const wchar_t *s)
+{
+    MutLang *m = EnsureMut(id);
+    if (!m)
+        return false;
+    m->def.lineComment = PutPool(m, s);
+    return true;
+}
+
+bool LangSetBlockComment(const wchar_t *id, const wchar_t *open, const wchar_t *close)
+{
+    MutLang *m = EnsureMut(id);
+    if (!m)
+        return false;
+    m->def.blockStart = PutPool(m, open);
+    m->def.blockEnd = PutPool(m, close);
+    return true;
+}
+
+bool LangSetFlags(const wchar_t *id, int flags)
+{
+    MutLang *m = EnsureMut(id);
+    if (!m)
+        return false;
+    m->def.stringDouble = (flags & 1) != 0;
+    m->def.stringSingle = (flags & 2) != 0;
+    m->def.stringBacktick = (flags & 4) != 0;
+    m->def.tripleString = (flags & 8) != 0;
+    m->def.preprocessor = (flags & 16) != 0;
+    return true;
+}
+
+int LangGetFlags(const wchar_t *id)
+{
+    const LanguageDef *d = LanguageById(id);
+    if (!d)
+        return 0;
+    int f = 0;
+    if (d->stringDouble)
+        f |= 1;
+    if (d->stringSingle)
+        f |= 2;
+    if (d->stringBacktick)
+        f |= 4;
+    if (d->tripleString)
+        f |= 8;
+    if (d->preprocessor)
+        f |= 16;
+    return f;
+}
+
+static std::wstring ExtNorm(const wchar_t *ext)
+{
+    std::wstring e = ext ? ext : L"";
+    while (!e.empty() && (e.front() == L'.' || iswspace(e.front())))
+        e.erase(e.begin());
+    for (wchar_t &c : e)
+        c = static_cast<wchar_t>(towlower(c));
+    return e;
+}
+
+bool LangAddExtension(const wchar_t *id, const wchar_t *ext)
+{
+    MutLang *m = EnsureMut(id);
+    if (!m)
+        return false;
+    const std::wstring e = ExtNorm(ext);
+    if (e.empty())
+        return false;
+    for (const std::wstring &x : m->exts)
+        if (x == e)
+            return true;
+    m->exts.push_back(e);
+    return true;
+}
+
+bool LangRemoveExtension(const wchar_t *id, const wchar_t *ext)
+{
+    MutLang *m = EnsureMut(id);
+    if (!m)
+        return false;
+    const std::wstring e = ExtNorm(ext);
+    for (size_t i = 0; i < m->exts.size(); ++i)
+        if (m->exts[i] == e)
+        {
+            m->exts.erase(m->exts.begin() + static_cast<long long>(i));
+            return true;
+        }
+    return false;
+}
+
+int LangExtensionCount(const wchar_t *id)
+{
+    MutLang *m = EnsureMut(id);
+    return m ? static_cast<int>(m->exts.size()) : 0;
+}
+
+const wchar_t *LangExtensionAt(const wchar_t *id, int index)
+{
+    MutLang *m = EnsureMut(id);
+    if (!m || index < 0 || index >= static_cast<int>(m->exts.size()))
+        return nullptr;
+    return m->exts[static_cast<size_t>(index)].c_str();
+}
+
+bool LangTokenColor(const wchar_t *id, int tokType, COLORREF *out)
+{
+    if (!id || !out || tokType < 0 || tokType > 7)
+        return false;
+    for (const LangColor &lc : g_colors)
+    {
+        if (lc.id != id || !lc.has[tokType])
+            continue;
+        *out = lc.c[tokType];
+        return true;
+    }
+    return false;
+}
+
+namespace
+{
+LangColor *ColorSlot(const wchar_t *id)
+{
+    for (LangColor &lc : g_colors)
+        if (lc.id == id)
+            return &lc;
+    LangColor lc;
+    lc.id = id;
+    g_colors.push_back(lc);
+    return &g_colors.back();
+}
+
+int CountWordInText(const std::wstring &text, const wchar_t *word)
+{
+    if (!word || !*word)
+        return 0;
+    const size_t n = wcslen(word);
+    int hits = 0;
+    for (size_t p = 0; p + n <= text.size(); ++p)
+    {
+        if (text.compare(p, n, word) != 0)
+            continue;
+        const bool leftOk = p == 0 || !IsIdentifierChar(text[p - 1]);
+        const bool rightOk = p + n >= text.size() || !IsIdentifierChar(text[p + n]);
+        if (leftOk && rightOk)
+            ++hits;
+    }
+    return hits;
+}
+} // namespace
+
+void LangSetColor(const wchar_t *id, int tokType, COLORREF c)
+{
+    if (!id || tokType < 0 || tokType > 7)
+        return;
+    LangColor *lc = ColorSlot(id);
+    lc->c[tokType] = c;
+    lc->has[tokType] = true;
+}
+
+void LangResetColor(const wchar_t *id, int tokType)
+{
+    if (!id)
+        return;
+    for (LangColor &lc : g_colors)
+        if (lc.id == id && tokType >= 0 && tokType <= 7)
+            lc.has[tokType] = false;
+}
+
+const wchar_t *LangGuessFromText(const wchar_t *text)
+{
+    static std::wstring best;
+    if (!text || !*text)
+        return L"text";
+    std::wstring sample(text);
+    if (sample.size() > 3000)
+        sample.resize(3000);
+    int bestIdx = -1;
+    int bestScore = 0;
+    const int total = LanguageCount();
+    for (int i = 1; i < total; ++i)
+    {
+        const LanguageDef *d = LanguageByIndex(i);
+        if (!d || !d->keywords)
+            continue;
+        int score = 0;
+        for (int k = 0; d->keywords[k] && k < 80; ++k)
+            score += CountWordInText(sample, d->keywords[k]);
+        if (score > bestScore)
+        {
+            bestScore = score;
+            bestIdx = i;
+        }
+    }
+    if (bestIdx < 0)
+        return L"text";
+    best = LanguageByIndex(bestIdx)->id;
+    return best.c_str();
 }

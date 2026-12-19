@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(qingxinotepad VERSION 4.18.0 LANGUAGES CXX)
+project(qingxinotepad VERSION 4.19.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -66,6 +66,11 @@ src/modules/templates.cpp
     src/modules/presets.cpp
     src/modules/symbols.cpp
     src/modules/plugin.cpp
+    src/plugins/api_lang.cpp
+    src/plugins/api_file.cpp
+    src/plugins/api_ui.cpp
+    src/plugins/api_win.cpp
+    src/plugins/api_ed.cpp
     src/modules/mode.cpp
     src/modules/plugui.cpp
     src/modules/langpack.cpp

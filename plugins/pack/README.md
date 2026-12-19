@@ -50,3 +50,73 @@ void (*Relayout)()                      = GetProcAddress(host, "QNP_Relayout");
 面板由宿主负责显示/隐藏、占宽度和布局，插件只负责面板窗口自己的绘制；插件卸载前宿主会先销毁面板窗口，不会留下悬空窗口过程。
 
 参考实现：`qnp_mdpreview.cpp`（Markdown 预览面板，含 LaTeX 子集公式排版）、`qnp_math.cpp`（独立公式渲染窗口）。
+## 4.19.0 新增：250 个扩展接口（5 个方向 × 50）
+
+全部通过宿主导出 `QNP_GetProc(name)` 按名字取，按需取用、不用改旧表：
+
+```cpp
+void *(*Proc)(const char *) = GetProcAddress(host, "QNP_GetProc");
+auto EdTextLen = reinterpret_cast<int (*)()>(Proc("QNP_EdTextLen"));
+// 或者用 qnp_api.h 里的模板：auto f = QnpFn<int (*)()>("QNP_EdTextLen");
+```
+
+### 1. 语言扩展 `QNP_Lang*`（50）
+
+- 查询：`LangCount / LangId / LangDisplay / LangFind / LangFromPath / LangCurrent / LangDetect / LangTokenize / LangTokenTypeName`
+- 关键字：`LangAddKeyword / LangRemoveKeyword / LangKeywordCount / LangKeywordAt / LangClearKeywords`
+- 类型：`LangAddType / LangRemoveType / LangTypeCount / LangTypeAt`
+- 字面量：`LangAddLiteral / LangRemoveLiteral / LangLiteralCount / LangLiteralAt`
+- 规则：`LangRegister / LangSetLineComment / LangSetBlockComment / LangGetLineComment / LangGetBlockStart / LangGetBlockEnd / LangSetFlags / LangGetFlags`
+- 扩展名：`LangAddExtension / LangRemoveExtension / LangExtensionCount / LangExtensionAt`
+- 颜色：`LangSetColor / LangGetColor / LangResetColor / LangApplyCurrent / LangNotifyChanged`
+- 标识符：`LangIsIdentStart / LangIsIdentChar / LangSetWordChars / LangGetWordChars`
+- 结构：`LangAddBracketPair / LangBracketPairCount / LangBracketPairAt / LangAddFoldStart / LangAddFoldEnd / LangFoldCount / LangFoldAt`
+
+内置语言第一次被改写时宿主自动克隆一份，不影响原始定义；`LangSetColor` 的 token 编号 0~7 与 `LangTokenTypeName` 对应。
+
+### 2. 文件操作 `QNP_File*`（46）+ `QNP_Clipboard*`（4）
+
+- 判断：`FileExists / FileIsDir / FileSize / FileModifiedTime / FileCreateTime / FileDetectEncoding`
+- 读写：`FileReadAllText / FileReadAllBytes / FileWriteAllText / FileWriteAllBytes / FileAppendText / FileReadTextEnc / FileWriteTextEnc / FileReadChunk / FileWriteChunk`
+- 目录：`FileMakeDir / FileRemoveDir / FileListDir / FileExeDir / FileDataDir / FilePluginsDir / FileTempDir / FileHomeDir`
+- 路径：`FileName / FileExt / FileDirName / FileJoin / FileNormalize / FileCopy / FileMove / FileDelete`
+- 其它：`FileMakeBackup / FileHashCRC32 / FileHashBytesCRC32 / FileHashTextFNV / FileIniGet / FileIniSet / FileIniGetInt / FileIniSetInt / FileOpenDialog / FileSaveDialog / FileShellOpen / FileReveal`
+- 监控：`FileWatchStart / FileWatchPoll / FileWatchStop`（按目录最后写入时间轮询，不需要线程）
+- 剪贴板：`ClipboardGetText / ClipboardSetText / ClipboardGetFiles / ClipboardSetFiles`
+
+### 3. 界面控件 `QNP_Ui*`（50）
+
+- 容器与布局：`UiPanel / UiSetLayout / UiRelayout / UiGroup / UiSpacer / UiSeparator`
+- 文本与输入：`UiLabel / UiEdit / UiTextEdit / UiPassword / UiSpin / UiSlider`
+- 选择：`UiCheck / UiRadio / UiCombo / UiComboAdd / UiComboClear / UiComboCount / UiComboSelected / UiComboSetSelected`
+- 列表与容器控件：`UiList / UiListAdd / UiListClear / UiListCount / UiListSelected / UiListSetSelected / UiTab / UiTabAdd / UiTabCurrent / UiTabSelect / UiTree / UiTreeAdd / UiTreeClear / UiTreeSelected`
+- 状态与外观：`UiButton / UiToolButton / UiProgress / UiProgressSet / UiSetEnabled / UiSetVisible / UiSetText / UiGetText / UiSetFontSize / UiSetColors / UiInvalidate / UiThemeColor / UiDpiScale`
+- 对话框：`UiMessageBox / UiPrompt / UiColorDialog`
+
+`UiThemeColor`：0 背景、1 文字、2 边框、3 强调色、4 选中背景、其它返回次要文字色。
+`UiTabAdd` 返回该页的面板句柄，子控件直接建在这个页上。
+
+### 4. 窗口与停靠 `QNP_Win*`（50）
+
+- 句柄：`WinMain / WinEditor / WinStatus / WinTabBar / WinFindChild / WinChildCount`
+- 创建销毁：`WinCreate / WinCreateChild / WinDestroy / WinClose / WinIsAlive`
+- 显示：`WinShow / WinHide / WinIsVisible / WinBringToFront / WinSendToBack / WinFlash / WinSetOpacity / WinSetTopMost / WinIsTopMost / WinSetResizable`
+- 几何：`WinSetSize / WinGetSize / WinSetPos / WinGetPos / WinGetRect / WinCenter / WinSetMinTrack / WinSetMaxTrack`
+- 外观：`WinSetTitle / WinGetTitle / WinSetDarkTitle / WinSetBgColor / WinInvalidate`
+- 屏幕与 DPI：`WinGetDpi / WinScaleDpi / WinScreenWidth / WinScreenHeight / WinWorkArea / WinMonitorCount / WinMonitorRect`
+- 消息与模态：`WinMessageBox / WinConfirm / WinPrompt / WinRunModal / WinEndModal / WinSubclass / WinUnsubclass / WinSetTimer / WinKillTimer`
+
+`WinCreate` 建的是宿主自绘的顶层窗口（跟随主题背景色），`WinSubclass` 会把原窗口过程记在属性里，`WinUnsubclass` 还原。
+
+### 5. 编辑器 `QNP_Ed*`（50）
+
+- 全文：`EdTextLen / EdGetText / EdSetText / EdLineCount / EdLineLength / EdGetLine`
+- 光标选区：`EdCaretLine / EdCaretPos / EdSetCaretPos / EdSelectionStart / EdSelectionEnd / EdSetSelection / EdSelectionText / EdSelectAll / EdSelectLine / EdSelectWord / EdClearSelection / EdWordAtCaret`
+- 编辑：`EdInsertText / EdInsertAt / EdDeleteRange / EdReplaceRange / EdReplaceAll`
+- 查找：`EdFind / EdCount`
+- 撤销书签：`EdUndo / EdRedo / EdCanUndo / EdToggleBookmark / EdBookmarkCount / EdNextBookmark`
+- 导航：`EdGotoLine / EdScrollCaret / EdLineFromPos / EdPosFromLine / EdLineColFromPos`
+- 行处理：`EdIndent / EdToggleComment / EdCase / EdSortLines / EdJoinLines / EdTrimTrailing / EdFormat`
+- 文档属性：`EdGetWordWrap / EdSetWordWrap / EdGetModified / EdSetModified / EdSetLanguage / EdSetFontSize / EdRefresh`
+
+所有位置/长度都是 UTF-16 字符下标（与编辑器内部一致），不是字节偏移。

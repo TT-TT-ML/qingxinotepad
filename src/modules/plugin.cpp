@@ -127,12 +127,20 @@ void SafeInitCall(int (*fn)())
 
 extern "C" __declspec(dllexport) int QNP_ApiVersion()
 {
-    return 4;
+    return 5;
 }
 
 extern "C" __declspec(dllexport) const wchar_t *QNP_HostVersion()
 {
-    return L"4.18.0";
+    return L"4.19.0";
+}
+
+// 通用取址：插件按名字取任意宿主导出（4.19.0 起 250 个扩展接口都用这条通道）。
+extern "C" __declspec(dllexport) void *QNP_GetProc(const char *name)
+{
+    if (!name)
+        return nullptr;
+    return reinterpret_cast<void *>(GetProcAddress(GetModuleHandleW(nullptr), name));
 }
 
 extern "C" __declspec(dllexport) int QNP_AddMenuItem(const wchar_t *text, void (*cb)(void *), void *user)
@@ -230,7 +238,6 @@ extern "C" __declspec(dllexport) int QNP_RegisterLanguage(const PluginLanguageSp
 }
 
 /* ---------- 文件操作扩展 ---------- */
-
 extern "C" __declspec(dllexport) int QNP_AddFileHandler(
     const wchar_t *ext, int (*load)(const wchar_t *, const unsigned char *, int, wchar_t *, int, void *),
     int (*save)(const wchar_t *, const wchar_t *, void *), void *user)
@@ -253,43 +260,7 @@ extern "C" __declspec(dllexport) int QNP_AddFileHandler(
     return 1;
 }
 
-/* ---------- UI 套件 ---------- */
-
-extern "C" __declspec(dllexport) HWND QNP_UiPanel(HWND parent, int x, int y, int w, int h)
-{
-    return PlugUiPanel(parent ? parent : g_hwndMain, x, y, w, h);
-}
-
-extern "C" __declspec(dllexport) void QNP_UiSetLayout(HWND panel, int mode, int padding, int gap, int cols)
-{
-    PlugUiSetLayout(panel, mode, padding, gap, cols);
-}
-
-extern "C" __declspec(dllexport) void QNP_UiRelayout(HWND panel) { PlugUiRelayout(panel); }
-
-extern "C" __declspec(dllexport) HWND QNP_UiButton(HWND parent, const wchar_t *text, int id)
-{
-    return PlugUiButton(parent, text, id);
-}
-
-extern "C" __declspec(dllexport) HWND QNP_UiLabel(HWND parent, const wchar_t *text)
-{
-    return PlugUiLabel(parent, text);
-}
-
-extern "C" __declspec(dllexport) HWND QNP_UiEdit(HWND parent, const wchar_t *text, int id, int multiline)
-{
-    return PlugUiEdit(parent, text, id, multiline != 0);
-}
-
-extern "C" __declspec(dllexport) HWND QNP_UiCheck(HWND parent, const wchar_t *text, int id)
-{
-    return PlugUiCheck(parent, text, id);
-}
-
-extern "C" __declspec(dllexport) HWND QNP_UiCombo(HWND parent, int id) { return PlugUiCombo(parent, id); }
-
-extern "C" __declspec(dllexport) HWND QNP_UiList(HWND parent, int id) { return PlugUiList(parent, id); }
+/* ---------- UI 套件（4.19.0 起实现移到 src/plugins/api_ui.cpp） ---------- */
 
 extern "C" __declspec(dllexport) HWND QNP_CreateChildWindow(const wchar_t *title, int w, int h)
 {
