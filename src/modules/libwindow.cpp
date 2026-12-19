@@ -11,6 +11,7 @@
 #include "libsource.h"
 #include "netlib.h"
 #include "project.h"
+#include "buildprops.h"
 #include "theme.h"
 #include "textfit.h"
 
@@ -1172,6 +1173,12 @@ LRESULT CALLBACK LibProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
                 }
             }
             InvalidateRect(hwnd, nullptr, FALSE);
+            // C++ 库下载成功并且开着工程：已经自动接入工程，这里接着自动构建一次
+            if (wParam == 1 && st->lang == LibLang::Cpp && !ProjectRootPath().empty())
+            {
+                SetStatus(st, L"已接入工程，正在自动构建…");
+                BuildPropsBuildArtifacts(GetAncestor(hwnd, GA_ROOT));
+            }
         }
         return 0;
     }

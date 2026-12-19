@@ -604,6 +604,10 @@ MIT License，见 [LICENSE](LICENSE)。
 
 [x.com/forloopcodes](https://x.com/forloopcodes)
 
+### 4.17.0.202612_c
+- 「开发库」下载 C++ 库成功后：自动解压/构建，并自动把成品接入当前工程（包含目录、库目录、依赖），随后自动构建一次工程
+- 新增 Ctrl+Tab / Ctrl+Shift+Tab 切换文档标签页
+
 ### 4.16.0.202612_c
 - 编译设置新增「链接库」面板：可按库名/头文件/说明搜索，勾选后自动把 -lxxx 或 xxx.lib 追加到编译命令（也支持在命令里写 {libs} 占位符）
 - 「自动检查」扫描当前代码的 #include，自动勾选需要的系统库/第三方库（含常用 Windows、OpenSSL、SDL2、GLFW 等 60+ 库），并列出未识别的头文件

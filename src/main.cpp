@@ -1221,6 +1221,20 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, LPWSTR, int nCmdShow)
     {
         if (g_hwndFindDlg && IsDialogMessageW(g_hwndFindDlg, &msg))
             continue;
+        // Ctrl+Tab / Ctrl+Shift+Tab 切换文档标签页
+        if (msg.message == WM_KEYDOWN && msg.wParam == VK_TAB &&
+            (GetKeyState(VK_CONTROL) & 0x8000))
+        {
+            const int n = TabsCount();
+            if (n > 1)
+            {
+                const int cur = TabsActiveIndex();
+                const bool back = (GetKeyState(VK_SHIFT) & 0x8000) != 0;
+                const int next = back ? (cur - 1 + n) % n : (cur + 1) % n;
+                TabsSwitchTo(next);
+            }
+            continue;
+        }
         if (!TranslateAcceleratorW(g_hwndMain, g_hAccel, &msg))
         {
             TranslateMessage(&msg);
