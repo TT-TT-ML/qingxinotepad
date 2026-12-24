@@ -66,6 +66,13 @@ struct EditorState
     bool caretVisible = true;
     bool suppressSpace = false;
 
+    // 上下移动时想保持的显示列（Scintilla 的 xOffset / VSCode 的 goal column）。
+    // -1 表示没有记住，按当前光标列算。这样连续上下穿过短行不会“粘”在行尾。
+    int desiredCol = -1;
+    // 连击判定：第三次按下选中整行。
+    DWORD lastDblTick = 0;
+    POINT lastDblPt = {0, 0};
+
     std::vector<UndoAction> undo;
     std::vector<UndoAction> redo;
 
@@ -477,6 +484,21 @@ static size_t NextGrapheme(std::wstring_view s, size_t i, size_t len)
         ++p;
     while (p < len && IsZeroWidth(s[p]))
         ++p;
+    return p;
+}
+
+// 后退一个字素簇（代理对 + 组合符整体算一个）
+static size_t PrevGrapheme(std::wstring_view s, size_t i)
+{
+    if (i == 0)
+        return 0;
+    if (i > s.size())
+        i = s.size();
+    size_t p = i - 1;
+    while (p > 0 && IsZeroWidth(s[p]))
+        --p;
+    if (p > 0 && IsSurLow(s[p]) && IsSurHigh(s[p - 1]))
+        --p;
     return p;
 }
 
@@ -1072,6 +1094,15 @@ static void UpdateScrollbars(HWND hwnd, EditorState *st)
     SetScrollInfo(hwnd, SB_HORZ, &sh, TRUE);
 }
 
+static void ScrollViewRows(HWND hwnd, EditorState *st, int deltaRows)
+{
+    if (!st || deltaRows == 0)
+        return;
+    st->topRow += deltaRows;
+    UpdateScrollbars(hwnd, st); // 内部会把 topRow 夹回 [0, rows-vis]
+    InvalidateRect(hwnd, nullptr, FALSE);
+}
+
 static void EnsureCaretVisible(HWND hwnd, EditorState *st)
 {
     int vis = VisibleRows(hwnd, st);
@@ -1249,13 +1280,25 @@ static void BmkSave(const std::wstring &path)
     StorageSetString(L"Software\\LegacyNotepad", BmkKey(path).c_str(), s);
 }
 
-static bool BmkHas(const std::wstring &path, int line)
+/* ------------------------------------------------------------------ */
+
+// 光标立刻显示，并把 500ms 的闪烁周期重新起算。打字时如果正好落在“灭”
+// 的那一段里，看起来就像字打出来了、光标却没了，这是手感上最刺眼的缺陷之一。
+static void ResetCaretBlink(HWND hwnd, EditorState *st)
 {
-    const std::vector<int> &v = BmkOf(path);
-    return std::find(v.begin(), v.end(), line) != v.end();
+    if (!st || !st->focus)
+        return;
+    st->caretVisible = true;
+    SetTimer(hwnd, 1, 500, nullptr);
 }
 
-/* ------------------------------------------------------------------ */
+// 文本结构变过（撤销/重做/整篇替换）之后，折行表和最长行缓存都要重算，
+// 否则行数没变时 EnsureWrap 会认为表还是最新的，续行起点全部错位。
+static void InvalidateWrapTable(EditorState *st)
+{
+    st->wrapDirty = true;
+    st->maxLineLenDirty = true;
+}
 
 static void DoInsert(HWND hwnd, EditorState *st, size_t start, size_t end, const std::wstring &repl)
 {
@@ -1300,6 +1343,11 @@ static void DoInsert(HWND hwnd, EditorState *st, size_t start, size_t end, const
     st->caret = start + repl.size();
     st->anchor = st->caret;
     st->hasSel = false;
+    st->desiredCol = -1;
+    // 撤销栈封顶：不封顶时长时间大段编辑会把整篇文本的历代副本都留着，
+    // 内存一路涨到几百 MB（Scintilla 同样是有限长度）。
+    if (st->undo.size() > 8192)
+        st->undo.erase(st->undo.begin(), st->undo.begin() + 2048);
 
     // 最长行缓存：新行更长就立刻更新；只有“原来最长的行被改短”才需要重扫
     if (!st->wrap)
@@ -1327,6 +1375,7 @@ static void DoInsert(HWND hwnd, EditorState *st, size_t start, size_t end, const
     // 文档是输入卡顿的头号原因。
     st->semDirty = true;
     SetTimer(hwnd, 3, 260, nullptr);
+    ResetCaretBlink(hwnd, st);
     NotifyChange(hwnd);
     InvalidateRect(hwnd, nullptr, FALSE);
 }
@@ -1364,6 +1413,7 @@ static void MoveCaretTo(HWND hwnd, EditorState *st, size_t pos, bool extend)
     if (pos > st->text.size())
         pos = st->text.size();
     st->caret = pos;
+    st->desiredCol = -1;
     if (extend)
         st->hasSel = (st->anchor != st->caret);
     else
@@ -1373,6 +1423,7 @@ static void MoveCaretTo(HWND hwnd, EditorState *st, size_t pos, bool extend)
     }
     HideCompletion(hwnd, st);
     EnsureCaretVisible(hwnd, st);
+    ResetCaretBlink(hwnd, st);
     NotifySelChange(hwnd);
     InvalidateRect(hwnd, nullptr, FALSE);
 }
@@ -1805,38 +1856,28 @@ static void InsertPair(HWND hwnd, EditorState *st, wchar_t open)
 
 static void MoveVertical(HWND hwnd, EditorState *st, int deltaRows, bool extend)
 {
-    if (st->wrap)
-    {
-        // 折行只是显示效果：自动换行出来的几个视觉行严格来说是同一行，
-        // 所以上下移动按“逻辑行”走，不会停在同一逻辑行的下一个视觉行上。
-        int line = LineOfOffset(st, st->caret);
-        int nl = line + deltaRows;
-        int last = (std::max)(0, LineCount(st) - 1);
-        if (nl < 0)
-            nl = 0;
-        if (nl > last)
-            nl = last;
+    // 记住想保持的显示列（goal column）：连续上下移动穿过短行时不会“粘”
+    // 在行尾回不来。这是 Scintilla 的 xOffset、VSCode 的 goalColumn 的同一件事。
+    int goal = st->desiredCol >= 0 ? st->desiredCol : DispColAtOffset(st, st->caret);
+    if (goal < 0)
+        goal = 0;
 
-        // 保持当前显示列不变，越界就落在行尾。
-        int col = DispColAtOffset(st, st->caret);
-        if (col < 0)
-            col = 0;
-        std::wstring content = LineContent(st, nl);
-        size_t idx = IndexForDisp(content, col);
-        if (idx > content.size())
-            idx = content.size();
-        MoveCaretTo(hwnd, st, LineStart(st, nl) + idx, extend);
-        return;
-    }
-
-    int total = (std::max)(1, TotalRows(hwnd, st));
-    int row = RowOfOffset(hwnd, st, st->caret);
+    // 一律按“视觉行”移动：开了自动换行时，一个逻辑行可能占好几行，
+    // 按逻辑行跳会一下窜过整块（旧实现就是这样，按一下 Down 跑五行的感觉）。
+    const int total = (std::max)(1, TotalRows(hwnd, st));
+    const int row = RowOfOffset(hwnd, st, st->caret);
     int nrow = row + deltaRows;
     nrow = (std::max)(0, (std::min)(nrow, total - 1));
 
-    int col = DispColAtOffset(st, st->caret);
+    int col = goal;
+    if (st->wrap)
+    {
+        // OffsetAt 的列参数是相对该视觉行起点的，要减掉续行行首的显示列。
+        col = (std::max)(0, goal - LineColOfRow(hwnd, st, nrow).second);
+    }
     size_t newPos = OffsetAt(hwnd, st, nrow, col);
     MoveCaretTo(hwnd, st, newPos, extend);
+    st->desiredCol = goal;
 }
 
 /* ------------------------------------------------------------------ */
@@ -2435,12 +2476,24 @@ void CE_Undo(HWND hwnd)
     st->caret = a.start;
     st->anchor = a.start;
     st->hasSel = false;
+    st->desiredCol = -1;
     st->redo.push_back(a);
     HideCompletion(hwnd, st);
     st->candidatesDirty = true;
-    RecomputeLineStates(st, LineOfOffset(st, a.start));
-    RefreshSemantic(hwnd, st);
+    InvalidateWrapTable(st);
+    const int line = LineOfOffset(st, a.start);
+    // 被恢复的文本可能带换行，后面那几行的分词状态也变了，不能提前停手。
+    const int lastAffected =
+        line + static_cast<int>(std::count(a.removed.begin(), a.removed.end(), L'\n'));
+    RecomputeLineStates(st, line, lastAffected);
+    // 整篇语义扫描推迟到停手后再跑：撤销时同步扫一遍几 MB 的文档会明显卡住。
+    if (!st->semDirty)
+    {
+        st->semDirty = true;
+        SetTimer(hwnd, 3, 160, nullptr);
+    }
     UpdateScrollbars(hwnd, st);
+    ResetCaretBlink(hwnd, st);
     NotifyChange(hwnd);
     InvalidateRect(hwnd, nullptr, FALSE);
 }
@@ -2452,17 +2505,28 @@ void CE_Redo(HWND hwnd)
         return;
     UndoAction a = st->redo.back();
     st->redo.pop_back();
+    InvalidateLineIndex(st);
     st->text.replace(a.start, a.removed.size(), a.inserted);
     InvalidateLineIndex(st);
     st->caret = a.start + a.inserted.size();
     st->anchor = st->caret;
     st->hasSel = false;
+    st->desiredCol = -1;
     st->undo.push_back(a);
     HideCompletion(hwnd, st);
     st->candidatesDirty = true;
-    RecomputeLineStates(st, LineOfOffset(st, a.start));
-    RefreshSemantic(hwnd, st);
+    InvalidateWrapTable(st);
+    const int line = LineOfOffset(st, a.start);
+    const int lastAffected =
+        line + static_cast<int>(std::count(a.inserted.begin(), a.inserted.end(), L'\n'));
+    RecomputeLineStates(st, line, lastAffected);
+    if (!st->semDirty)
+    {
+        st->semDirty = true;
+        SetTimer(hwnd, 3, 160, nullptr);
+    }
     UpdateScrollbars(hwnd, st);
+    ResetCaretBlink(hwnd, st);
     NotifyChange(hwnd);
     InvalidateRect(hwnd, nullptr, FALSE);
 }
@@ -2514,6 +2578,7 @@ void CE_SetWordWrap(HWND hwnd, bool wrap)
     if (!st)
         return;
     st->wrap = wrap;
+    st->wrapDirty = true;
     if (wrap)
         st->leftChar = 0;
     RecomputeGutter(st);   // 折行时行号栏要多留一列画 ┌ │ └
@@ -3738,32 +3803,90 @@ LRESULT CALLBACK CodeEditorWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
         std::size_t brA = 0, brB = 0;
         const bool haveBr = BracketPairAtCaret(st, brA, brB);
 
+        // 按损坏区域重绘：光标闪烁只会失效一个小矩形，这时只重画它盖住的
+        // 那两三行，不必把整屏文本重新排版（Scintilla 的按行失效思路）。
+        const int lh = (std::max)(1, st->lineH);
+        RECT dmg = ps.rcPaint;
+        int rowFirst = 0;
+        int rowLast = vis;
+        if (dmg.bottom > dmg.top && dmg.bottom <= rc.bottom + lh)
+        {
+            rowFirst = (std::max)(0, static_cast<int>(dmg.top - rc.top) / lh);
+            rowLast = (std::min)(vis, (static_cast<int>(dmg.bottom - rc.top) + lh - 1) / lh);
+            if (rowLast < rowFirst)
+                rowLast = rowFirst;
+        }
+
+        // 书签行先取一份快照：原来是每个可视行都去 map 里找一次并且逐条线性
+        // 比较，行数一多光这一项就占了整帧的很大一块。
+        std::vector<int> bmk = BmkOf(st->filePath);
+        std::sort(bmk.begin(), bmk.end());
+
+        HBRUSH brSel = CreateSolidBrush(ColSelBg());
+        HBRUSH brMatch = CreateSolidBrush(ColMatchSelBg());
+        HBRUSH brBr = CreateSolidBrush(ColMatchBrBg());
+        HBRUSH brErr = CreateSolidBrush(ColErrBg());
+        HBRUSH brBmk = CreateSolidBrush(IsDarkMode() ? RGB(96, 165, 250) : RGB(37, 99, 235));
+        HBRUSH brWs = st->showWs ? CreateSolidBrush(IsDarkMode() ? RGB(95, 95, 95) : RGB(175, 175, 175))
+                                 : nullptr;
+
+        // 逐行缓存：一个逻辑行折成多段时（长行 / 压缩过的 JSON），续行不再
+        // 重复 substr、重算列宽、重新分词，只做一次。
         std::vector<LineToken> tok;
-        for (int vr = 0; vr < vis; ++vr)
+        std::wstring content;
+        std::vector<int> starts;
+        std::vector<int> colX;
+        size_t len = 0;
+        int cachedLine = -1;
+
+        for (int vr = rowFirst; vr < rowLast; ++vr)
         {
             int row = st->topRow + vr;
-            int y = vr * st->lineH;
+            int y = vr * lh;
             if (row < 0 || row >= totalRows)
                 break;
 
-            auto p = LineColOfRow(hwnd, st, row);
-            int line = p.first;
-            int baseDc = p.second;
+            int line = row;
+            int within = 0;
+            if (st->wrap)
+            {
+                line = LineOfRow(hwnd, st, row);
+                if (line + 1 < static_cast<int>(st->wrapPrefix.size()))
+                    within = row - st->wrapPrefix[line];
+            }
             if (line < 0 || line >= nlines)
                 continue;
 
-            std::wstring content = LineContent(st, line);
-            size_t len = content.size();
-            std::vector<int> starts;
-            int within = 0;
+            if (line != cachedLine)
+            {
+                cachedLine = line;
+                content = LineContent(st, line);
+                len = content.size();
+                starts.clear();
+                if (st->wrap)
+                    WrapRowStarts(content, fc, starts);
+                colX.assign(len + 1, 0);
+                for (size_t k = 0; k < len; ++k)
+                {
+                    wchar_t nx = (k + 1 < len) ? content[k + 1] : 0;
+                    colX[k + 1] = colX[k] + CharCols(content[k], nx);
+                }
+                tok.clear();
+                if (len > 0)
+                {
+                    unsigned char in = (static_cast<int>(st->lineState.size()) > line)
+                                           ? st->lineState[line]
+                                           : 0;
+                    unsigned char out = 0;
+                    TokenizeLine(st->lang, content, in, out, tok);
+                }
+            }
+
             size_t rowStartIdx = 0;
             size_t rowEndIdx = len;
+            int baseDc = 0;
             if (st->wrap)
             {
-                WrapRowStarts(content, fc, starts);
-                EditorState *s = const_cast<EditorState *>(st);
-                EnsureWrap(hwnd, s);
-                within = row - s->wrapPrefix[line];
                 int last = static_cast<int>(starts.size()) - 2;
                 if (within > last)
                     within = last;
@@ -3771,6 +3894,8 @@ LRESULT CALLBACK CodeEditorWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
                     within = 0;
                 rowStartIdx = static_cast<size_t>(starts[within]);
                 rowEndIdx = static_cast<size_t>(starts[within + 1]);
+                if (rowStartIdx < colX.size())
+                    baseDc = colX[rowStartIdx];
             }
             if (rowStartIdx >= len && len > 0)
                 continue;
@@ -3781,10 +3906,8 @@ LRESULT CALLBACK CodeEditorWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
             // the syntax text colours intact (no forced red text).
             if (lineRed)
             {
-                HBRUSH ehb = CreateSolidBrush(ColErrBg());
-                RECT er = {st->gutterW, y, rc.right, y + st->lineH};
-                FillRect(dc, &er, ehb);
-                DeleteObject(ehb);
+                RECT er = {st->gutterW, y, rc.right, y + lh};
+                FillRect(dc, &er, brErr);
             }
 
             // Gutter numbering.  A hard line that got soft-wrapped into several
@@ -3794,14 +3917,12 @@ LRESULT CALLBACK CodeEditorWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
             int lineRows = LineRows(hwnd, st, line);
             {
                 // 书签标记画在编号左侧：一个蓝色小方块，折行块只在首行画一次。
-                if (within == 0 && BmkHas(st->filePath, line))
+                if (within == 0 && std::binary_search(bmk.begin(), bmk.end(), line))
                 {
-                    HBRUSH bb = CreateSolidBrush(IsDarkMode() ? RGB(96, 165, 250) : RGB(37, 99, 235));
                     int cy = y + st->lineH / 2;
                     int half = (std::max)(2, (std::min)(4, st->lineH / 6));
                     RECT br = {3, cy - half, 3 + half * 2, cy + half};
-                    FillRect(dc, &br, bb);
-                    DeleteObject(bb);
+                    FillRect(dc, &br, brBmk);
                 }
                 bool cur = (line == caretLine);
                 SetTextColor(dc, cur ? ColGutterCur() : ColGutterText());
@@ -3847,20 +3968,13 @@ LRESULT CALLBACK CodeEditorWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
             }
 
             // Cumulative display columns for every char offset in this line.
-            std::vector<int> colX(content.size() + 1);
-            colX[0] = 0;
-            for (size_t k = 0; k < content.size(); ++k)
-            {
-                wchar_t nx = (k + 1 < content.size()) ? content[k + 1] : 0;
-                colX[k + 1] = colX[k] + CharCols(content[k], nx);
-            }
+            // (colX 已按逻辑行缓存，续行直接复用)
 
             size_t ls = LineStart(st, line);
 
             // 括号配对高亮（先画底，再画文字和选区，选区盖在上面）
             if (haveBr)
             {
-                HBRUSH bh = CreateSolidBrush(ColMatchBrBg());
                 for (size_t bp : {brA, brB})
                 {
                     if (bp < ls + rowStartIdx || bp >= ls + rowEndIdx)
@@ -3873,15 +3987,13 @@ LRESULT CALLBACK CodeEditorWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
                     if (bx1 <= st->gutterW)
                         continue;
                     RECT brr = {bx0, y + 1, bx1, y + st->lineH - 1};
-                    FillRect(dc, &brr, bh);
+                    FillRect(dc, &brr, brBr);
                 }
-                DeleteObject(bh);
             }
 
             // 同文高亮（浅蓝）：当前行内所有与选区相同的文本
             if (!hiNeedle.empty())
             {
-                HBRUSH hh = CreateSolidBrush(ColMatchSelBg());
                 size_t searchFrom = rowStartIdx;
                 int hits = 0;
                 while (hits < 200)
@@ -3894,12 +4006,11 @@ LRESULT CALLBACK CodeEditorWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
                     if (hx1 > st->gutterW)
                     {
                         RECT hr = {hx0, y + 1, hx1, y + st->lineH - 1};
-                        FillRect(dc, &hr, hh);
+                        FillRect(dc, &hr, brMatch);
                     }
                     ++hits;
                     searchFrom = hp + 1;
                 }
-                DeleteObject(hh);
             }
 
             size_t ovA = (std::max)(ls + rowStartIdx, selA);
@@ -3910,17 +4021,12 @@ LRESULT CALLBACK CodeEditorWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
                 size_t cb = ovB - ls;
                 int x0 = st->gutterW + (colX[ca] - st->leftChar - baseDc) * st->charW;
                 int x1 = st->gutterW + (colX[cb] - st->leftChar - baseDc) * st->charW;
-                HBRUSH shb = CreateSolidBrush(ColSelBg());
                 RECT sr = {x0, y, x1, y + st->lineH};
-                FillRect(dc, &sr, shb);
-                DeleteObject(shb);
+                FillRect(dc, &sr, brSel);
             }
 
             if (len > 0)
             {
-                unsigned char in = (static_cast<int>(st->lineState.size()) > line) ? st->lineState[line] : 0;
-                unsigned char out;
-                TokenizeLine(st->lang, content, in, out, tok);
                 for (const LineToken &t : tok)
                 {
                     size_t ts = (std::max)(t.start, rowStartIdx);
@@ -3947,9 +4053,8 @@ LRESULT CALLBACK CodeEditorWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
                 }
 
                 // 「查看空白」：空格画灰点，制表符画一段带箭头的横线。
-                if (st->showWs)
+                if (brWs)
                 {
-                    HBRUSH wb = CreateSolidBrush(IsDarkMode() ? RGB(95, 95, 95) : RGB(175, 175, 175));
                     for (size_t k = rowStartIdx; k < rowEndIdx && k < content.size(); ++k)
                     {
                         if (content[k] != L' ' && content[k] != L'\t')
@@ -3961,32 +4066,40 @@ LRESULT CALLBACK CodeEditorWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
                         if (content[k] == L' ')
                         {
                             RECT dr = {x + st->charW / 2 - 1, cy, x + st->charW / 2 + 1, cy + 2};
-                            FillRect(dc, &dr, wb);
+                            FillRect(dc, &dr, brWs);
                         }
                         else
                         {
                             RECT tr2 = {x + 1, cy - 1, x + st->charW - 2, cy + 1};
-                            FillRect(dc, &tr2, wb);
+                            FillRect(dc, &tr2, brWs);
                             RECT ah = {x + st->charW - 3, cy - 3, x + st->charW - 1, cy + 3};
-                            FillRect(dc, &ah, wb);
+                            FillRect(dc, &ah, brWs);
                         }
                     }
-                    DeleteObject(wb);
                 }
             }
         }
 
+        DeleteObject(brSel);
+        DeleteObject(brMatch);
+        DeleteObject(brBr);
+        DeleteObject(brErr);
+        DeleteObject(brBmk);
+        if (brWs)
+            DeleteObject(brWs);
+
         if (st->focus && st->caretVisible && !st->dragMove)
         {
             int row = RowOfOffset(hwnd, st, st->caret);
-            if (row >= st->topRow && row < st->topRow + vis)
+            const int vr = row - st->topRow;
+            if (vr >= 0 && vr < vis && vr >= rowFirst && vr < rowLast)
             {
                 int col = DispColAtOffset(st, st->caret);
                 int baseDc = 0;
                 if (st->wrap)
                     baseDc = LineColOfRow(hwnd, st, row).second;
                 int x = st->gutterW + (col - st->leftChar - baseDc) * st->charW;
-                int y = (row - st->topRow) * st->lineH;
+                int y = vr * lh;
                 HBRUSH cb = CreateSolidBrush(ColCaret());
                 RECT cr = {x, y, x + 2, y + st->lineH};
                 FillRect(dc, &cr, cb);
@@ -4000,14 +4113,15 @@ LRESULT CALLBACK CodeEditorWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
             for (size_t p : st->extraCursors)
             {
                 int row = RowOfOffset(hwnd, st, p);
-                if (row < st->topRow || row >= st->topRow + vis)
+                const int vr = row - st->topRow;
+                if (vr < 0 || vr >= vis || vr < rowFirst || vr >= rowLast)
                     continue;
                 int col = DispColAtOffset(st, p);
                 int baseDc = 0;
                 if (st->wrap)
                     baseDc = LineColOfRow(hwnd, st, row).second;
                 int x = st->gutterW + (col - st->leftChar - baseDc) * st->charW;
-                int y = (row - st->topRow) * st->lineH;
+                int y = vr * lh;
                 HBRUSH eb = CreateSolidBrush(RGB(220, 120, 60));
                 RECT er = {x, y, x + 2, y + st->lineH};
                 FillRect(dc, &er, eb);
@@ -4052,6 +4166,11 @@ LRESULT CALLBACK CodeEditorWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
             InvalidateRect(hwnd, nullptr, FALSE);
         }
         return 0;
+
+    case WM_GETDLGCODE:
+        // 编辑器要吃掉全部按键（Tab / Enter / 方向键 / Esc），否则只要有别的
+        // 控件在同一个对话框里，这些键就会被对话框导航逻辑抢走。
+        return DLGC_WANTALLKEYS | DLGC_WANTARROWS | DLGC_WANTTAB | DLGC_WANTCHARS;
 
     case WM_SETFOCUS:
     {
@@ -4164,8 +4283,40 @@ LRESULT CALLBACK CodeEditorWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
         break;
     }
     case WM_IME_STARTCOMPOSITION:
-        HideCompletion(hwnd, GetState(hwnd));
-        break;
+    {
+        EditorState *st = GetState(hwnd);
+        HideCompletion(hwnd, st);
+        // 把输入法的组字窗/候选窗摆到光标下：不设置时它们默认贴在窗口左上角，
+        // 中文输入时候选框跑到屏幕边上，是最影响“手感”的问题之一。
+        if (st)
+        {
+            EnsureCaretVisible(hwnd, st);
+            const int row = RowOfOffset(hwnd, st, st->caret);
+            int baseDc = 0;
+            if (st->wrap)
+                baseDc = LineColOfRow(hwnd, st, row).second;
+            const int cx = st->gutterW +
+                           (DispColAtOffset(st, st->caret) - st->leftChar - baseDc) * st->charW;
+            const int cy = (row - st->topRow) * st->lineH;
+            HIMC himc = ImmGetContext(hwnd);
+            if (himc)
+            {
+                COMPOSITIONFORM cf = {};
+                cf.dwStyle = CFS_POINT;
+                cf.ptCurrentPos.x = cx;
+                cf.ptCurrentPos.y = cy;
+                ImmSetCompositionWindow(himc, &cf);
+                CANDIDATEFORM cdf = {};
+                cdf.dwIndex = 0;
+                cdf.dwStyle = CFS_CANDIDATEPOS;
+                cdf.ptCurrentPos.x = cx;
+                cdf.ptCurrentPos.y = cy + st->lineH;
+                ImmSetCandidateWindow(himc, &cdf);
+                ImmReleaseContext(hwnd, himc);
+            }
+        }
+        return 0;
+    }
 
     case WM_CHAR:
     {
@@ -4320,7 +4471,7 @@ LRESULT CALLBACK CodeEditorWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
             HideCompletion(hwnd, st);
         }
 
-        if (ctrl && vk == 'Z') { CE_Undo(hwnd); return 0; }
+        if (ctrl && vk == 'Z') { if (shift) CE_Redo(hwnd); else CE_Undo(hwnd); return 0; }
         if (ctrl && vk == 'Y') { CE_Redo(hwnd); return 0; }
         if (ctrl && vk == 'C') { DoCopy(hwnd, st); return 0; }
         if (ctrl && vk == 'X') { DoCut(hwnd, st); return 0; }
@@ -4359,27 +4510,54 @@ LRESULT CALLBACK CodeEditorWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
         {
         case VK_LEFT:
             MoveCaretTo(hwnd, st, ctrl ? WordLeft(st, st->caret)
-                                       : (st->caret > 0 ? st->caret - 1 : 0), shift);
+                                       : PrevGrapheme(st->text, st->caret), shift);
             return 0;
         case VK_RIGHT:
             MoveCaretTo(hwnd, st, ctrl ? WordRight(st, st->caret)
-                                       : (st->caret < st->text.size() ? st->caret + 1 : st->text.size()), shift);
+                                       : NextGrapheme(st->text, st->caret, st->text.size()), shift);
             return 0;
         case VK_UP:
-            MoveVertical(hwnd, st, -1, shift);
+            if (ctrl) // Ctrl+↑/↓/PgUp/PgDn 只滚视图，不动光标（VSCode / Notepad++ 行为）
+                ScrollViewRows(hwnd, st, -1);
+            else
+                MoveVertical(hwnd, st, -1, shift);
             return 0;
         case VK_DOWN:
-            MoveVertical(hwnd, st, 1, shift);
+            if (ctrl)
+                ScrollViewRows(hwnd, st, 1);
+            else
+                MoveVertical(hwnd, st, 1, shift);
             return 0;
         case VK_PRIOR:
-            MoveVertical(hwnd, st, -VisibleRows(hwnd, st), shift);
+            if (ctrl)
+                ScrollViewRows(hwnd, st, -VisibleRows(hwnd, st));
+            else
+                MoveVertical(hwnd, st, -VisibleRows(hwnd, st), shift);
             return 0;
         case VK_NEXT:
-            MoveVertical(hwnd, st, VisibleRows(hwnd, st), shift);
+            if (ctrl)
+                ScrollViewRows(hwnd, st, VisibleRows(hwnd, st));
+            else
+                MoveVertical(hwnd, st, VisibleRows(hwnd, st), shift);
             return 0;
         case VK_HOME:
-            MoveCaretTo(hwnd, st, ctrl ? 0 : LineStart(st, LineOfOffset(st, st->caret)), shift);
+        {
+            if (ctrl)
+            {
+                MoveCaretTo(hwnd, st, 0, shift);
+                return 0;
+            }
+            // 智能 Home（VSCode / Notepad++ / Sublime 的默认行为）：第一次按
+            // 跳到本行第一个非空白字符，已经在那个位置时再按才回真正的行首。
+            const int line = LineOfOffset(st, st->caret);
+            const size_t ls = LineStart(st, line);
+            const size_t le = ls + LineContentLen(st, line);
+            size_t fw = ls;
+            while (fw < le && (st->text[fw] == L' ' || st->text[fw] == L'\t'))
+                ++fw;
+            MoveCaretTo(hwnd, st, (st->caret > fw) ? fw : ls, shift);
             return 0;
+        }
         case VK_END:
         {
             int line = LineOfOffset(st, st->caret);
@@ -4402,7 +4580,8 @@ LRESULT CALLBACK CodeEditorWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
                 // An indentation run is a block of four spaces: backspace over
                 // one of them removes the whole run down to the previous
                 // four-column tab stop instead of leaving a ragged indent.
-                size_t del = 1;
+                // 默认按“一个字素簇”退格，emoji 这类代理对不会被删成半个。
+                size_t del = st->caret - PrevGrapheme(st->text, st->caret);
                 if (st->text[st->caret - 1] == L' ')
                 {
                     const int line = LineOfOffset(st, st->caret);
@@ -4435,7 +4614,8 @@ LRESULT CALLBACK CodeEditorWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
             else if (st->hasSel)
                 DeleteSelection(hwnd, st);
             else if (st->caret < st->text.size())
-                DoInsert(hwnd, st, st->caret, st->caret + 1, L"");
+                DoInsert(hwnd, st, st->caret,
+                         NextGrapheme(st->text, st->caret, st->text.size()), L"");
             return 0;
         case VK_RETURN:
         {
@@ -4479,8 +4659,10 @@ LRESULT CALLBACK CodeEditorWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
         case VK_TAB:
             if (st->hasSel)
             {
-                DoInsert(hwnd, st, (std::min)(st->anchor, st->caret),
-                         (std::max)(st->anchor, st->caret), L"    ");
+                // 有选区时 Tab / Shift+Tab 缩进整段，而不是把选中的文字替换成
+                // 空格（旧行为会直接把选中的几行内容吃掉）。
+                CE_IndentLines(hwnd, shift ? -4 : 4);
+                return 0;
             }
             else
             {
@@ -4504,6 +4686,23 @@ LRESULT CALLBACK CodeEditorWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
         int x = GET_X_LPARAM(lParam);
         int y = GET_Y_LPARAM(lParam);
         size_t pos = ClickCaretOffset(hwnd, st, x, y);
+        st->desiredCol = -1;
+        ResetCaretBlink(hwnd, st);
+
+        // Shift+单击：从原来的锚点扩选到点击处（所有编辑器的通用行为）。
+        if (GetKeyState(VK_SHIFT) & 0x8000)
+        {
+            SetCapture(hwnd);
+            st->dragging = true;
+            st->dragSelect = false;
+            st->dragMove = false;
+            st->caret = pos;
+            st->hasSel = (st->anchor != st->caret);
+            EnsureCaretVisible(hwnd, st);
+            NotifySelChange(hwnd);
+            InvalidateRect(hwnd, nullptr, FALSE);
+            return 0;
+        }
 
         // Alt+单击：把现在的位置留成一个额外光标，主光标落到点击处（多光标）。
         if (GetKeyState(VK_MENU) & 0x8000)
@@ -4513,6 +4712,32 @@ LRESULT CALLBACK CodeEditorWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
             st->caret = pos;
             st->anchor = pos;
             st->hasSel = false;
+            EnsureCaretVisible(hwnd, st);
+            NotifySelChange(hwnd);
+            InvalidateRect(hwnd, nullptr, FALSE);
+            return 0;
+        }
+
+        // 点行号槽：整行选中（Notepad++ / VSCode 的做法），可以继续拖动扩行。
+        if (x < st->gutterW)
+        {
+            const int row = st->topRow + y / (std::max)(1, st->lineH);
+            int line = LineOfRow(hwnd, st, row);
+            if (line >= LineCount(st))
+                line = LineCount(st) - 1;
+            if (line < 0)
+                line = 0;
+            const size_t ls = LineStart(st, line);
+            size_t le = ls + LineContentLen(st, line);
+            if (le < st->text.size() && st->text[le] == L'\n')
+                ++le;
+            st->anchor = ls;
+            st->caret = le;
+            st->hasSel = true;
+            st->dragSelect = false;
+            st->dragMove = false;
+            st->dragging = true;
+            SetCapture(hwnd);
             EnsureCaretVisible(hwnd, st);
             NotifySelChange(hwnd);
             InvalidateRect(hwnd, nullptr, FALSE);
@@ -4583,7 +4808,23 @@ LRESULT CALLBACK CodeEditorWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
 
         if (st->dragging && (wParam & MK_LBUTTON))
         {
-            size_t pos = ClickCaretOffset(hwnd, st, x, y);
+            // 拖到窗口上下边缘之外时自动滚动（所有编辑器都有的手感）：
+            // 按超出的像素数折算成行数，滚完再把鼠标坐标夹回可视区。
+            const int h = ClientHeight(hwnd);
+            const int lh = (std::max)(1, st->lineH);
+            int steps = 0;
+            if (y < 0)
+                steps = -(((-y) + lh - 1) / lh);
+            else if (y >= h)
+                steps = ((y - h) / lh) + 1;
+            if (steps != 0)
+            {
+                st->topRow += steps;
+                UpdateScrollbars(hwnd, st);
+                InvalidateRect(hwnd, nullptr, FALSE);
+            }
+            const int yc = (std::min)((std::max)(y, 0), (std::max)(0, h - 1));
+            size_t pos = ClickCaretOffset(hwnd, st, x, yc);
             if (pos != st->caret)
             {
                 st->caret = pos;
@@ -4644,14 +4885,37 @@ LRESULT CALLBACK CodeEditorWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
         }
         return 0;
     }
+    case WM_CAPTURECHANGED:
+    {
+        // 拖拽途中被别的窗口抢走鼠标捕获（Alt+Tab、弹出窗口等）时要收尾，
+        // 否则 dragSelect / dragging 会一直挂着，下一次移动鼠标会误触发拖放。
+        EditorState *st = GetState(hwnd);
+        if (st)
+        {
+            if (st->dragSelect && !st->dragMove)
+            {
+                st->anchor = st->dragClickAt;
+                st->caret = st->dragClickAt;
+                st->hasSel = false;
+            }
+            st->dragging = false;
+            st->dragSelect = false;
+            st->dragMove = false;
+            st->dropShown = false;
+            InvalidateRect(hwnd, nullptr, FALSE);
+        }
+        return 0;
+    }
     case WM_LBUTTONDBLCLK:
     {
         EditorState *st = GetState(hwnd);
         if (!st)
             break;
         HideCompletion(hwnd, st);
+        SetFocus(hwnd);
         SetCapture(hwnd);
         st->dragging = true;
+        st->desiredCol = -1;
         int x = GET_X_LPARAM(lParam);
         int y = GET_Y_LPARAM(lParam);
         int row = st->topRow + y / (std::max)(1, st->lineH);
@@ -4659,6 +4923,28 @@ LRESULT CALLBACK CodeEditorWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
         if (disp < 0)
             disp = 0;
         size_t pos = OffsetAt(hwnd, st, row, disp);
+
+        // 连点三次：整行选中（连同行尾换行，粘贴/拖动时行是完整的）。
+        const DWORD now = GetTickCount();
+        const bool triple = (now - st->lastDblTick < 600) &&
+                            abs(x - st->lastDblPt.x) <= 4 && abs(y - st->lastDblPt.y) <= 4;
+        st->lastDblTick = triple ? 0 : now;
+        st->lastDblPt.x = x;
+        st->lastDblPt.y = y;
+        if (triple)
+        {
+            const int line = LineOfOffset(st, pos);
+            const size_t ls = LineStart(st, line);
+            const size_t le = ls + LineContentLen(st, line);
+            st->anchor = ls;
+            st->caret = (le < st->text.size()) ? le + 1 : le;
+            st->hasSel = true;
+            EnsureCaretVisible(hwnd, st);
+            NotifySelChange(hwnd);
+            InvalidateRect(hwnd, nullptr, FALSE);
+            return 0;
+        }
+
         size_t a = pos, b = pos;
         while (a > 0 && IsIdentifierChar(st->text[a - 1]))
             --a;
@@ -4678,6 +4964,7 @@ LRESULT CALLBACK CodeEditorWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
         if (!st)
             break;
         int delta = GET_WHEEL_DELTA_WPARAM(wParam);
+        HideCompletion(hwnd, st);
         if (GetKeyState(VK_CONTROL) & 0x8000)
         {
             SendMessageW(GetParent(hwnd), WM_COMMAND, delta > 0 ? IDM_VIEW_ZOOMIN : IDM_VIEW_ZOOMOUT, 0);
@@ -4805,6 +5092,7 @@ LRESULT CALLBACK CodeEditorWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
     case EM_CANUNDO:
         return CE_CanUndo(hwnd) ? 1 : 0;
     case EM_UNDO:
+    case WM_UNDO:
         CE_Undo(hwnd);
         return 0;
     case EM_SETBKGNDCOLOR:
@@ -4825,6 +5113,11 @@ LRESULT CALLBACK CodeEditorWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
         DeleteSelection(hwnd, GetState(hwnd));
         return 0;
 
+    case WM_GETTEXTLENGTH:
+    {
+        EditorState *st = GetState(hwnd);
+        return st ? static_cast<LRESULT>(st->text.size()) : 0;
+    }
     case WM_GETTEXT:
     {
         EditorState *st = GetState(hwnd);

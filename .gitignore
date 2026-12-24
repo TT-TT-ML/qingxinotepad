@@ -34,3 +34,5 @@ src/data/
 build_x86/
 plugins/*/build/
 plugins/*/build_v/
+build_an/
+t_*.ps1
