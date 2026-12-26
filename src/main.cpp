@@ -777,6 +777,15 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
         case IDM_EDIT_ADV_JOIN:
             if (g_hwndEditor) CE_JoinLines(g_hwndEditor);
             break;
+        case IDM_EDIT_ADV_DUPLINE:
+            if (g_hwndEditor) CE_DuplicateLines(g_hwndEditor);
+            break;
+        case IDM_EDIT_ADV_DELLINE:
+            if (g_hwndEditor) CE_DeleteLines(g_hwndEditor);
+            break;
+        case IDM_EDIT_ADV_SELLINE:
+            if (g_hwndEditor) CE_SelectLines(g_hwndEditor);
+            break;
         case IDM_EDIT_ADV_INDENT_INC:
             if (g_hwndEditor) CE_IndentLines(g_hwndEditor, 4);
             break;

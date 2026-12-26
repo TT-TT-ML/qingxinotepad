@@ -1,6 +1,7 @@
 
 #include "codeeditor.h"
 #include "core/types.h"
+#include "core/clip.h"
 #include "core/globals.h"
 #include "theme.h"
 #include "background.h"
@@ -380,6 +381,15 @@ static std::wstring_view LineSpan(const EditorState *st, int line)
     const size_t s = LineStart(st, line);
     size_t len = LineContentLen(st, line);
     return std::wstring_view(st->text.data() + s, len);
+}
+
+// 文档用的行尾（看第一个换行是不是 CRLF），插入新行时保持和全文一致。
+static const wchar_t *DocEol(const EditorState *st)
+{
+    const size_t nl = st->text.find(L'\n');
+    if (nl != std::wstring::npos && nl > 0 && st->text[nl - 1] == L'\r')
+        return L"\r\n";
+    return L"\n";
 }
 
 static int LineOfOffset(const EditorState *st, size_t pos)
@@ -786,6 +796,23 @@ static int TotalRows(HWND hwnd, const EditorState *st)
     if (s->wrapPrefix.empty())
         return LineCount(st);
     return s->wrapPrefix.back();
+}
+
+// 逻辑行 -> 它的第一个视觉行（升序表里就是前缀和）
+static int RowOfLine(HWND hwnd, const EditorState *st, int line)
+{
+    if (!st->wrap)
+        return line;
+    EditorState *s = const_cast<EditorState *>(st);
+    EnsureWrap(hwnd, s);
+    if (s->wrapPrefix.empty())
+        return line;
+    const int n = static_cast<int>(s->wrapPrefix.size()) - 1;
+    if (line < 0)
+        return 0;
+    if (line > n)
+        line = n;
+    return s->wrapPrefix[static_cast<size_t>(line)];
 }
 
 // 视觉行 -> 逻辑行
@@ -1337,6 +1364,8 @@ static void DoInsert(HWND hwnd, EditorState *st, size_t start, size_t end, const
     const int fcBefore = st->wrap ? FitChars(hwnd, st) : 0;
     const bool wrapWasClean = st->wrap && !st->wrapDirty && st->wrapFC == fcBefore &&
                               static_cast<int>(st->wrapRows.size()) == LineCount(st);
+    const int rowsBefore = TotalRows(hwnd, st); // 先把折行表弄干净，算得才准
+    const int topBefore = st->topRow;
 
     LineSpliceInfo splice = SpliceLineIndex(st, start, end, repl);
     st->text.replace(start, end - start, repl);
@@ -1377,7 +1406,43 @@ static void DoInsert(HWND hwnd, EditorState *st, size_t start, size_t end, const
     SetTimer(hwnd, 3, 260, nullptr);
     ResetCaretBlink(hwnd, st);
     NotifyChange(hwnd);
-    InvalidateRect(hwnd, nullptr, FALSE);
+
+    // 只失效被改到的那几行：整窗失效会让每次按键都重排整屏文字（一屏
+    // 三十行就是三十次排版 + 上千次字形输出）。结构变化（行数/折行数变了）
+    // 或者视图跟着滚动了，才退回整窗重画。
+    const int rowsAfter = TotalRows(hwnd, st);
+    const int lh = (std::max)(1, st->lineH);
+    bool full = (rowsAfter != rowsBefore) || (st->topRow != topBefore);
+    int rowA = RowOfLine(hwnd, st, changedLine);
+    int rowB = rowsAfter;
+    if (!full)
+    {
+        rowB = RowOfLine(hwnd, st, changedLine + static_cast<int>(splice.newLines));
+        if (rowB <= rowA)
+            rowB = rowA + 1;
+        if (rowB > rowsAfter)
+            rowB = rowsAfter;
+    }
+    if (full)
+    {
+        InvalidateRect(hwnd, nullptr, FALSE);
+    }
+    else
+    {
+        const int vis = VisibleRows(hwnd, st);
+        int a = rowA;
+        int b = rowB;
+        if (a < st->topRow)
+            a = st->topRow; // 改动完全在可视区上方：行数没变，屏幕不用动
+        if (b > st->topRow + vis)
+            b = st->topRow + vis;
+        if (b > a)
+        {
+            RECT part = {0, (a - st->topRow) * lh, ClientWidth(hwnd),
+                         (b - st->topRow) * lh};
+            InvalidateRect(hwnd, &part, FALSE);
+        }
+    }
 }
 
 static void DeleteSelection(HWND hwnd, EditorState *st)
@@ -1898,41 +1963,13 @@ static void DoCopy(HWND hwnd, const EditorState *st)
     std::wstring sel = SelectionText(st);
     if (sel.empty())
         return;
-    if (!OpenClipboard(hwnd))
-        return;
-    EmptyClipboard();
-    size_t bytes = (sel.size() + 1) * sizeof(wchar_t);
-    HGLOBAL h = GlobalAlloc(GMEM_MOVEABLE, bytes);
-    if (h)
-    {
-        void *p = GlobalLock(h);
-        memcpy(p, sel.c_str(), bytes);
-        GlobalUnlock(h);
-        SetClipboardData(CF_UNICODETEXT, h);
-    }
-    CloseClipboard();
+    clip::WriteText(hwnd, sel);
 }
 
 static void DoPaste(HWND hwnd, EditorState *st)
 {
-    if (!OpenClipboard(hwnd))
-        return;
     std::wstring s;
-    if (IsClipboardFormatAvailable(CF_UNICODETEXT))
-    {
-        HANDLE h = GetClipboardData(CF_UNICODETEXT);
-        if (h)
-        {
-            const wchar_t *p = static_cast<const wchar_t *>(GlobalLock(h));
-            if (p)
-            {
-                s = p;
-                GlobalUnlock(h);
-            }
-        }
-    }
-    CloseClipboard();
-    if (s.empty())
+    if (!clip::ReadText(hwnd, s))
         return;
     size_t a = st->hasSel ? (std::min)(st->anchor, st->caret) : st->caret;
     size_t b = st->hasSel ? (std::max)(st->anchor, st->caret) : st->caret;
@@ -2010,8 +2047,20 @@ static void BuildCandidates(EditorState *st)
                 st->candidates.push_back({*p, L"L"});
     }
     // 4. Any other identifier in the document (>=2 chars) -> user variable guess.
-    size_t i = 0;
-    const size_t n = st->text.size();
+    //    大文件不再整篇扫：整篇扫一遍 2 MB 的文本要 100 ms 上下，停手 60 ms
+    //    后弹一次补全就卡一下，比补全本身还慢。这里改成只扫光标附近的一段
+    //    （局部变量基本都在附近），并给标识符总数封顶。
+    const size_t kWindow = 256u * 1024u;
+    size_t from = 0;
+    size_t to = st->text.size();
+    if (to > kWindow * 2)
+    {
+        from = (st->caret > kWindow) ? st->caret - kWindow : 0;
+        to = (std::min)(st->text.size(), from + kWindow * 2);
+    }
+    size_t i = from;
+    const size_t n = to;
+    int found = 0;
     while (i < n)
     {
         if (IsIdentifierStart(st->text[i]))
@@ -2023,7 +2072,11 @@ static void BuildCandidates(EditorState *st)
             {
                 std::wstring w = st->text.substr(i, j - i);
                 if (seen.insert(w).second)
+                {
                     st->candidates.push_back({w, L"uV"});
+                    if (++found > 4000)
+                        break;
+                }
             }
             i = j;
         }
@@ -2975,6 +3028,75 @@ void CE_MoveLines(HWND hwnd, int dir)
         const std::wstring nextText = st->text.substr(b, nextEnd - b);
         ReplaceLines(hwnd, st, a, nextEnd, nextText + block, true);
     }
+}
+
+// 复制当前行（或选中行）到下面，Ctrl+D。无选中时连行尾一起复制，光标留在
+// 原来那一行，这样连按几次是"往下复制"而不是越跑越远。
+void CE_DuplicateLines(HWND hwnd)
+{
+    EditorState *st = GetState(hwnd);
+    if (!st)
+        return;
+    int l1, l2;
+    size_t a, b;
+    SelLineRange(st, l1, l2, a, b);
+    const std::wstring block = st->text.substr(a, b - a);
+    std::wstring ins = block;
+    // 选区在文件末尾且没有换行结尾时，补一个换行再复制，避免两行黏在一起
+    if (!ins.empty() && ins.back() != L'\n')
+        ins += DocEol(st);
+    const size_t caretBefore = st->caret;
+    const size_t anchorBefore = st->anchor;
+    DoInsert(hwnd, st, b, b, ins);
+    st->anchor = anchorBefore;
+    st->caret = caretBefore;
+    st->hasSel = (anchorBefore != caretBefore);
+    EnsureCaretVisible(hwnd, st);
+    NotifySelChange(hwnd);
+    InvalidateRect(hwnd, nullptr, FALSE);
+}
+
+// 删除当前行（或选中行），Ctrl+Shift+K。
+void CE_DeleteLines(HWND hwnd)
+{
+    EditorState *st = GetState(hwnd);
+    if (!st)
+        return;
+    int l1, l2;
+    size_t a, b;
+    SelLineRange(st, l1, l2, a, b);
+    size_t delA = a, delB = b;
+    if (delB > delA && st->text[delB - 1] != L'\n' && delA > 0)
+    {
+        // 最后一行没有行尾：连着它前面那个换行一起删，不然会留下空行
+        delA -= 1;
+        if (delA > 0 && st->text[delA - 1] == L'\r')
+            --delA;
+    }
+    DoInsert(hwnd, st, delA, delB, L"");
+    st->caret = delA;
+    st->anchor = delA;
+    st->hasSel = false;
+    EnsureCaretVisible(hwnd, st);
+    NotifySelChange(hwnd);
+    InvalidateRect(hwnd, nullptr, FALSE);
+}
+
+// 选中当前行（含行尾），Ctrl+L。
+void CE_SelectLines(HWND hwnd)
+{
+    EditorState *st = GetState(hwnd);
+    if (!st)
+        return;
+    int l1, l2;
+    size_t a, b;
+    SelLineRange(st, l1, l2, a, b);
+    st->anchor = a;
+    st->caret = b;
+    st->hasSel = (a != b);
+    EnsureCaretVisible(hwnd, st);
+    NotifySelChange(hwnd);
+    InvalidateRect(hwnd, nullptr, FALSE);
 }
 
 void CE_SortLines(HWND hwnd)
@@ -4477,6 +4599,10 @@ LRESULT CALLBACK CodeEditorWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
         if (ctrl && vk == 'X') { DoCut(hwnd, st); return 0; }
         if (ctrl && vk == 'V') { DoPaste(hwnd, st); return 0; }
         if (ctrl && vk == 'A') { CE_SelectAll(hwnd); return 0; }
+        // 行操作三连（VSCode / Sublime 同款）：Ctrl+D 复制行、Ctrl+Shift+K 删除行、Ctrl+L 选中行
+        if (ctrl && !shift && vk == 'D') { CE_DuplicateLines(hwnd); return 0; }
+        if (ctrl && shift && vk == 'K') { CE_DeleteLines(hwnd); return 0; }
+        if (ctrl && !shift && vk == 'L') { CE_SelectLines(hwnd); return 0; }
         if (!st->extraCursors.empty())
         {
             if (vk == VK_ESCAPE) { CE_ClearExtraCursors(hwnd); return 0; }

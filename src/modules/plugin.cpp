@@ -132,7 +132,7 @@ extern "C" __declspec(dllexport) int QNP_ApiVersion()
 
 extern "C" __declspec(dllexport) const wchar_t *QNP_HostVersion()
 {
-    return L"4.19.1";
+    return L"4.20.0";
 }
 
 // 通用取址：插件按名字取任意宿主导出（4.19.0 起 250 个扩展接口都用这条通道）。

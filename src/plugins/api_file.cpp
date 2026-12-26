@@ -1,6 +1,7 @@
 // 插件 API —— 方向二：文件操作（50 个）
 // QNP_File*：读写、编码、路径、哈希、INI、剪贴板、对话框、目录轮询监控。
 #include "file.h"
+#include "core/clip.h"
 #include "core/storage.h"
 #include "core/types.h"
 #include "core/globals.h"
@@ -113,38 +114,14 @@ unsigned Crc32(const BYTE *p, size_t n)
 std::wstring ClipTextRead()
 {
     std::wstring s;
-    if (!OpenClipboard(nullptr))
+    if (!clip::ReadText(nullptr, s))
         return s;
-    if (HANDLE h = GetClipboardData(CF_UNICODETEXT))
-    {
-        const wchar_t *p = static_cast<const wchar_t *>(GlobalLock(h));
-        if (p)
-        {
-            s = p;
-            GlobalUnlock(h);
-        }
-    }
-    CloseClipboard();
     return s;
 }
 
 bool ClipTextWrite(const std::wstring &s)
 {
-    if (!OpenClipboard(nullptr))
-        return false;
-    EmptyClipboard();
-    const HGLOBAL h = GlobalAlloc(GMEM_MOVEABLE, (s.size() + 1) * sizeof(wchar_t));
-    if (!h)
-    {
-        CloseClipboard();
-        return false;
-    }
-    void *p = GlobalLock(h);
-    memcpy(p, s.c_str(), (s.size() + 1) * sizeof(wchar_t));
-    GlobalUnlock(h);
-    SetClipboardData(CF_UNICODETEXT, h);
-    CloseClipboard();
-    return true;
+    return clip::WriteText(nullptr, s);
 }
 
 std::vector<std::wstring> SplitLines(const wchar_t *s)

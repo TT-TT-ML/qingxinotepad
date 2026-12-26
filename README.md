@@ -1,4 +1,4 @@
-# 晴溪notepad · Qingxi Notepad 4.6.0.202612_a
+# 晴溪notepad · Qingxi Notepad 4.20.0.202612_f
 
 轻量、原生的 Windows 文本 / 代码编辑器，用 C++17 + Win32 API 手写，**界面全部自绘**，不依赖 RichEdit / Qt / .NET，单文件 exe 无第三方运行时。
 
@@ -10,19 +10,19 @@ A lightweight native Windows text & code editor written in C++17 with the Win32 
 
 | 渠道 | 地址 |
 | --- | --- |
-| 官方下载中心 | <https://ttqx.cc.cd/d/> → 「晴溪notepad文本编辑器 / 4.6.0.202612_a」 |
-| 安装版直链 | <https://ttqx.cc.cd/d/get/%E6%99%B4%E6%BA%AAnotepad%E6%96%87%E6%9C%AC%E7%BC%96%E8%BE%91%E5%99%A8/4.6.0.202612_a/qingxinotepad_install.exe> |
-| 绿色版直链 | <https://ttqx.cc.cd/d/get/%E6%99%B4%E6%BA%AAnotepad%E6%96%87%E6%9C%AC%E7%BC%96%E8%BE%91%E5%99%A8/4.6.0.202612_a/qingxinotepad-portable-4.6.0.202612_a.zip> |
+| 官方下载中心 | <https://ttqx.cc.cd/d/> → 「晴溪notepad文本编辑器 / 4.20.0.202612_f」 |
+| 安装版直链 | <https://ttqx.cc.cd/d/get/%E6%99%B4%E6%BA%AAnotepad%E6%96%87%E6%9C%AC%E7%BC%96%E8%BE%91%E5%99%A8/4.20.0.202612_f/qingxinotepad_install.exe> |
+| 绿色版直链 | <https://ttqx.cc.cd/d/get/%E6%99%B4%E6%BA%AAnotepad%E6%96%87%E6%9C%AC%E7%BC%96%E8%BE%91%E5%99%A8/4.20.0.202612_f/qingxinotepad-portable-4.20.0.202612_f.zip> |
 | 源码 | 本仓库（`main` 分支） |
 
 - **安装版**：单个 `qingxinotepad_install.exe`，安装时可选要注册的文件关联扩展名。默认装到 `%LOCALAPPDATA%\qingxinotepad`，**所有用户配置都在安装目录的 `data\settings.ini`**（更新安装不覆盖 `data`、卸载也保留 `data`）。
-- **绿色版**：`qingxinotepad-portable-4.6.0.202612_a.zip` 解压后直接运行 `qingxinotepad.exe`，配置同样写在 exe 同目录的 `data\settings.ini`，不往系统里写任何东西。
+- **绿色版**：`qingxinotepad-portable-4.20.0.202612_f.zip` 解压后直接运行 `qingxinotepad.exe`，配置同样写在 exe 同目录的 `data\settings.ini`，不往系统里写任何东西。
 
 **各平台构建（每个大版本的第一版出全平台，其余版本只出 Windows x64）**
 
 | 目标 | 文件 | 说明 |
 | --- | --- | --- |
-| Windows x64 | `qingxinotepad_install.exe` / `qingxinotepad-portable-4.6.0.202612_a.zip` | MSVC 2026，静态 CRT，Win7+，官方主推 |
+| Windows x64 | `qingxinotepad_install.exe` / `qingxinotepad-portable-4.20.0.202612_f.zip` | MSVC 2026，静态 CRT，Win7+，官方主推 |
 | Windows x86 | `qingxinotepad-portable-4.3.0.202612_a-win32-x86.zip` | MSVC 2026 32 位，老机器 |
 | Windows x64（MinGW） | `qingxinotepad-portable-4.3.0.202612_a-mingw-x64.zip` | GCC 静态构建，不依赖 VC++ 运行库 |
 | Windows on ARM64 | `qingxinotepad-portable-4.3.0.202612_a-arm64.zip` | llvm-mingw clang 交叉编译，Windows on ARM |
@@ -603,6 +603,18 @@ MIT License，见 [LICENSE](LICENSE)。
 ## Queries
 
 [x.com/forloopcodes](https://x.com/forloopcodes)
+
+### 4.20.0.202612_f
+- 性能
+  - 打字只重画受影响的那几行：以前每次按键都整窗失效、整屏重排（一屏约 30 行），现在行数/折行数不变就只失效被改的那一两行，视图滚动了才退回整窗重画。2 MB 文档实测从 48.6 ms/键降到 3.1 ms/键
+  - 补全候选表不再整篇扫文档：大文件只扫光标前后各 256 KB，标识符总量封顶。2 MB 文档实测 117.8 ms → 10 ms
+  - 剪贴板、复制粘贴的统一实现去掉重复的 GDI 全局内存分配路径
+- 新功能
+  - 编辑 → 行操作：复制行（Ctrl+D）、删除行（Ctrl+Shift+K）、选中行（Ctrl+L），菜单里可见
+  - 插件接口扩展 31 个导出：`QNP_Tab*`（标签：数量/当前/切换/关闭/刷新/路径/已修改）、`QNP_Con*`（控制台：开关/清屏/状态/运行/尺寸/行列）、`QNP_Proj*`（工程：状态/根目录/打开/对话框打开/关闭/可见性/搜索）、`QNP_App*`（宿主命令/闪烁/DPI/状态栏文本）
+- 修复
+  - 静态分析（MSVC `/analyze`）报出的一批真实缺陷：插件剪贴板接口在 `GlobalLock` 失败时崩溃、`ReadFile`/`GetWindowsDirectoryW`/`StringFromGUID2`/`CoInitializeEx` 返回值未检查、异常展开语义 `/EHsc` 缺失
+  - 剪贴板 6 份各写一份的实现合并到 `core/clip`，顺手补上失败时的 `GlobalFree`
 
 ### 4.19.1.202612_e
 - 绘制管线（对齐 Scintilla / VSCode 的做法）

@@ -1,4 +1,5 @@
 #include "advanced.h"
+#include "core/clip.h"
 
 #include <windows.h>
 #include <commctrl.h>
@@ -336,7 +337,11 @@ void MakeGuid(std::wstring &out)
         return;
     }
     wchar_t buf[64];
-    StringFromGUID2(g, buf, 64);
+    if (StringFromGUID2(g, buf, 64) <= 0)
+    {
+        out = L"00000000-0000-0000-0000-000000000000";
+        return;
+    }
     out.assign(buf + 1, wcslen(buf) - 2); // 去掉两侧的花括号，跟 VS 一样
 }
 
@@ -378,22 +383,7 @@ LRESULT CALLBACK GuidProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
         {
             wchar_t buf[128] = {};
             GetWindowTextW(st->edit, buf, 128);
-            if (OpenClipboard(hwnd))
-            {
-                EmptyClipboard();
-                const HGLOBAL h = GlobalAlloc(GMEM_MOVEABLE, (wcslen(buf) + 1) * sizeof(wchar_t));
-                if (h)
-                {
-                    void *p = GlobalLock(h);
-                    if (p)
-                    {
-                        memcpy(p, buf, (wcslen(buf) + 1) * sizeof(wchar_t));
-                        GlobalUnlock(h);
-                        SetClipboardData(CF_UNICODETEXT, h);
-                    }
-                }
-                CloseClipboard();
-            }
+            clip::WriteText(hwnd, buf);
             return 0;
         }
         if (id == IDCANCEL)

@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(qingxinotepad VERSION 4.19.1 LANGUAGES CXX)
+project(qingxinotepad VERSION 4.20.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -11,7 +11,7 @@ set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 option(LEGACY_NOTEPAD_WERROR "Treat warnings as errors" OFF)
 
 if(MSVC)
-    add_compile_options(/W4 /WX /permissive- /utf-8)
+    add_compile_options(/W4 /WX /permissive- /utf-8 /EHsc)
     # 清单由 src/notepad.rc 内嵌（RT_MANIFEST 1），关闭链接器自动生成，避免 CVT1100 资源重复
     set(CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS} /SUBSYSTEM:WINDOWS /ENTRY:wWinMainCRTStartup /MANIFEST:NO")
 else()
@@ -30,6 +30,7 @@ add_executable(qingxinotepad WIN32
     src/main.cpp
     src/core/globals.cpp
     src/core/storage.cpp
+    src/core/clip.cpp
     src/lang/lang.cpp
     src/modules/theme.cpp
     src/modules/editor.cpp
@@ -71,6 +72,7 @@ src/modules/templates.cpp
     src/plugins/api_ui.cpp
     src/plugins/api_win.cpp
     src/plugins/api_ed.cpp
+    src/plugins/api_app.cpp
     src/modules/mode.cpp
     src/modules/plugui.cpp
     src/modules/langpack.cpp

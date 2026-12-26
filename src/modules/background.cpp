@@ -61,7 +61,7 @@ static void MakeBackgroundDialogButtonsOwnerDraw(HWND hDlg)
     wchar_t cls[16] = {};
     for (HWND h = GetWindow(hDlg, GW_CHILD); h; h = GetWindow(h, GW_HWNDNEXT))
     {
-        if (GetClassNameW(h, cls, 16) > 0 && lstrcmpiW(cls, L"Button") == 0)
+        if (GetClassNameW(h, cls, 16) > 0 && _wcsicmp(cls, L"Button") == 0)
         {
             LONG_PTR style = GetWindowLongPtrW(h, GWL_STYLE);
             SetWindowLongPtrW(h, GWL_STYLE, (style & ~BS_TYPEMASK) | BS_OWNERDRAW);

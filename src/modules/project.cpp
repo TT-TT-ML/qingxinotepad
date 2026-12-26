@@ -406,7 +406,8 @@ void EnsureIcons()
     SHFILEINFOW sfi = {};
     // 用一个确定存在的目录取文件夹图标，再用一个文本文件取通用文件图标
     wchar_t sys[MAX_PATH] = {};
-    GetWindowsDirectoryW(sys, MAX_PATH);
+    if (!GetWindowsDirectoryW(sys, MAX_PATH))
+        wcscpy_s(sys, L"C:\\Windows");
     if (SHGetFileInfoW(sys, FILE_ATTRIBUTE_DIRECTORY, &sfi, sizeof(sfi), SHGFI_SMALLICON | SHGFI_ICON | SHGFI_USEFILEATTRIBUTES) &&
         sfi.hIcon)
     {

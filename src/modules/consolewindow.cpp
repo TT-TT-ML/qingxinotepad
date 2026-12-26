@@ -1,4 +1,5 @@
 #include "consolewindow.h"
+#include "core/clip.h"
 #include "core/globals.h"
 #include "core/types.h"
 #include "core/storage.h"
@@ -1231,46 +1232,15 @@ namespace
 
     void SetClipboardText(const std::wstring &text)
     {
-        if (text.empty() || !OpenClipboard(g_con.hwnd))
+        if (text.empty())
             return;
-        EmptyClipboard();
-        const size_t bytes = (text.size() + 1) * sizeof(wchar_t);
-        HGLOBAL mem = GlobalAlloc(GMEM_MOVEABLE, bytes);
-        if (mem)
-        {
-            void *dst = GlobalLock(mem);
-            if (dst)
-            {
-                memcpy(dst, text.c_str(), bytes);
-                GlobalUnlock(mem);
-                if (SetClipboardData(CF_UNICODETEXT, mem))
-                    mem = nullptr; // 交给剪贴板管理
-            }
-            if (mem)
-                GlobalFree(mem);
-        }
-        CloseClipboard();
+        clip::WriteText(g_con.hwnd, text);
     }
 
     std::wstring ClipboardText()
     {
         std::wstring out;
-        if (!OpenClipboard(g_con.hwnd))
-            return out;
-        if (IsClipboardFormatAvailable(CF_UNICODETEXT))
-        {
-            HANDLE h = GetClipboardData(CF_UNICODETEXT);
-            if (h)
-            {
-                const wchar_t *p = static_cast<const wchar_t *>(GlobalLock(h));
-                if (p)
-                {
-                    out = p;
-                    GlobalUnlock(h);
-                }
-            }
-        }
-        CloseClipboard();
+        clip::ReadText(g_con.hwnd, out);
         return out;
     }
 

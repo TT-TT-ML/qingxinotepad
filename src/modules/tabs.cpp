@@ -454,6 +454,20 @@ void TabsAddDocument(const std::wstring &path, std::wstring text,
     }
 }
 
+std::wstring TabsPathOf(int index)
+{
+    if (index < 0 || index >= static_cast<int>(g_tabs.size()))
+        return std::wstring();
+    return g_tabs[static_cast<size_t>(index)].path;
+}
+
+bool TabsModified(int index)
+{
+    if (index < 0 || index >= static_cast<int>(g_tabs.size()))
+        return false;
+    return g_tabs[static_cast<size_t>(index)].modified;
+}
+
 bool TabsFindPath(const std::wstring &path, int &index)
 {
     for (size_t i = 0; i < g_tabs.size(); ++i)

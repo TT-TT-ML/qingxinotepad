@@ -120,3 +120,26 @@ auto EdTextLen = reinterpret_cast<int (*)()>(Proc("QNP_EdTextLen"));
 - 文档属性：`EdGetWordWrap / EdSetWordWrap / EdGetModified / EdSetModified / EdSetLanguage / EdSetFontSize / EdRefresh`
 
 所有位置/长度都是 UTF-16 字符下标（与编辑器内部一致），不是字节偏移。
+
+## 4.20.0 新增：宿主集成 31 个接口
+
+插件照旧用 `Proc("名字")` 或 `qnp_api.h` 的模板取地址，不需要重编译宿主结构体。
+
+### 6. 标签页 `QNP_Tab*`（7）
+
+`TabCount / TabActive / TabSwitch(idx) / TabClose(idx) / TabRefresh / TabPath(idx, buf, cap) / TabIsModified(idx)`
+
+`TabPath` 往缓冲区写当前路径，返回写入长度（0 表示未命名文档）；`TabClose` 关掉指定标签，`TabSwitch` 切到指定标签。
+
+### 7. 控制台 `QNP_Con*`（10）
+
+`ConOpen / ConClose / ConClear / ConIsOpen / ConRun(cmd) / ConRunIn(dir, cmd) / ConRunExe(exe, args) / ConSetSize(cols, rows) / ConRows / ConCols`
+
+### 8. 工程 `QNP_Proj*`（8）
+
+`ProjIsOpen / ProjRoot(buf, cap) / ProjOpen(path) / ProjOpenDialog / ProjClose / ProjVisible / ProjSetVisible(show) / ProjSearch(text)`
+
+### 9. 宿主命令 `QNP_App*`（4）
+
+`AppRunCommand(cmdId)` 直接执行任一 `IDM_*` 菜单命令（例如 `AppRunCommand(40175)` = 复制行），`AppFlash` 让主窗口闪一下引起注意，`AppDpi` 返回当前 DPI 缩放，`AppStatusText(part, text)` 改状态栏某一段的文字。
+

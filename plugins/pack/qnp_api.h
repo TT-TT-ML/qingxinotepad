@@ -38,6 +38,8 @@ struct QnpApi
     void (*Relayout)();
     // 4.19.0：按名字取任意宿主导出（250 个扩展接口 QNP_Lang* / QNP_File* /
     // QNP_Ui* / QNP_Win* / QNP_Ed* 都从这里拿）
+    // 4.20.0：另加宿主集成四组 QNP_Tab*（标签）/ QNP_Con*（控制台）/
+    // QNP_Proj*（工程）/ QNP_App*（宿主命令、DPI、状态栏），同样走 Proc。
     void *(*Proc)(const char *);
 };
 

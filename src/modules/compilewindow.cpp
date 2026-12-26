@@ -7,6 +7,7 @@
 */
 
 #include "compilewindow.h"
+#include "core/clip.h"
 #include "theme.h"
 #include <windows.h>
 #include <string>
@@ -125,22 +126,7 @@ void ClassifyOutput(CompileWinState *st, const std::wstring &text)
 
 void CopyToClipboard(const std::wstring &text)
 {
-    if (!OpenClipboard(nullptr))
-        return;
-    EmptyClipboard();
-    const size_t bytes = (text.size() + 1) * sizeof(wchar_t);
-    HGLOBAL mem = GlobalAlloc(GMEM_MOVEABLE, bytes);
-    if (mem)
-    {
-        void *p = GlobalLock(mem);
-        if (p)
-        {
-            memcpy(p, text.c_str(), bytes);
-            GlobalUnlock(mem);
-            SetClipboardData(CF_UNICODETEXT, mem);
-        }
-    }
-    CloseClipboard();
+    clip::WriteText(nullptr, text);
 }
 
 void SetFont(HWND child, HFONT font)

@@ -73,6 +73,9 @@ void CE_ChangeCase(HWND hwnd, bool upper);
 // --- 行级编辑 / 大纲 / 多光标 -------------------------------------------
 void CE_IndentLines(HWND hwnd, int delta);      // +4 / -4 空格
 void CE_MoveLines(HWND hwnd, int dir);          // -1 上移, +1 下移
+void CE_DuplicateLines(HWND hwnd);              // Ctrl+D：当前行/选中行复制一份
+void CE_DeleteLines(HWND hwnd);                 // Ctrl+Shift+K：删除当前行/选中行
+void CE_SelectLines(HWND hwnd);                 // Ctrl+L：选中当前行/选中行
 void CE_SortLines(HWND hwnd);
 void CE_JoinLines(HWND hwnd);
 void CE_TrimTrailing(HWND hwnd);

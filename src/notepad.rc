@@ -65,6 +65,10 @@ BEGIN
             MENUITEM "&Sort Lines", IDM_EDIT_ADV_SORT
             MENUITEM "&Join Lines", IDM_EDIT_ADV_JOIN
             MENUITEM SEPARATOR
+            MENUITEM "&Duplicate Line\tCtrl+D", IDM_EDIT_ADV_DUPLINE
+            MENUITEM "De&lete Line\tCtrl+Shift+K", IDM_EDIT_ADV_DELLINE
+            MENUITEM "Select &Line\tCtrl+L", IDM_EDIT_ADV_SELLINE
+            MENUITEM SEPARATOR
             MENUITEM "&Increase Indent\tTab", IDM_EDIT_ADV_INDENT_INC
             MENUITEM "&Decrease Indent\tShift+Tab", IDM_EDIT_ADV_INDENT_DEC
             MENUITEM "Toggle &Block Comment\tCtrl+Shift+/", IDM_EDIT_ADV_TOGGLEBLOCK
@@ -317,8 +321,8 @@ END
 1 24 "notepad.manifest"
 
 VS_VERSION_INFO VERSIONINFO
- FILEVERSION 4,19,1,0
- PRODUCTVERSION 4,19,1,0
+ FILEVERSION 4,20,0,0
+ PRODUCTVERSION 4,20,0,0
  FILEFLAGSMASK 0x3fL
  FILEFLAGS 0x0L
  FILEOS 0x40004L
@@ -331,12 +335,12 @@ BEGIN
         BEGIN
             VALUE "CompanyName", "Qingxi Notepad"
             VALUE "FileDescription", "Qingxi Notepad"
-            VALUE "FileVersion", "4.19.1.202612_e"
+            VALUE "FileVersion", "4.20.0.202612_f"
             VALUE "InternalName", "qingxinotepad"
             VALUE "LegalCopyright", "Qingxi Notepad"
             VALUE "OriginalFilename", "qingxinotepad.exe"
             VALUE "ProductName", "Qingxi Notepad"
-            VALUE "ProductVersion", "4.19.1.202612_e"
+            VALUE "ProductVersion", "4.20.0.202612_f"
         END
     END
     BLOCK "VarFileInfo"

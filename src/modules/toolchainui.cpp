@@ -1095,7 +1095,8 @@ void ShowToolchainWindow(HWND owner)
         SetForegroundWindow(g_tcDlg);
         return;
     }
-    CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+    // 已在别的线程以其它模式初始化过时 RPC_E_CHANGED_MODE 也算可用，忽略即可
+    (void)CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
 
     WNDCLASSEXW wc = {};
     wc.cbSize = sizeof(wc);

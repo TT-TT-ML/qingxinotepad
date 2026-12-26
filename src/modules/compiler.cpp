@@ -701,8 +701,8 @@ static DWORD WINAPI CompileWorker(LPVOID param)
             sz = 32u * 1024u * 1024u;
         data.resize(sz);
         DWORD rd = 0;
-        if (sz > 0)
-            ReadFile(hIn, data.data(), sz, &rd, nullptr);
+        if (sz > 0 && !ReadFile(hIn, data.data(), sz, &rd, nullptr))
+            rd = 0;
         data.resize(rd);
         CloseHandle(hIn);
     }

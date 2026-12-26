@@ -1025,7 +1025,8 @@ static std::wstring LogTail(const std::wstring &logPath, size_t maxChars = 320)
     SetFilePointerEx(h, from, nullptr, FILE_BEGIN);
     std::string data(static_cast<size_t>(want), '\0');
     DWORD got = 0;
-    ReadFile(h, data.data(), static_cast<DWORD>(data.size()), &got, nullptr);
+    if (!data.empty() && !ReadFile(h, data.data(), static_cast<DWORD>(data.size()), &got, nullptr))
+        got = 0;
     CloseHandle(h);
     data.resize(got);
     std::wstring t = Utf8ToWide(data);

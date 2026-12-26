@@ -27,6 +27,8 @@ void TabsSwitchTo(int index);
 void TabsAddDocument(const std::wstring &path, std::wstring text,
                      Encoding enc, LineEnding le, bool modified, bool activate);
 bool TabsFindPath(const std::wstring &path, int &index);
+std::wstring TabsPathOf(int index);   // 未命名/越界时返回空串
+bool TabsModified(int index);
 void TabsClose(int index);
 void TabsMarkActiveModified();
 void TabsNotifySaved();                // after a successful save: refresh path/name + dot

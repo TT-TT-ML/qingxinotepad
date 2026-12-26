@@ -191,7 +191,8 @@ bool RunPrompt(HWND owner, const wchar_t *title, const wchar_t *prompt, const wc
                          0, 0, SWP_NOSIZE | SWP_NOZORDER);
     }
     SetFocus(edit);
-    EnableWindow(owner, FALSE);
+    if (owner)
+        EnableWindow(owner, FALSE); // 模态循环里禁用宿主窗口
 
     MSG msg = {};
     while (GetMessageW(&msg, nullptr, 0, 0))
@@ -206,7 +207,8 @@ bool RunPrompt(HWND owner, const wchar_t *title, const wchar_t *prompt, const wc
         if (!IsWindow(h))
             break;
     }
-    EnableWindow(owner, TRUE);
+    if (owner)
+        EnableWindow(owner, TRUE);
     if (owner)
         SetForegroundWindow(owner);
     if (ps.ok)
