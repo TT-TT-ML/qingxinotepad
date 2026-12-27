@@ -724,16 +724,27 @@ bool LibExtractArchive(const std::wstring &archive, const std::wstring &destDir,
         return false;
     }
 
-    wchar_t win[MAX_PATH] = {};
-    if (!GetWindowsDirectoryW(win, MAX_PATH))
+    // tar 也按「程序目录自带的优先，系统再兜底」找：Win7 / 8 和精简系统里
+    // 没有 %SystemRoot%\System32\tar.exe，带一份 tools\tar.exe 就能解压。
+    std::wstring tar;
     {
-        err = L"取不到系统目录，无法调用 tar.exe";
-        return false;
+        const std::wstring own = std::wstring(StorageExeDir()) + L"\\tools\\tar.exe";
+        if (FileExists(own))
+            tar = own;
+        else
+        {
+            wchar_t win[MAX_PATH] = {};
+            if (!GetWindowsDirectoryW(win, MAX_PATH))
+            {
+                err = L"取不到系统目录，无法找到 tar.exe";
+                return false;
+            }
+            tar = std::wstring(win) + L"\\System32\\tar.exe";
+        }
     }
-    const std::wstring tar = std::wstring(win) + L"\\System32\\tar.exe";
     if (!FileExists(tar))
     {
-        err = L"系统里没有 tar.exe（Windows 10 1803 以前没有自带），无法解压。";
+        err = L"找不到 tar.exe（Windows 10 1803 以前没有自带）。放进程序目录的 tools\\tar.exe 就能解压。";
         return false;
     }
 

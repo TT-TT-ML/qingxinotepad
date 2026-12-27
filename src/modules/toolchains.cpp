@@ -845,8 +845,14 @@ static bool RunProcess(const std::wstring &cmd, const std::wstring &workDir, DWO
     return wait != WAIT_TIMEOUT && code == 0;
 }
 
+// 外部小工具（tar / curl）的定位：先看程序目录下自带的 tools\ 副本，再退回
+// 系统 System32。自带的优先，保证在没装这些工具的精简系统上也能用。
 static std::wstring SystemTool(const wchar_t *name)
 {
+    // 程序自己的 tools\ 优先（发布包里带的副本），不再依赖系统有没有
+    const std::wstring own = Join(Join(StorageExeDir(), L"tools"), name);
+    if (FileExists(own))
+        return own;
     wchar_t windir[MAX_PATH] = {};
     if (GetWindowsDirectoryW(windir, MAX_PATH) == 0)
         return std::wstring(name);
@@ -1674,75 +1680,6 @@ static std::wstring MbText(unsigned long long bytes)
     return std::to_wstring(bytes / (1024 * 1024)) + L" MB";
 }
 
-// 跑一条 curl 命令并抓回它的 stdout（测速、读 Content-Length 用）。
-static bool RunCurlCapture(const std::wstring &args, std::string &out, DWORD timeoutMs)
-{
-    out.clear();
-    const std::wstring curl = SystemTool(L"curl.exe");
-    if (curl.empty())
-        return false;
-    const std::wstring cmd = L"\"" + curl + L"\" " + args;
-    SECURITY_ATTRIBUTES sa = {};
-    sa.nLength = sizeof(sa);
-    sa.bInheritHandle = TRUE;
-    HANDLE rd = nullptr;
-    HANDLE wr = nullptr;
-    if (!CreatePipe(&rd, &wr, &sa, 64 * 1024))
-        return false;
-    SetHandleInformation(rd, HANDLE_FLAG_INHERIT, 0);
-    STARTUPINFOW si = {};
-    si.cb = sizeof(si);
-    si.dwFlags = STARTF_USESTDHANDLES | STARTF_USESHOWWINDOW;
-    si.wShowWindow = SW_HIDE;
-    si.hStdOutput = wr;
-    si.hStdError = wr;
-    si.hStdInput = GetStdHandle(STD_INPUT_HANDLE);
-    PROCESS_INFORMATION pi = {};
-    std::vector<wchar_t> buf(cmd.begin(), cmd.end());
-    buf.push_back(L'\0');
-    if (!CreateProcessW(nullptr, buf.data(), nullptr, nullptr, TRUE, CREATE_NO_WINDOW, nullptr, nullptr,
-                        &si, &pi))
-    {
-        CloseHandle(rd);
-        CloseHandle(wr);
-        return false;
-    }
-    CloseHandle(wr);
-    const ULONGLONG start = GetTickCount64();
-    char tmp[4096];
-    for (;;)
-    {
-        // 超时判断放在最前：进程持续刷输出时 continue 会跳过原来的判断，永远不超时
-        if (GetTickCount64() - start > timeoutMs)
-        {
-            TerminateProcess(pi.hProcess, 1);
-            break;
-        }
-        DWORD avail = 0;
-        if (PeekNamedPipe(rd, nullptr, 0, nullptr, &avail, nullptr) && avail > 0)
-        {
-            DWORD gotBytes = 0;
-            if (!ReadFile(rd, tmp, sizeof(tmp), &gotBytes, nullptr) || gotBytes == 0)
-                break;
-            out.append(tmp, gotBytes);
-            continue;
-        }
-        if (WaitForSingleObject(pi.hProcess, 60) != WAIT_TIMEOUT)
-        {
-            DWORD gotBytes = 0;
-            while (ReadFile(rd, tmp, sizeof(tmp), &gotBytes, nullptr) && gotBytes > 0)
-                out.append(tmp, gotBytes);
-            break;
-        }
-    }
-    CloseHandle(rd);
-    DWORD code = 1;
-    GetExitCodeProcess(pi.hProcess, &code);
-    CloseHandle(pi.hThread);
-    CloseHandle(pi.hProcess);
-    return code == 0;
-}
-
 static bool StartsWithW(const std::wstring &s, const wchar_t *prefix)
 {
     const size_t n = wcslen(prefix);
@@ -1815,103 +1752,66 @@ static std::vector<std::wstring> MirrorCandidates(const std::wstring &url)
 }
 
 // 拉 512KB 看看这条镜像通不通、多快；不通返回 0。
+// 以前是 fork 一条 curl.exe 测速，精简系统/老系统没有 curl.exe，测速就全 0，
+// 于是所有镜像都被判成不可用。这里直接用程序内置的 WinHTTP。
 static double ProbeMirrorSpeed(const std::wstring &url)
 {
-    std::string out;
-    const bool ok = RunCurlCapture(L"-sL --fail --max-time 7 --connect-timeout 5 --max-filesize 8388608 "
-                                   L"-r 0-524287 -o NUL -w \"%{http_code} %{speed_download}\" \"" +
-                                       url + L"\"",
-                                   out, 11000);
-    if (!ok || out.empty())
-        return 0;
-    int code = 0;
-    double speed = 0;
-    if (sscanf_s(out.c_str(), "%d %lf", &code, &speed) != 2)
-        return 0;
-    if (code != 200 && code != 206)
+    int status = 0;
+    const double speed = NetProbeSpeed(url, status, 512u * 1024u, 7000);
+    if (status != 200 && status != 206)
         return 0;
     return speed > 0 ? speed : 0;
 }
 
-// 总长度：跟随重定向读最后一组响应头里的 Content-Length。
+// 总长度：跟随重定向后的 Content-Length。
 static unsigned long long ProbeContentLength(const std::wstring &url)
 {
-    std::string out;
-    RunCurlCapture(L"-sIL --max-time 20 --connect-timeout 8 -o NUL -D - \"" + url + L"\"", out, 25000);
-    // 头字段大小写不固定，统一转小写再找
-    for (char &c : out)
-        if (c >= 'A' && c <= 'Z')
-            c = static_cast<char>(c - 'A' + 'a');
-    unsigned long long len = 0;
-    size_t pos = 0;
-    while ((pos = out.find("content-length:", pos)) != std::string::npos)
-    {
-        pos += 15;
-        while (pos < out.size() && (out[pos] == ' ' || out[pos] == '\t'))
-            ++pos;
-        unsigned long long v = 0;
-        size_t digits = 0;
-        while (pos < out.size() && out[pos] >= '0' && out[pos] <= '9')
-        {
-            v = v * 10 + static_cast<unsigned long long>(out[pos] - '0');
-            ++pos;
-            ++digits;
-        }
-        if (digits > 0 && v > 0)
-            len = v;
-    }
-    return len;
+    return NetContentLength(url, 20000);
 }
 
-// 从一个镜像下载，边下边按落地文件大小报百分比（total 未知时传 -1）。
+// 从一个镜像下载，边下边按已收字节报百分比（total 未知时只报大小）。
+// 同样不再 fork curl.exe：内置 WinHTTP 直接写文件，进度是真实回调而不是轮询文件大小。
+struct MirrorDlCtx
+{
+    ToolchainProgressFn fn = nullptr;
+    void *ctx = nullptr;
+    unsigned long long total = 0;
+    int lastPercent = -2;
+    std::wstring lastStage;
+};
+
+static void MirrorDlProgress(void *ctx, unsigned long long got, unsigned long long total)
+{
+    MirrorDlCtx *c = static_cast<MirrorDlCtx *>(ctx);
+    if (!c)
+        return;
+    const unsigned long long t = total ? total : c->total;
+    int percent = -1;
+    std::wstring stage = L"下载中… " + MbText(got);
+    if (t > 0)
+    {
+        percent = static_cast<int>(8 + (got * 82) / t);
+        percent = (percent < 8) ? 8 : (percent > 90) ? 90 : percent;
+        stage += L" / " + MbText(t);
+    }
+    if (percent != c->lastPercent || stage != c->lastStage)
+    {
+        c->lastPercent = percent;
+        c->lastStage = stage;
+        Report(c->fn, c->ctx, percent, stage);
+    }
+}
+
 static bool DownloadFromMirror(const std::wstring &url, const std::wstring &path,
                                unsigned long long total, ToolchainProgressFn progress, void *ctx)
 {
-    const std::wstring curl = SystemTool(L"curl.exe");
-    if (!FileExists(curl))
-        return false;
-    const std::wstring cmd = L"\"" + curl + L"\" -L --fail --retry 2 --retry-delay 2 "
-                             L"--connect-timeout 20 --speed-limit 2048 --speed-time 60 -o \"" +
-                             path + L"\" \"" + url + L"\"";
-    STARTUPINFOW si = {};
-    si.cb = sizeof(si);
-    si.dwFlags = STARTF_USESHOWWINDOW;
-    si.wShowWindow = SW_HIDE;
-    PROCESS_INFORMATION pi = {};
-    std::vector<wchar_t> buf(cmd.begin(), cmd.end());
-    buf.push_back(L'\0');
-    if (!CreateProcessW(nullptr, buf.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, nullptr,
-                        &si, &pi))
-        return false;
-
-    std::wstring lastStage;
-    int lastPercent = -2;
-    for (;;)
-    {
-        const DWORD w = WaitForSingleObject(pi.hProcess, 350);
-        const unsigned long long got = FileSizeBytes(path);
-        int percent = -1;
-        std::wstring stage = L"下载中… " + MbText(got);
-        if (total > 0)
-        {
-            percent = static_cast<int>(8 + (got * 82) / total);
-            percent = (percent < 8) ? 8 : (percent > 90) ? 90 : percent;
-            stage += L" / " + MbText(total);
-        }
-        if (percent != lastPercent || stage != lastStage)
-        {
-            lastPercent = percent;
-            lastStage = stage;
-            Report(progress, ctx, percent, stage);
-        }
-        if (w != WAIT_TIMEOUT)
-            break;
-    }
-    DWORD code = 1;
-    GetExitCodeProcess(pi.hProcess, &code);
-    CloseHandle(pi.hThread);
-    CloseHandle(pi.hProcess);
-    return code == 0 && FileSizeBytes(path) > 0;
+    MirrorDlCtx c;
+    c.fn = progress;
+    c.ctx = ctx;
+    c.total = total;
+    std::wstring err;
+    const bool ok = NetDownloadFile(url, path, err, MirrorDlProgress, &c, 0);
+    return ok && FileSizeBytes(path) > 0;
 }
 
 static void Report(ToolchainProgressFn fn, void *ctx, int percent, const std::wstring &stage)

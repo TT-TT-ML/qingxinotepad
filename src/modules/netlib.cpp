@@ -310,6 +310,147 @@ long NetLatency(const std::wstring &url, DWORD timeoutMs)
     return ms;
 }
 
+// 拉前 probeBytes 字节量一下这条镜像有多快。Range 不生效时（服务器回 200 全量）
+// 也只读这么多就断开，不会把整个包拉下来。
+double NetProbeSpeed(const std::wstring &url, int &status, DWORD probeBytes, DWORD timeoutMs)
+{
+    status = 0;
+    UrlParts p;
+    if (!CrackUrl(url, p))
+        return 0;
+    HINTERNET session = OpenSession(timeoutMs + 3000);
+    if (!session)
+        return 0;
+
+    HINTERNET conn = WinHttpConnect(session, p.host.c_str(), p.port, 0);
+    if (!conn)
+    {
+        WinHttpCloseHandle(session);
+        return 0;
+    }
+    HINTERNET req = WinHttpOpenRequest(conn, L"GET", p.path.c_str(), nullptr, WINHTTP_NO_REFERER, nullptr,
+                                       p.https ? WINHTTP_FLAG_SECURE : 0);
+    if (!req)
+    {
+        WinHttpCloseHandle(conn);
+        WinHttpCloseHandle(session);
+        return 0;
+    }
+    DWORD redirects = 10;
+    WinHttpSetOption(req, WINHTTP_OPTION_REDIRECT_POLICY, &redirects, sizeof(redirects));
+    WinHttpSetTimeouts(req, 5000, 5000, timeoutMs, timeoutMs);
+    wchar_t range[64];
+    swprintf_s(range, L"Range: bytes=0-%lu\r\n", probeBytes ? probeBytes - 1 : 0);
+    WinHttpAddRequestHeaders(req, range, static_cast<DWORD>(-1),
+                             WINHTTP_ADDREQ_FLAG_ADD | WINHTTP_ADDREQ_FLAG_REPLACE);
+
+    double speed = 0;
+    if (WinHttpSendRequest(req, WINHTTP_NO_ADDITIONAL_HEADERS, 0, WINHTTP_NO_REQUEST_DATA, 0, 0, 0) &&
+        WinHttpReceiveResponse(req, nullptr))
+    {
+        DWORD code = 0;
+        DWORD size = sizeof(code);
+        if (WinHttpQueryHeaders(req, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
+                                WINHTTP_HEADER_NAME_BY_INDEX, &code, &size, WINHTTP_NO_HEADER_INDEX))
+            status = static_cast<int>(code);
+        if (status == 200 || status == 206)
+        {
+            const ULONGLONG begin = GetTickCount64();
+            unsigned long long got = 0;
+            while (got < probeBytes)
+            {
+                DWORD chunk = 0;
+                if (!WinHttpQueryDataAvailable(req, &chunk) || chunk == 0)
+                    break;
+                std::vector<char> buf(chunk);
+                DWORD read = 0;
+                if (!WinHttpReadData(req, buf.data(), chunk, &read) || read == 0)
+                    break;
+                got += read;
+                // 单请求超过时限就收手，别让一条死镜像拖住整个列表
+                if (GetTickCount64() - begin > timeoutMs)
+                    break;
+            }
+            const ULONGLONG spent = GetTickCount64() - begin;
+            if (got > 0)
+                speed = static_cast<double>(got) * 1000.0 /
+                        static_cast<double>(spent ? spent : 1);
+        }
+    }
+    CloseChain(req, session);
+    return speed;
+}
+
+unsigned long long NetContentLength(const std::wstring &url, DWORD timeoutMs)
+{
+    UrlParts p;
+    if (!CrackUrl(url, p))
+        return 0;
+
+    unsigned long long len = 0;
+    // 先 HEAD：省流量。CDN 对 HEAD 不给 Content-Length 时再退回 Range GET 读
+    // Content-Range 里的总长（"bytes 0-0/12345678"）。
+    for (int pass = 0; pass < 2 && len == 0; ++pass)
+    {
+        HINTERNET session = OpenSession(timeoutMs);
+        if (!session)
+            return 0;
+        HINTERNET conn = WinHttpConnect(session, p.host.c_str(), p.port, 0);
+        HINTERNET req = conn ? WinHttpOpenRequest(conn, pass == 0 ? L"HEAD" : L"GET", p.path.c_str(),
+                                                  nullptr, WINHTTP_NO_REFERER, nullptr,
+                                                  p.https ? WINHTTP_FLAG_SECURE : 0)
+                             : nullptr;
+        if (!req)
+        {
+            if (conn)
+                WinHttpCloseHandle(conn);
+            WinHttpCloseHandle(session);
+            continue;
+        }
+        DWORD redirects = 10;
+        WinHttpSetOption(req, WINHTTP_OPTION_REDIRECT_POLICY, &redirects, sizeof(redirects));
+        WinHttpSetTimeouts(req, 6000, 6000, timeoutMs, timeoutMs);
+        if (pass == 1)
+            WinHttpAddRequestHeaders(req, L"Range: bytes=0-0\r\n", static_cast<DWORD>(-1),
+                                     WINHTTP_ADDREQ_FLAG_ADD | WINHTTP_ADDREQ_FLAG_REPLACE);
+        if (WinHttpSendRequest(req, WINHTTP_NO_ADDITIONAL_HEADERS, 0, WINHTTP_NO_REQUEST_DATA, 0, 0, 0) &&
+            WinHttpReceiveResponse(req, nullptr))
+        {
+            DWORD code = 0;
+            DWORD size = sizeof(code);
+            if (WinHttpQueryHeaders(req, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
+                                    WINHTTP_HEADER_NAME_BY_INDEX, &code, &size, WINHTTP_NO_HEADER_INDEX) &&
+                (code == 200 || code == 206))
+            {
+                wchar_t buf[128] = {};
+                DWORD n = sizeof(buf) - sizeof(wchar_t);
+                if (pass == 0 &&
+                    WinHttpQueryHeaders(req, WINHTTP_QUERY_CONTENT_LENGTH, WINHTTP_HEADER_NAME_BY_INDEX, buf,
+                                        &n, WINHTTP_NO_HEADER_INDEX))
+                    len = static_cast<unsigned long long>(_wtoi64(buf));
+                if (len == 0)
+                {
+                    n = sizeof(buf) - sizeof(wchar_t);
+                    buf[0] = 0;
+                    if (WinHttpQueryHeaders(req, WINHTTP_QUERY_CONTENT_RANGE, WINHTTP_HEADER_NAME_BY_INDEX,
+                                            buf, &n, WINHTTP_NO_HEADER_INDEX))
+                    {
+                        // bytes 0-0/1234 —— 取斜杠后面的总长
+                        const wchar_t *slash = wcsrchr(buf, L'/');
+                        if (slash && slash[1] >= L'0' && slash[1] <= L'9')
+                            len = static_cast<unsigned long long>(_wtoi64(slash + 1));
+                    }
+                }
+            }
+        }
+        WinHttpCloseHandle(req);
+        if (conn)
+            WinHttpCloseHandle(conn);
+        WinHttpCloseHandle(session);
+    }
+    return len;
+}
+
 DWORD NetReadLocalFile(const std::wstring &path, std::string &out)
 {
     out.clear();

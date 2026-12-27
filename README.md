@@ -1,4 +1,4 @@
-# 晴溪notepad · Qingxi Notepad 4.20.0.202612_f
+# 晴溪notepad · Qingxi Notepad 4.21.0.202612_g
 
 轻量、原生的 Windows 文本 / 代码编辑器，用 C++17 + Win32 API 手写，**界面全部自绘**，不依赖 RichEdit / Qt / .NET，单文件 exe 无第三方运行时。
 
@@ -10,19 +10,19 @@ A lightweight native Windows text & code editor written in C++17 with the Win32 
 
 | 渠道 | 地址 |
 | --- | --- |
-| 官方下载中心 | <https://ttqx.cc.cd/d/> → 「晴溪notepad文本编辑器 / 4.20.0.202612_f」 |
-| 安装版直链 | <https://ttqx.cc.cd/d/get/%E6%99%B4%E6%BA%AAnotepad%E6%96%87%E6%9C%AC%E7%BC%96%E8%BE%91%E5%99%A8/4.20.0.202612_f/qingxinotepad_install.exe> |
-| 绿色版直链 | <https://ttqx.cc.cd/d/get/%E6%99%B4%E6%BA%AAnotepad%E6%96%87%E6%9C%AC%E7%BC%96%E8%BE%91%E5%99%A8/4.20.0.202612_f/qingxinotepad-portable-4.20.0.202612_f.zip> |
+| 官方下载中心 | <https://ttqx.cc.cd/d/> → 「晴溪notepad文本编辑器 / 4.21.0.202612_g」 |
+| 安装版直链 | <https://ttqx.cc.cd/d/get/%E6%99%B4%E6%BA%AAnotepad%E6%96%87%E6%9C%AC%E7%BC%96%E8%BE%91%E5%99%A8/4.21.0.202612_g/qingxinotepad_install.exe> |
+| 绿色版直链 | <https://ttqx.cc.cd/d/get/%E6%99%B4%E6%BA%AAnotepad%E6%96%87%E6%9C%AC%E7%BC%96%E8%BE%91%E5%99%A8/4.21.0.202612_g/qingxinotepad-portable-4.21.0.202612_g.zip> |
 | 源码 | 本仓库（`main` 分支） |
 
 - **安装版**：单个 `qingxinotepad_install.exe`，安装时可选要注册的文件关联扩展名。默认装到 `%LOCALAPPDATA%\qingxinotepad`，**所有用户配置都在安装目录的 `data\settings.ini`**（更新安装不覆盖 `data`、卸载也保留 `data`）。
-- **绿色版**：`qingxinotepad-portable-4.20.0.202612_f.zip` 解压后直接运行 `qingxinotepad.exe`，配置同样写在 exe 同目录的 `data\settings.ini`，不往系统里写任何东西。
+- **绿色版**：`qingxinotepad-portable-4.21.0.202612_g.zip` 解压后直接运行 `qingxinotepad.exe`，配置同样写在 exe 同目录的 `data\settings.ini`，不往系统里写任何东西。
 
 **各平台构建（每个大版本的第一版出全平台，其余版本只出 Windows x64）**
 
 | 目标 | 文件 | 说明 |
 | --- | --- | --- |
-| Windows x64 | `qingxinotepad_install.exe` / `qingxinotepad-portable-4.20.0.202612_f.zip` | MSVC 2026，静态 CRT，Win7+，官方主推 |
+| Windows x64 | `qingxinotepad_install.exe` / `qingxinotepad-portable-4.21.0.202612_g.zip` | MSVC 2026，静态 CRT，Win7+，官方主推 |
 | Windows x86 | `qingxinotepad-portable-4.3.0.202612_a-win32-x86.zip` | MSVC 2026 32 位，老机器 |
 | Windows x64（MinGW） | `qingxinotepad-portable-4.3.0.202612_a-mingw-x64.zip` | GCC 静态构建，不依赖 VC++ 运行库 |
 | Windows on ARM64 | `qingxinotepad-portable-4.3.0.202612_a-arm64.zip` | llvm-mingw clang 交叉编译，Windows on ARM |
@@ -603,6 +603,15 @@ MIT License，见 [LICENSE](LICENSE)。
 ## Queries
 
 [x.com/forloopcodes](https://x.com/forloopcodes)
+
+### 4.21.0.202612_g
+- 下载不再依赖系统 curl
+  - 以前下载工具链/开发库要 fork 一条 `%SystemRoot%\System32\curl.exe`。Windows 7 / 8、精简版系统、被安全策略清掉 curl 的机器上都没有这个 exe，结果是「测速全 0、所有镜像都被判成不可用、下载直接失败」
+  - 改成程序内置的 WinHTTP 客户端：镜像测速（Range 拉前 512 KB 量速度、看 HTTP 状态码）、读总长度（HEAD，拿不到 Content-Length 时退回 `Content-Range`）、下载到文件（真实进度回调而不是轮询文件大小）全部在进程内完成，**不启动任何外部程序**
+  - 装机不额外增加体积：WinHTTP 是系统自带的网络组件，Win7 起就有
+- 外部小工具改成「自带的优先」
+  - `tar.exe`（解压 zip/tar.gz/tar.xz）先找程序目录下的 `tools\tar.exe`，再退回 `System32`；精简系统上放一份自带副本就能解压
+  - 同上，`tools\curl.exe` 如果存在也会优先使用（想显式指定某个 curl 版本时用）
 
 ### 4.20.0.202612_f
 - 性能
